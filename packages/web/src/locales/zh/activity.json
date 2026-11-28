@@ -61,7 +61,9 @@
 		"askAbout": "关于收件箱条目“{{title}}”（{{id}}，{{kind}}）：",
 		"emptyOpen": "没有等你处理的事",
 		"empty": "这里什么都没有",
-		"emptyOpenHint": "后台任务需要你做决定时会显示在这里（如已绑定，也会发到 Telegram）。"
+		"emptyOpenHint": "后台任务需要你做决定时会显示在这里（如已绑定，也会发到 Telegram）。",
+		"viewOriginal": "查看原问题",
+		"technicalDetails": "技术详情"
 	},
 	"browser": {
 		"title": "浏览器",

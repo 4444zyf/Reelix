@@ -151,6 +151,20 @@ export type Translator = { id: string; label: string; translate(job: TranslateJo
 | --- | --- | --- | --- |
 | `translate` | 1200 s | yes | no |
 
+### `reelix:browser@1`
+
+Kind: one of several. Contract: `Browser`
+
+```ts
+export type Browser = { id: string; label: string; external: boolean; open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>; act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>; close(page: string, call: Call): Promise<void>; };
+```
+
+| Method | Limit | Outcome | Optional |
+| --- | --- | --- | --- |
+| `open` | 60 s | no | no |
+| `act` | 150 s | no | no |
+| `close` | 60 s | no | no |
+
 ### Types used by seams
 
 ```ts
@@ -370,12 +384,15 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 | `ctx.secret.get` | `uses.secrets` | `(name: string): Promise<string \| undefined>;` |  |
 | `ctx.secret.set` | `uses.secrets` | `(name: string, value: string): Promise<void>;` | For values the plugin obtains itself (a generated key). Does not restart the plugin. |
 | `ctx.http.fetch` | `uses.network` | `(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>` |  |
-| `ctx.agent.run` | `uses.agent` | `(turn: { prompt: string; title?: string }): Promise<PluginAgentOutcome>` |  |
+| `ctx.agent.run` | `uses.agent` | `(turn: { prompt: string; title?: string; browser?: { profile: string; secrets: { name: string; origin: string }[] } }): Promise<PluginAgentOutcome>` |  |
 | `ctx.model.complete` | `uses.model` | `(request: ModelRequest): Promise<ModelAnswer \| Outcome>` |  |
 | `ctx.pi` | `uses.pi` | `(extension: PiExtension): Promise<void>;` | A raw pi extension (`uses.pi`, docs/plugins.md §10.4), loaded into every agent session from now on. Its tools must be named `<id>_<name>`; one that collides with a Reelix tool or another plugin's is refused. Reelix's own redaction and marking of outside text run after every plugin's handlers. |
 | `ctx.route` |  | `(method: "GET" \| "POST", path: string, handler: (request: RouteRequest) => Promise<RouteResponse>): Promise<void>;` | HTTP under `/api/plugins/<id>/<path>`, behind the owner's sign-in. `path` may hold `:name` parts, given in `params`. |
 | `ctx.folder` |  | `(): Promise<string>;` | The plugin's own folder for larger files (`<data>/plugin-data/<id>`): kept while it is off, deleted with its data at uninstall. |
-| `ctx.inbox.add` | `uses.inbox` | `(item: { title: string; body?: string; key?: string }): Promise<{ added: boolean }>;` |  |
+| `ctx.inbox.add` | `uses.inbox` | `(item: { title: string; body?: string; key?: string; ask?: "text" \| "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;` |  |
+| `ctx.browser.open` | `uses.browser` | `(profile: string): Promise<{ page: string }>;` |  |
+| `ctx.browser.act` | `uses.browser` | `(page: string, action: PluginBrowserAction): Promise<BrowserResult>;` |  |
+| `ctx.browser.close` | `uses.browser` | `(page: string): Promise<void>;` |  |
 | `ctx.inbox.answer` |  | `(inboxId: string, answer: { optionId: string; sender: string }): Promise<ChatReceipt>;` | The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. |
 | `ctx.owner.pair` |  | `(): Promise<{ code: string; expiresAt: string }>;` | A one-time code for the owner to send from the chat app. Refused while every channel of the plugin has its owner. |
 | `ctx.owner.of` |  | `(channel: string): Promise<string \| undefined>;` | The sender paired with a channel of this plugin: whom to send to. |

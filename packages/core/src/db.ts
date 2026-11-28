@@ -383,6 +383,8 @@ const MIGRATIONS: string[] = [
 	`,
 	// 13: an agent job's models (docs/models.md): the one that did the work, and those that failed before it, with why
 	`ALTER TABLE job_runs ADD COLUMN models_json TEXT;`,
+	// 14: an Inbox item's short summary, when its maker wrote one (docs/2026-11-17-reelix-design.md §7.1, #7)
+	`ALTER TABLE inbox ADD COLUMN summary TEXT;`,
 ];
 
 export function openDb(path: string): Db {

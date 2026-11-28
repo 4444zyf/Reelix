@@ -61,7 +61,9 @@
 		"askAbout": "About the inbox item \"{{title}}\" ({{id}}, {{kind}}): ",
 		"emptyOpen": "Nothing waiting for you",
 		"empty": "Nothing here",
-		"emptyOpenHint": "When background work needs a decision, it shows up here (and on Telegram, if linked)."
+		"emptyOpenHint": "When background work needs a decision, it shows up here (and on Telegram, if linked).",
+		"viewOriginal": "View original question",
+		"technicalDetails": "Technical details"
 	},
 	"browser": {
 		"title": "Browser",

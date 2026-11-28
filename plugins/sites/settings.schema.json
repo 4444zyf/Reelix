@@ -1,0 +1,63 @@
+{
+	"type": "object",
+	"required": [
+		"sites"
+	],
+	"properties": {
+		"sites": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"engine",
+					"visit",
+					"checkin",
+					"inactive_days"
+				],
+				"properties": {
+					"url": {
+						"type": "string",
+						"x-reelix-required": true
+					},
+					"engine": {
+						"anyOf": [
+							{
+								"type": "string",
+								"const": "auto"
+							},
+							{
+								"type": "string",
+								"const": "nexusphp"
+							},
+							{
+								"type": "string",
+								"const": "mteam"
+							},
+							{
+								"type": "string",
+								"const": "other"
+							}
+						],
+						"default": "auto"
+					},
+					"visit": {
+						"type": "boolean",
+						"default": false
+					},
+					"checkin": {
+						"type": "boolean",
+						"default": false
+					},
+					"inactive_days": {
+						"type": "number",
+						"default": 0,
+						"minimum": 0,
+						"maximum": 3650
+					}
+				}
+			},
+			"default": [],
+			"x-reelix-required": true
+		}
+	}
+}

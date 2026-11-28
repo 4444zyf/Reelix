@@ -65,7 +65,21 @@
 		"noProblems": "Aucun problème détecté.",
 		"waiting_one": "{{count}} élément vous attend dans la boîte de réception.",
 		"waiting_many": "{{count}} d’éléments vous attendent dans la boîte de réception.",
-		"waiting_other": "{{count}} éléments vous attendent dans la boîte de réception."
+		"waiting_other": "{{count}} éléments vous attendent dans la boîte de réception.",
+		"summary": {
+			"backedUp": "Sauvegarde terminée.",
+			"backupFailed": "La sauvegarde a échoué.",
+			"indexers_one": "{{count}} indexeur est injoignable.",
+			"indexers_many": "{{count}} d’indexeurs sont injoignables.",
+			"indexers_other": "{{count}} indexeurs sont injoignables.",
+			"downloader": "Le client de téléchargement ne répond pas.",
+			"downloads_one": "{{count}} téléchargement demande votre attention.",
+			"downloads_many": "{{count}} de téléchargements demandent votre attention.",
+			"downloads_other": "{{count}} téléchargements demandent votre attention.",
+			"space": "Le dossier de téléchargement manque de place.",
+			"next": "Ouvrez les détails, ou posez la question à l'assistant.",
+			"allWell": "Rien ne vous attend."
+		}
 	},
 	"ask": {
 		"yes": "Oui",

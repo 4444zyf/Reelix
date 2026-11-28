@@ -828,7 +828,7 @@ export function SettingsScreen() {
 				<ErrorState error={config.error} onRetry={() => config.refetch()} />
 			) : (
 				<SettingsViewProvider value={view}>
-					<div className="max-w-4xl space-y-4">
+					<div className="space-y-4">
 						<StatusSection warning={config.data?.warning ?? status?.configWarning} />
 						<ModelsSection config={c} />
 						<Section id="services" icon={<Plug />} title={t("services.title")} description={t("services.descriptionCards")}>

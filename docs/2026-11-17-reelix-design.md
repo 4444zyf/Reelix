@@ -58,7 +58,7 @@ MoviePilot (§14) is the main reference for what goes wrong in this domain. It i
 8. A nightly tidy-up and a morning summary. **(proposed)**
 9. A Telegram bot: notices with images, answers, and chat from anywhere. **(agreed 2026-11-17, decision A)**
 
-**Not in v1 (proposed; the owner left scope to recommendation):** recommendations and trending, music, private-tracker account features, plugins, other chat channels, multiple users, automatic quality upgrades of files already in the library, automatic removal of old seeding torrents, learning from Jellyfin's watch history. The last three are the first candidates for v2.
+**Not in v1 (proposed; the owner left scope to recommendation):** recommendations and trending, music, private-tracker account features (built later as the plugin `sites`, docs/sites.md), plugins, other chat channels, multiple users, automatic quality upgrades of files already in the library, automatic removal of old seeding torrents, learning from Jellyfin's watch history. The last three are the first candidates for v2.
 
 ## 3. Architecture
 
@@ -489,6 +489,27 @@ Dropped: **Dashboard** (merged into Library), **Explore** (trending is out of v1
 **Every item can be taken to the agent.** A title, a download, a release row, a ledger entry: each has "ask about this", which opens the chat with that item attached, and "why?" where a reason was stored. That is what makes the hand-operated screens part of an agent product instead of a separate app.
 
 On desktop the sidebar carries navigation and the thread list, and the chat is one click away from any screen as a dock. On a phone the bottom bar leads with Chat and Inbox.
+
+**Wide screens (#6, 2026-11-28).** One alignment rule for every screen: the header, its tabs and the body start at the same left edge and the body spans the main pane; no screen body has a fixed maximum width. What fills the width depends on the content:
+
+- **Collections of cards** (Inbox, Downloads) are a grid of columns as many as fit (Inbox cards at least 36rem wide, downloads 30rem), one column on a phone.
+- **Tables and lists** (Activity's ledger and jobs, Adopt existing downloads) span the pane.
+- **Forms** (Settings) span the pane; inside, a form lays its fields out in columns where it has them, and Services' cards go two to a row from 1800 px of main pane.
+- **The browser workspace** spans the pane; the live page keeps its shape and is as large as the window's height allows, centred.
+- **Prose and chat** keep a readable line length in a centred column (Chat), and the empty states stay centred.
+- **Posters** (Library, Search) fill the pane with as many columns as fit at a set poster width, instead of growing past six columns; a title's overview keeps a readable line length.
+- **Plugins' own screens** span the pane; their layout inside is the plugin's.
+
+**An Inbox item leads with a short summary (#7, 2026-11-28).** An item's body can be long: a nightly summary with an indexer's stack trace, a question that quotes an error. The card, and the notice sent to the owner's devices, lead with a short plain summary instead, and keep the original for inspection.
+
+- **Where the summary comes from.** Never from a model call when the Inbox is opened.
+  - The nightly summary uses the assistant's own closing summary, when it ran.
+  - Without it, Reelix builds the summary from the nightly results in the owner's language: whether the backup completed, how many indexers, downloads and checks failed, and the next step ("Backup completed. 1 indexer could not be reached. Look at the details, or ask about this.").
+  - Any other long item (a job's or the assistant's `notify`, a plugin's `ctx.inbox.add`, an item made before this change) gets a plain summary built by code when it is read: its first sentences, without code blocks, stack-trace lines, headings or Markdown, at most about 240 characters.
+  - **Long** means more than about 600 characters or 10 lines, or a code block or stack trace in it. A short item has no summary and looks as before.
+- **The card.** Title, then the summary, then everything to act on: the answer buttons, the answer field, a captcha picture, an approval card. Nothing to act on is ever folded away. The original body follows, folded, under **View original question** (a question, a verification, a plan) or **Technical details** (anything else). It is stored with known secrets, URL keys, Bearer tokens and passwords written into addresses blanked out (`app.redact`), as every body is.
+- **Questions and approvals keep their exact words.** The summary is only a line above a question; the options come from the item itself, word for word. An approval (an operation waiting for the owner's yes) is never summed up or folded: its whole text, which says what it approves, stays in view, in the Inbox and on the owner's devices.
+- **Notices to devices** (Telegram, push) carry the summary instead of the long body, with the same options; the full text stays one tap away in the Inbox.
 
 ### 7.2 Cards in chat
 

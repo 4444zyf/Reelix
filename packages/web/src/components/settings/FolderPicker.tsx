@@ -9,6 +9,19 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 type Listing = { root: string; path: string; parent: string | null; folders: { name: string; path: string }[]; truncated: boolean };
 
+/** The media folder, then each folder below it down to the one shown: each a step back up. */
+function trail(here: Listing): { name: string; path: string }[] {
+	const root = here.root.replace(/\/+$/, "") || "/";
+	const steps = [{ name: root, path: root }];
+	if (root !== "/" && here.path !== root && !here.path.startsWith(`${root}/`)) return [{ name: here.path, path: here.path }];
+	let at = root;
+	for (const part of here.path.slice(root.length).split("/").filter(Boolean)) {
+		at = at === "/" ? `/${part}` : `${at}/${part}`;
+		steps.push({ name: part, path: at });
+	}
+	return steps;
+}
+
 /** Browse the folders inside the media folder (operation media.folders) and choose one. */
 export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { open: boolean; onOpenChange: (open: boolean) => void; start?: string; onChoose: (path: string) => void; level: "downloads" | "library" }) {
 	const { t } = useTranslation(["settings", "common"]);
@@ -38,7 +51,33 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 					<DialogDescription>{t("folderPicker.description", { root: here?.root ?? "/media" })}</DialogDescription>
 				</DialogHeader>
 				<p className="text-sm">{t(`folderPicker.level.${level}`)}</p>
-				<p className="break-all rounded-md bg-well px-3 py-2 font-mono text-xs">{here?.path ?? path ?? "…"}</p>
+				{/* Outside the scrolling list, so going up stays in reach however far the list is scrolled. */}
+				<div className="flex items-start gap-2">
+					<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={!here?.parent} onClick={() => here?.parent && setPath(here.parent)}>
+						<CornerLeftUp className="size-4" />
+						{t("folderPicker.up")}
+					</Button>
+					<nav aria-label={t("folderPicker.trail")} className="min-w-0 flex-1 rounded-md bg-well px-3 py-1.5 font-mono text-xs">
+						{here ? (
+							<ol className="flex flex-wrap items-center gap-x-1 break-all">
+								{trail(here).map((c, i, all) => (
+									<li key={c.path} className="flex items-center gap-x-1">
+										{i > 0 && <span className="text-muted-foreground">/</span>}
+										{i === all.length - 1 ? (
+											<span aria-current="location">{c.name}</span>
+										) : (
+											<button type="button" onClick={() => setPath(c.path)} className="rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-ring">
+												{c.name}
+											</button>
+										)}
+									</li>
+								))}
+							</ol>
+						) : (
+							(path ?? "…")
+						)}
+					</nav>
+				</div>
 				<div className="max-h-80 min-h-40 overflow-y-auto rounded-md border border-input">
 					{listing.isLoading ? (
 						<div className="flex justify-center p-6">
@@ -48,14 +87,6 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 						<ErrorState error={listing.error} onRetry={() => listing.refetch()} />
 					) : (
 						<ul className="divide-y divide-border text-sm">
-							{here?.parent && (
-								<li>
-									<button type="button" onClick={() => setPath(here.parent!)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-muted-foreground hover:bg-accent">
-										<CornerLeftUp className="size-4" />
-										{t("folderPicker.up")}
-									</button>
-								</li>
-							)}
 							{here?.folders.map((f) => (
 								<li key={f.path}>
 									<button type="button" onClick={() => setPath(f.path)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent">

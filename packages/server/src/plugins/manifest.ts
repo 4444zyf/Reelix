@@ -46,6 +46,7 @@ export type Manifest = Omit<PluginManifest, "uses" | "requires" | "settings" | "
 		secrets: SecretDeclaration[];
 		agent: boolean;
 		inbox: boolean;
+		browser: boolean;
 		skills: boolean;
 		model: boolean;
 		/** Model roles besides `background` it asks for, and whether it asks for no daily budget (docs/plugins.md §10.2). */
@@ -343,6 +344,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>): M
 			secrets: secretList(uses.secrets),
 			agent: uses.agent === true,
 			inbox: uses.inbox === true,
+			browser: uses.browser === true,
 			skills: entry === undefined || uses.skills === true,
 			...modelUse(uses.model),
 			pi: uses.pi === true,
@@ -376,6 +378,7 @@ export function declarations(dir: string, m: Manifest): PluginDeclarations {
 		scripts: m.uses.skills ? skillScripts(dir) : [],
 		agent: m.uses.agent,
 		inbox: m.uses.inbox,
+		browser: m.uses.browser,
 		model: m.uses.model,
 		modelRoles: m.uses.modelRoles,
 		unmetered: m.uses.unmetered,

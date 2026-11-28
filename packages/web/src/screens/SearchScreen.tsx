@@ -90,7 +90,8 @@ function Releases({ title }: { title: Title }) {
 	);
 }
 
-const GRID = "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
+/** As many poster columns as fit (#6): two on a phone, more on a wider pane, never oversized posters. */
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4";
 
 /** A poster that opens the title: its library page when Reelix has it, else its releases here. */
 function TrendPoster({ item, onOpen }: { item: TrendItem; onOpen: (id: string) => void }) {

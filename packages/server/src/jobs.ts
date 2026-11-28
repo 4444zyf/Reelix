@@ -1,6 +1,7 @@
 import { type Reelix, addInbox, answeredByOwner, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
 import type { AgentHost, ThreadRow } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
+import type { BrowserGrant } from "@reelix/plugin";
 
 export type JobRun = { id: string; job_id: string | null; kind: string; payload_json: string; state: string; lease_until: string | null; session_file: string | null; attempts: number; summary: string | null; models_json: string | null; created_at: string; started_at: string | null; finished_at: string | null };
 
@@ -14,7 +15,7 @@ export type JobContext = {
 	payload: any;
 	app: Reelix;
 	/** Run (or continue) the job's agent conversation. Throws CapReached at the spending cap. */
-	agent: (prompt: string, title?: string) => Promise<AgentOutcome>;
+	agent: (prompt: string, title?: string, browser?: BrowserGrant) => Promise<AgentOutcome>;
 	log: (line: string) => void;
 };
 
@@ -170,7 +171,7 @@ export class JobRunner {
 			payload,
 			app: this.app,
 			log: (line) => console.log(`[job ${r.id}] ${line}`),
-			agent: (prompt, title) => this.agentTurn(r, resumeText ?? prompt, title ?? payload.title ?? r.kind),
+			agent: (prompt, title, browser) => this.agentTurn(r, resumeText ?? prompt, title ?? payload.title ?? r.kind, browser),
 		};
 		let result: JobResult;
 		try {
@@ -211,10 +212,21 @@ export class JobRunner {
 		return existing ?? this.host.createThread(`Job: ${title}`.slice(0, 80), "job", { job_run_id: r.id });
 	}
 
-	private async agentTurn(r: JobRun, prompt: string, title: string): Promise<AgentOutcome> {
+	private async agentTurn(r: JobRun, prompt: string, title: string, browser?: BrowserGrant): Promise<AgentOutcome> {
 		if (this.host.spendToday().reached) throw new CapReached();
 		if (!this.host.runtime) throw new Error("the agent is not available");
 		const t = this.jobThread(r, title);
+		if (!browser) return this.turnToEnd(r, t, prompt);
+		// The browser a plugin handed this turn, for this turn alone (docs/plugins.md §10.5).
+		this.host.browserGrants.set(t.id, browser);
+		try {
+			return await this.turnToEnd(r, t, prompt);
+		} finally {
+			this.host.browserGrants.delete(t.id);
+		}
+	}
+
+	private async turnToEnd(r: JobRun, t: ThreadRow, prompt: string): Promise<AgentOutcome> {
 		let out = await this.host.runToEnd(t.id, prompt);
 		// The model failed before finishing: the role's next model takes the task over, each model once (docs/models.md).
 		const failures: ModelFailure[] = [];

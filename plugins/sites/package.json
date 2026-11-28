@@ -1,0 +1,61 @@
+{
+  "name": "reelix-plugin-sites",
+  "version": "0.1.0",
+  "description": "Keeps your private-tracker accounts alive: visits, check-ins and the account's figures, with warnings before something goes wrong.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "reelix-plugin"
+  ],
+  "peerDependencies": {
+    "@reelix/plugin": "*"
+  },
+  "reelix": {
+    "api": 0,
+    "id": "sites",
+    "entry": "./src/index.ts",
+    "runtime": "in-process",
+    "settings": "./settings.schema.json",
+    "optional": true,
+    "describe": "tracker accounts at {sites.*.url} (login {secret:password})",
+    "requires": {
+      "seams": [
+        "reelix:browser@1"
+      ]
+    },
+    "uses": {
+      "operations": {
+        "status": "read",
+        "visit": "write"
+      },
+      "tools": [
+        "status",
+        "visit"
+      ],
+      "jobs": [
+        "round",
+        "visit"
+      ],
+      "secrets": [
+        {
+          "name": "username",
+          "per": "sites",
+          "required": true
+        },
+        {
+          "name": "password",
+          "per": "sites",
+          "required": true
+        },
+        {
+          "name": "totp",
+          "per": "sites"
+        }
+      ],
+      "agent": true,
+      "inbox": true,
+      "browser": true
+    }
+  }
+}

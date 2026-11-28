@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +25,7 @@ test("the browser: tools in a session, the live view's routes and stream, the ta
 	try {
 		assert.equal(t.info("browser").state, "active");
 		const s = await t.piSession({ threadId: "t_chat", kind: "chat", cwd });
-		assert.deepEqual(s.tools, ["browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_wait", "browser_screenshot", "browser_download", "browser_eval", "browser_wait_for_answer", "browser_close"]);
+		assert.deepEqual(s.tools, ["browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_key", "browser_mouse", "browser_wait", "browser_screenshot", "browser_download", "browser_upload", "browser_eval", "browser_tabs", "browser_wait_for_answer", "browser_close"]);
 		const opened = await s.call("browser_open", { url });
 		assert.match(opened.content[0]!.text!, /Title: Local page[\s\S]*\[1\] a "Next" -> \/next[\s\S]*Hello from a test page/);
 		assert.match(s.notices[0]!, /Browser \(tab1\) at http:\/\/127\.0\.0\.1/);
@@ -62,4 +64,50 @@ test("the browser: tools in a session, the live view's routes and stream, the ta
 	for (let i = 0; i < 100 && chromiumsOf(profile) > 0; i++) await new Promise((r) => setTimeout(r, 50));
 	assert.equal(chromiumsOf(profile), 0, "Chromium closed when the plugin stopped");
 	rmSync(cwd, { recursive: true, force: true });
+});
+
+test("a browser the owner runs, over CDP: plugins' pages open in it, and it stays open when the plugin stops", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
+	const port = await new Promise<number>((r) => {
+		const s = createNetServer().listen(0, "127.0.0.1", () => {
+			const p = (s.address() as { port: number }).port;
+			s.close(() => r(p));
+		});
+	});
+	const data = mkdtempSync(join(tmpdir(), "reelix-owner-browser-"));
+	const own = spawn(findChromium()!, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${port}`, `--user-data-dir=${data}`, "--no-first-run", "about:blank"], { stdio: "ignore", detached: true });
+	const page = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<title>Owner's page</title><input name=q>"));
+	await new Promise<void>((r) => page.listen(0, "127.0.0.1", r));
+	const url = `http://127.0.0.1:${(page.address() as any).port}/`;
+	for (let i = 0; i < 100; i++) {
+		if (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.ok, () => false)) break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	const t = await startPlugins([DIR], { settings: { browser: { chromium: "", headed: false, cdp: `http://127.0.0.1:${port}` } } });
+	try {
+		const p = t.app.seams.provider("reelix:browser@1", "browser")!;
+		assert.equal(p.impl.external, true);
+		assert.match(p.label, /^Browser \(yours\)/);
+		const { page: id } = await p.call("open", [{ plugin: "sites", profile: "a.example" }]);
+		assert.equal((await p.call("act", [id, { do: "goto", url }])).title, "Owner's page");
+		await p.call("act", [id, { do: "fill", target: { selector: "input" }, value: "hello", origin: url }]);
+		assert.equal((await p.call("act", [id, { do: "eval", expression: "document.querySelector('input').value" }])).value, "hello");
+		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[];
+		assert.ok(targets.some((x) => x.url === url), "the page is in the owner's browser");
+		assert.ok(!existsSync(join(t.app.paths.pluginData, "browser", "profiles")), "no profile of Reelix's own");
+	} finally {
+		await t.close();
+		page.close();
+	}
+	try {
+		const left = async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[]).filter((x) => x.url === url).length;
+		for (let i = 0; i < 50 && (await left()); i++) await new Promise((r) => setTimeout(r, 100));
+		assert.equal(await left(), 0, "Reelix's pages closed");
+		assert.equal(own.exitCode, null, "the owner's browser still runs");
+	} finally {
+		// Its helper processes too: they write to the profile until they end.
+		const exited = once(own, "exit");
+		process.kill(-own.pid!, "SIGTERM");
+		await exited;
+		rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+	}
 });

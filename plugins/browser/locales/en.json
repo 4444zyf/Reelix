@@ -1,9 +1,11 @@
 {
-	"description": "The assistant's own Chromium, with a saved profile so logins persist: ten browser tools in every conversation, and the live view where you watch and take over the page.",
+	"description": "The assistant's own Chromium, with saved profiles so logins persist: browser tools in every conversation, the live view where you watch and take over the page, and pages for other plugins, each in a profile of its own.",
 	"settings": {
 		"chromium": "Chromium program",
 		"chromium_help": "Leave empty to use the system's Chromium or Playwright's.",
 		"headed": "Show the window",
-		"headed_help": "For a desktop machine; in a container there is no screen."
+		"headed_help": "For a desktop machine; in a container there is no screen.",
+		"cdp": "Use a browser you run",
+		"cdp_help": "Its remote-debugging address, such as http://192.168.1.10:9222. Reelix then uses that browser and its own logins instead of starting Chromium, and plugins' profiles cannot be kept apart in it."
 	}
 }

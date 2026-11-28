@@ -1,0 +1,147 @@
+import { randomBytes } from "node:crypto";
+import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { totp } from "../src/totp.ts";
+
+/** A one-pixel PNG: the captcha picture. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+export type FakeOptions = {
+	username: string;
+	password: string;
+	/** NexusPHP: an image captcha on the login form, answered with this text. */
+	captcha?: string;
+	/** A 2FA code after the password: the TOTP of this secret. */
+	totpSecret?: string;
+	/** NexusPHP: a login form whose fields the steps do not know. */
+	strangeForm?: boolean;
+	/** NexusPHP: no check-in page. */
+	noAttendance?: boolean;
+	/** NexusPHP: the check-in is a front-page link, "每日签到" → index.php?action=addbonus (as on BTSchool). */
+	checkinLink?: boolean;
+	/** The user bar. */
+	bar?: string;
+};
+
+type Fake = { url: string; logins: number; checkins: number; posts: Record<string, string>[]; expire(): void; close(): Promise<void> };
+
+const html = (res: ServerResponse, body: string, headers: Record<string, string> = {}) => res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers }).end(`<!doctype html><html><body>${body}</body></html>`);
+const redirect = (res: ServerResponse, to: string, headers: Record<string, string> = {}) => res.writeHead(302, { location: to, ...headers }).end();
+const form = (req: IncomingMessage) =>
+	new Promise<Record<string, string>>((resolve) => {
+		let raw = "";
+		req.on("data", (c) => (raw += c));
+		req.on("end", () => resolve(Object.fromEntries(new URLSearchParams(raw))));
+	});
+const cookie = (req: IncomingMessage, name: string) => new RegExp(`(?:^|; )${name}=([^;]+)`).exec(req.headers.cookie ?? "")?.[1];
+
+async function listen(handler: (req: IncomingMessage, res: ServerResponse, f: Fake) => Promise<unknown> | unknown): Promise<Fake> {
+	const f: Fake = { url: "", logins: 0, checkins: 0, posts: [], expire: () => undefined, close: async () => undefined };
+	const server = createServer((req, res) => void handler(req, res, f));
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	f.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+	f.close = () => new Promise((r) => server.close(() => r()));
+	return f;
+}
+
+/** A NexusPHP site as its pages look: login.php and takelogin.php, the user bar on index.php, attendance.php. */
+export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
+	const sessions = new Set<string>();
+	/** Signed in with the password, waiting for the 2FA code. */
+	const halfway = new Set<string>();
+	let checkedToday = false;
+	const bar = o.bar ?? `欢迎回来, <a href="userdetails.php?id=1">${o.username}</a> [<a href="logout.php">退出</a>] 等级: 精英用户<br>分享率: 2.512 上传量: 1.250 TB 下载量: 509.55 GB 当前做种: 42 H&R: 0 魔力值 [使用]: 12,345.6 收件箱 (0)`;
+	const f = await listen(async (req, res, f) => {
+		const path = new URL(req.url ?? "/", "http://x").pathname;
+		const sid = cookie(req, "c_secure_pass");
+		const signed = !!sid && sessions.has(sid);
+		if (path === "/" || path === "/index.php") {
+			if (!signed) return redirect(res, "/login.php?returnto=index.php");
+			const url = new URL(req.url ?? "/", "http://x");
+			if (o.checkinLink && url.searchParams.get("action") === "addbonus" && !checkedToday) {
+				checkedToday = true;
+				f.checkins++;
+			}
+			const checkin = o.checkinLink ? (checkedToday ? "[签到已得10]" : `[<a href="index.php?action=addbonus">每日签到</a>]`) : "";
+			return html(res, `<title>Fake PT :: 首页</title><div id="info_block">${bar} ${checkin}</div><a href="torrents.php">种子</a><p>Powered by NexusPHP</p>`);
+		}
+		if (path === "/login.php") {
+			const fields = o.strangeForm ? `<input name="uid"><input name="secret" type="password" class="pw">` : `<input type="text" name="username"><input type="password" name="password">`;
+			const captcha = o.captcha ? `<img src="image.php?action=regimage&imagehash=abc" alt="CAPTCHA"><input type="text" name="imagestring"><input type="hidden" name="imagehash" value="abc">` : "";
+			return html(res, `<title>Fake PT :: 登录</title><form method="post" action="takelogin.php">${fields}${captcha}<input type="submit" value="登录"></form><a href="signup.php">注册</a>`);
+		}
+		if (path === "/image.php") return res.writeHead(200, { "content-type": "image/png" }).end(PNG);
+		if (path === "/takelogin.php" && req.method === "POST") {
+			const p = await form(req);
+			f.posts.push(p);
+			if ((p.username ?? p.uid) !== o.username || (p.password ?? p.secret) !== o.password) return html(res, "<title>登录失败</title>登录失败！用户名或密码错误！");
+			if (o.captcha && p.imagestring !== o.captcha) return html(res, "<title>登录失败</title>验证码错误！");
+			const id = randomBytes(8).toString("hex");
+			if (o.totpSecret) {
+				halfway.add(id);
+				return html(res, `<title>两步验证</title><form method="post" action="verify.php"><input type="text" name="two_step_code"><input type="submit" value="验证"></form>`, { "set-cookie": `half=${id}; Path=/` });
+			}
+			sessions.add(id);
+			f.logins++;
+			return redirect(res, "/index.php", { "set-cookie": `c_secure_pass=${id}; Path=/` });
+		}
+		if (path === "/verify.php" && req.method === "POST") {
+			const p = await form(req);
+			const half = cookie(req, "half");
+			if (!half || !halfway.has(half) || p.two_step_code !== totp(o.totpSecret!)) return html(res, "<title>验证失败</title>验证码错误！");
+			halfway.delete(half);
+			sessions.add(half);
+			f.logins++;
+			return redirect(res, "/index.php", { "set-cookie": `c_secure_pass=${half}; Path=/` });
+		}
+		if (path === "/attendance.php") {
+			if (o.noAttendance) return res.writeHead(404, { "content-type": "text/html" }).end("<title>404 Not Found</title>Not Found");
+			if (!signed) return redirect(res, "/login.php?returnto=attendance.php");
+			if (checkedToday) return html(res, `<title>签到</title>${bar}<p>您今天已经签到过了，请勿重复刷新。</p>`);
+			checkedToday = true;
+			f.checkins++;
+			return html(res, `<title>签到</title>${bar}<p>签到成功，这是您的第 3 次签到，已连续签到 3 天，本次签到获得 10 个魔力值。</p>`);
+		}
+		if (path === "/logout.php") return redirect(res, "/login.php");
+		res.writeHead(404).end("not found");
+	});
+	f.expire = () => sessions.clear();
+	return f;
+}
+
+/** M-Team's pages as Reelix reads them: /login (then the 2FA code), and the header on /index. */
+export async function fakeMTeam(o: FakeOptions): Promise<Fake> {
+	const sessions = new Set<string>();
+	const halfway = new Set<string>();
+	const f = await listen(async (req, res, f) => {
+		const path = new URL(req.url ?? "/", "http://x").pathname;
+		const sid = cookie(req, "auth");
+		const signed = !!sid && sessions.has(sid);
+		if (path === "/" || path === "/index") return signed ? html(res, `<title>M-Team - TP</title><header>${o.username} 上傳量: 3.21 TB 下載量: 1.07 TB 分享率: 3.000 魔力值: 98,765.4</header>`) : redirect(res, "/login");
+		if (path === "/login" && req.method === "GET") return html(res, `<title>M-Team - TP</title><form method="post" action="/login"><input id="username" type="text"  name="username"><input id="password" type="password" name="password"><button type="submit">登錄</button></form>`);
+		if (path === "/login" && req.method === "POST") {
+			const p = await form(req);
+			f.posts.push(p);
+			if (p.username !== o.username || p.password !== o.password) return html(res, `<title>M-Team - TP</title><p>帳號或密碼錯誤</p><form method="post" action="/login"><input id="username" name="username"><input id="password" type="password" name="password"><button type="submit">登錄</button></form>`);
+			const id = randomBytes(8).toString("hex");
+			if (o.totpSecret) {
+				halfway.add(id);
+				return html(res, `<title>M-Team - TP</title><form method="post" action="/verify"><input id="otpCode" name="otpCode" autocomplete="one-time-code"><button type="submit">驗證</button></form>`, { "set-cookie": `half=${id}; Path=/` });
+			}
+			sessions.add(id);
+			f.logins++;
+			return redirect(res, "/index", { "set-cookie": `auth=${id}; Path=/` });
+		}
+		if (path === "/verify" && req.method === "POST") {
+			const p = await form(req);
+			const half = cookie(req, "half");
+			if (!half || !halfway.has(half) || p.otpCode !== totp(o.totpSecret!)) return html(res, "<title>M-Team - TP</title>驗證碼錯誤");
+			halfway.delete(half);
+			sessions.add(half);
+			f.logins++;
+			return redirect(res, "/index", { "set-cookie": `auth=${half}; Path=/` });
+		}
+		res.writeHead(404).end("not found");
+	});
+	f.expire = () => sessions.clear();
+	return f;
+}

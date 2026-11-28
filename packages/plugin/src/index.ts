@@ -4,7 +4,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
-import type { Notice, Outcome, ReleaseHit, SeamContracts, SeamId } from "./seams.ts";
+import type { BrowserAction, BrowserResult, BrowserTarget, Notice, Outcome, ReleaseHit, SeamContracts, SeamId } from "./seams.ts";
 
 export { Type } from "typebox";
 export * from "./seams.ts";
@@ -98,6 +98,8 @@ export type PluginManifest = {
 		agent?: boolean;
 		/** Inbox items and proposals. */
 		inbox?: boolean;
+		/** Pages in a real browser, in profiles of its own (`ctx.browser`, docs/sites.md). */
+		browser?: boolean;
 		/** Its `skills` folder (pi's layout, `skills/<name>/SKILL.md`) is loaded into the agent's conversations. */
 		skills?: boolean;
 		/**
@@ -218,7 +220,18 @@ export type AgentSessionInfo = {
 	kind: SessionKind;
 	/** Put a short line into the conversation for the owner to see (not for the model). */
 	notice(text: string): void;
+	/** The browser a plugin handed this session's turn (`ctx.agent.run` with `browser`), if any. */
+	browser(): BrowserGrant | undefined;
 };
+
+/**
+ * A browser profile and secrets a plugin handed one background turn: the turn's browser tools work in that profile,
+ * and may type those secrets, each only into a page on its origin. `secret` gives the value to the tool, never to the model.
+ */
+export type BrowserGrant = { plugin: string; profile: string; secrets: string[]; secret(name: string): { value: string; origin: string } | undefined };
+
+/** A page action as a plugin gives it: a `fill` may name one of the plugin's own secrets instead of a value; then `origin` is required. */
+export type PluginBrowserAction = BrowserAction | { do: "fill"; target: BrowserTarget; secret: string; origin: string };
 
 /** A raw pi extension: called once for every agent session, with pi's extension API (from `@earendil-works/pi-coding-agent`). */
 export type PiExtension = (pi: ExtensionAPI, session: AgentSessionInfo) => void;
@@ -482,11 +495,25 @@ export type PluginContext = {
 	folder(): Promise<string>;
 	/** HTTP under `/api/plugins/<id>/<path>`, behind the owner's sign-in. `path` may hold `:name` parts, given in `params`. */
 	route(method: "GET" | "POST", path: string, handler: (request: RouteRequest) => Promise<RouteResponse>): Promise<void>;
-	/** Inside a job (with `uses.agent`): one background agent turn. Return `parked` when `parkedOn` is set. */
-	agent: { run(turn: { prompt: string; title?: string }): Promise<PluginAgentOutcome> };
-	/** Needs `uses.inbox`. `key` keeps one open item per key. Too many notices in an hour are dropped: `added` is false. */
+	/**
+	 * Inside a job (with `uses.agent`): one background agent turn. Return `parked` when `parkedOn` is set. `browser`
+	 * hands the turn one of the plugin's browser profiles and some of its secrets, each typed only on its origin.
+	 */
+	agent: { run(turn: { prompt: string; title?: string; browser?: { profile: string; secrets: { name: string; origin: string }[] } }): Promise<PluginAgentOutcome> };
+	/** Pages in a real browser (`uses.browser`, docs/sites.md), in the plugin's own profiles. A page closes with `close` or when the plugin stops. */
+	browser: {
+		open(profile: string): Promise<{ page: string }>;
+		act(page: string, action: PluginBrowserAction): Promise<BrowserResult>;
+		close(page: string): Promise<void>;
+	};
+	/**
+	 * Needs `uses.inbox`. `key` keeps one open item per key (a question replaces the open one). Too many in an hour are
+	 * dropped: `added` is false. `ask` makes it a question only the owner answers (`text`, or `choice` from `options`);
+	 * `image` is a PNG shown with it; `urgent` sends it to the owner's devices (a question always goes). Read the answer
+	 * with `ctx.reelix.read.answer(id)`.
+	 */
 	inbox: {
-		add(item: { title: string; body?: string; key?: string }): Promise<{ added: boolean }>;
+		add(item: { title: string; body?: string; key?: string; ask?: "text" | "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;
 		/** The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. */
 		answer(inboxId: string, answer: { optionId: string; sender: string }): Promise<ChatReceipt>;
 	};

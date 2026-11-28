@@ -141,7 +141,37 @@
 		},
 		"needs": "Still needed: {{what}}.",
 		"fillIn": "Fill it in",
-		"notTested": "Not tested since Reelix started or since its settings changed. Test connection checks it now."
+		"notTested": "Not tested since Reelix started or since its settings changed. Test connection checks it now.",
+		"trackers": {
+			"title": "Tracker accounts",
+			"what": "Keeps your private-tracker accounts alive: a daily visit, check-in, and the account's figures.",
+			"unused": "Not set up. Add a site with your account on it to keep it active.",
+			"rules": "Reelix signs in with your account in a browser profile of each site's own, only when the session has expired. Some sites forbid automated visits or check-ins: following each site's rules is up to you.",
+			"up": "Up",
+			"down": "Down",
+			"ratio": "Ratio",
+			"bonus": "Bonus",
+			"seeding_one": "{{count}} seeding",
+			"seeding_other": "{{count}} seeding",
+			"problem": "Needs you",
+			"ok": "Signed in",
+			"notVisited": "Not visited yet",
+			"warned": "Warned",
+			"messages_one": "{{count}} unread message",
+			"messages_other": "{{count}} unread messages",
+			"visitNow": "Visit now",
+			"visiting": "Visiting…",
+			"queued": "Waiting to visit…",
+			"since": "Change since {{date}}",
+			"lastVisit": "Visited {{when}}",
+			"neverVisited": "Never visited",
+			"noCheckin": "No check-in on this site",
+			"lastCheckin": "checked in {{when}}",
+			"next": "next visit {{when}}",
+			"manual": "visits only when you press Visit now",
+			"daysLeft_one": "{{count}} day before the inactivity limit",
+			"daysLeft_other": "{{count}} days before the inactivity limit"
+		}
 	},
 	"secrets": {
 		"stored": "Stored",
@@ -383,6 +413,7 @@
 		"flag": {
 			"agent": "Background assistant turns: {{v}}",
 			"inbox": "Inbox and proposals: {{v}}",
+			"browser": "Pages in the browser, in profiles of its own: {{v}}",
 			"model": "Your model: {{v}}",
 			"pi": "Raw pi extension (advanced): {{v}}",
 			"native": "Compiled dependencies: {{v}}",
@@ -494,12 +525,13 @@
 		"title": "Choose a folder",
 		"description": "Folders inside the media folder ({{root}}), as Reelix sees them. Open a folder, then choose it.",
 		"up": "Up one level",
+		"trail": "Folder path",
 		"empty": "No folders here.",
 		"truncated": "Only the first 1000 folders are shown.",
 		"choose": "Choose this folder",
 		"level": {
 			"downloads": "Choose the folder your downloader saves into. It must be on the same disk and shared folder as the library, so files can be hard-linked.",
-			"library": "Choose the folder Jellyfin scans as this library: the one that holds a folder per title, not a title's own folder. For now each media type has one library folder."
+			"library": "Choose the folder Jellyfin scans as this library: the one that holds a folder per title, not a title's own folder."
 		},
 		"tooDeep": "This is a single title's folder (or one of its season folders). Go up to the folder that holds all the titles."
 	},

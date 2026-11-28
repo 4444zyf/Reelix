@@ -185,7 +185,8 @@
 			"Source de métadonnées",
 			"Traducteur",
 			"Lecteur",
-			"Source de tendances"
+			"Source de tendances",
+			"Navigateur"
 		],
 		"hooksTitle": "Rejoindre un hook",
 		"hooksText": "Modifier une décision au moment où elle est prise.",

@@ -1,0 +1,72 @@
+{
+	"description": "维护你的 PT 站账号：每天访问、签到、记录账号数据，在出问题之前提醒你。",
+	"settings": {
+		"sites": "站点",
+		"sites_help": "每个有你账号的站点。Reelix 在该站点专用的浏览器配置文件里用你的账号登录，只在会话过期时才登录。",
+		"sites.url": "地址",
+		"sites.url_help": "站点地址，例如 https://hdsky.me",
+		"sites.engine": "站点程序",
+		"sites.engine_help": "会自动识别；只有识别错了才需要改。",
+		"sites.engine_auto": "自动识别",
+		"sites.engine_nexusphp": "NexusPHP",
+		"sites.engine_mteam": "M-Team",
+		"sites.engine_other": "其他（由助手登录）",
+		"sites.visit": "每天访问",
+		"sites.visit_help": "保持账号活跃。有些站点禁止自动访问：是否遵守站点规则由你负责。",
+		"sites.checkin": "每天签到",
+		"sites.checkin_help": "在有签到的站点领取每日魔力。有些站点禁止自动签到。",
+		"sites.inactive_days": "不活跃多少天后删号",
+		"sites.inactive_days_help": "见站点规则；不清楚就填 0。Reelix 会提前一周提醒。"
+	},
+	"secrets": {
+		"username": "用户名",
+		"password": "密码",
+		"totp": "两步验证密钥（可选）"
+	},
+	"ask": {
+		"captcha_title": "{{site}}：请输入图中的字符",
+		"captcha_body": "Reelix 正在登录 {{site}}，站点要求输入验证码。请在 {{until}} 前回复你看到的字符。",
+		"code_title": "{{site}}：你的两步验证码",
+		"code_body": "Reelix 正在登录 {{site}}，站点要求输入身份验证器里的验证码。请在 {{until}} 前回复六位数字。"
+	},
+	"assist": {
+		"title": "登录 {{site}}",
+		"notice": "{{site}}：已由助手登录",
+		"notice_body": "常规登录步骤和站点页面对不上，所以由助手在浏览器里完成了登录。如果经常这样，说明站点改版了，登录步骤需要修。"
+	},
+	"alert": {
+		"login": "{{site}}：无法登录",
+		"ratio": "{{site}}：分享率 {{ratio}}",
+		"ratio_body": "低于 {{level}}，大多数站点从这里开始警告。请在这个站点多做种，或少下载。",
+		"hnr_one": "{{site}}：{{count}} 个 H&R",
+		"hnr_other": "{{site}}：{{count}} 个 H&R",
+		"hnr_body": "H&R 会记在账号上：请继续做种，直到满足站点要求的时间。",
+		"warned": "{{site}}：账号被警告",
+		"warned_body": "请到站点上查看相关站内信。",
+		"messages_one": "{{site}}：{{count}} 条未读站内信",
+		"messages_other": "{{site}}：{{count}} 条未读站内信",
+		"messages_body": "请到站点上查看。",
+		"inactive_one": "{{site}}：距不活跃删号还有 {{count}} 天",
+		"inactive_other": "{{site}}：距不活跃删号还有 {{count}} 天",
+		"inactive_body": "最近的访问都没有成功。请到 设置 → 服务 → PT 账号 查看该站点。"
+	},
+	"problem": {
+		"credentials": "站点拒绝了用户名、密码或验证码。",
+		"no_answer": "站点要求验证码，但没有及时收到回复；下次访问时再试。",
+		"steps": "登录步骤失败，助手也没能登录。",
+		"checkin": "签到失败；下次访问时再试。",
+		"error": "访问失败。"
+	},
+	"checks": {
+		"none": "还没有设置 PT 站点",
+		"failing": "无法登录：{{sites}}",
+		"failing_impact": "这些账号没有被访问；长期不访问的账号可能被站点停用。",
+		"open": "打开 PT 账号",
+		"risky": "有风险：{{sites}}",
+		"risky_impact": "分享率过低或被警告可能导致封号。",
+		"checkin": "签到失败：{{sites}}",
+		"not_visited": "还没有访问过",
+		"fine_one": "正在维护 {{count}} 个账号",
+		"fine_other": "正在维护 {{count}} 个账号"
+	}
+}

@@ -51,8 +51,9 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 | **Inbox and approvals** | Questions, plans and notices wait in one place. Destructive actions need your yes, and an approval is used once. |
 | **Background jobs** | A job runner, a completion watcher, a nightly tidy-up and a morning summary, under a spending cap. |
 | **Notifications** | Web Push from the installable web app, and a Telegram bot you can answer from anywhere. |
-| **A browser of its own** | The agent has a Chromium with a live view, for sites that need a person to sign in. |
-| **Plugins** | Indexers, subtitle sources, downloaders, notifiers, chat channels and more. 13 built in, 13 examples, and the agent can write one for you. |
+| **A browser of its own** | The agent has a Chromium with a live view, for sites that need a person to sign in. It reads pages as text or works from screenshots, and plugins open pages of their own in it. |
+| **Tracker accounts** | Keeps your private-tracker accounts alive: a daily visit and check-in in each site's own browser profile, the account's figures, and a warning before a low ratio, an H&R or the inactivity limit costs you the account. 2FA codes and captchas are asked in the Inbox or Telegram. |
+| **Plugins** | Indexers, subtitle sources, downloaders, notifiers, chat channels and more. 14 built in, 13 examples, and the agent can write one for you. |
 | **Themes and languages** | Two themes (Marquee, Paper) and your own as a folder. English, 简体中文, Français, Русский everywhere. |
 | **Any model** | Every model is reached through pi. Roles with fallback, and an optional [magpie](https://github.com/yetone/magpie) gateway. |
 
@@ -197,9 +198,9 @@ In chat, say what you want:
 
 ## Plugins
 
-Almost everything that talks to an outside service is a plugin, including the built-in ones: `qbittorrent`, `jellyfin`, `jackett`, `subtitle-sites`, `bangumi`, `douban`, `telegram`, `push`, `players`, `browser`, `model-translator`, `auto-subtitles` and `metadata-refresh`. A plugin can:
+Almost everything that talks to an outside service is a plugin, including the built-in ones: `qbittorrent`, `jellyfin`, `jackett`, `subtitle-sites`, `bangumi`, `douban`, `telegram`, `push`, `players`, `browser`, `sites`, `model-translator`, `auto-subtitles` and `metadata-refresh`. A plugin can:
 
-- **fill a seam**: be an indexer, a subtitle source, a downloader, a media server, a notifier, a chat channel, a metadata source, a translator, a player or a trends source;
+- **fill a seam**: be an indexer, a subtitle source, a downloader, a media server, a notifier, a chat channel, a metadata source, a translator, a player, a trends source or a browser;
 - **join a hook**: filter or rank releases, change how files are named, guard a download, add to the agent's prompt, give the agent a tool;
 - **add operations** with a declared effect (read, write, destructive, admin), **a screen** in the web UI, or **a skill pack**.
 

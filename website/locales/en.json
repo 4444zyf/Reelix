@@ -185,7 +185,8 @@
 			"Metadata source",
 			"Translator",
 			"Player",
-			"Trends source"
+			"Trends source",
+			"Browser"
 		],
 		"hooksTitle": "Join a hook",
 		"hooksText": "Change a decision as it is made.",

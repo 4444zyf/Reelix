@@ -123,7 +123,37 @@
 		},
 		"needs": "还需要：{{what}}。",
 		"fillIn": "去填写",
-		"notTested": "自 Reelix 启动或设置更改以来尚未测试。“测试连接”会立即检查。"
+		"notTested": "自 Reelix 启动或设置更改以来尚未测试。“测试连接”会立即检查。",
+		"trackers": {
+			"title": "PT 账号",
+			"what": "维护你的 PT 站账号：每天访问、签到，并记录账号数据。",
+			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。",
+			"rules": "Reelix 在每个站点专用的浏览器配置文件里用你的账号登录，只在会话过期时才登录。有些站点禁止自动访问或签到：是否遵守各站规则由你负责。",
+			"up": "上传",
+			"down": "下载",
+			"ratio": "分享率",
+			"bonus": "魔力",
+			"seeding_one": "做种 {{count}}",
+			"seeding_other": "做种 {{count}}",
+			"problem": "需要处理",
+			"ok": "已登录",
+			"notVisited": "还没访问过",
+			"warned": "被警告",
+			"messages_one": "{{count}} 条未读站内信",
+			"messages_other": "{{count}} 条未读站内信",
+			"visitNow": "立即访问",
+			"visiting": "正在访问…",
+			"queued": "等待访问…",
+			"since": "自 {{date}} 以来的变化",
+			"lastVisit": "{{when}}访问过",
+			"neverVisited": "从未访问",
+			"noCheckin": "这个站点没有签到",
+			"lastCheckin": "{{when}}签到",
+			"next": "下次访问 {{when}}",
+			"manual": "只在你点「立即访问」时访问",
+			"daysLeft_one": "距不活跃删号还有 {{count}} 天",
+			"daysLeft_other": "距不活跃删号还有 {{count}} 天"
+		}
 	},
 	"secrets": {
 		"stored": "已保存",
@@ -359,6 +389,7 @@
 		"flag": {
 			"agent": "后台助手回合：{{v}}",
 			"inbox": "收件箱与提议：{{v}}",
+			"browser": "在浏览器里用自己的配置文件打开页面：{{v}}",
 			"model": "您的模型：{{v}}",
 			"pi": "原始 pi 扩展（高级）：{{v}}",
 			"native": "编译型依赖：{{v}}",
@@ -470,12 +501,13 @@
 		"title": "选择文件夹",
 		"description": "媒体文件夹（{{root}}）里的文件夹，按 Reelix 看到的路径显示。打开一个文件夹，然后选择它。",
 		"up": "上一级",
+		"trail": "文件夹路径",
 		"empty": "这里没有文件夹。",
 		"truncated": "只显示前 1000 个文件夹。",
 		"choose": "选择此文件夹",
 		"level": {
 			"downloads": "选择下载器保存文件的文件夹。它必须和媒体库在同一块磁盘、同一个共享文件夹里，文件才能硬链接。",
-			"library": "选择 Jellyfin 作为这个媒体库扫描的文件夹：里面每部影片各有一个文件夹，而不是某一部影片自己的文件夹。目前每种媒体类型只有一个媒体库文件夹。"
+			"library": "选择 Jellyfin 作为这个媒体库扫描的文件夹：里面每部影片各有一个文件夹，而不是某一部影片自己的文件夹。"
 		},
 		"tooDeep": "这是某一部影片自己的文件夹（或它的某一季）。请返回上一级，选择存放所有影片的那个文件夹。"
 	},

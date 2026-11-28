@@ -59,7 +59,17 @@
 		"filed": "已入库：{{names}}",
 		"problems": "发现的问题：",
 		"noProblems": "没有发现问题。",
-		"waiting_other": "收件箱里有 {{count}} 项在等你处理。"
+		"waiting_other": "收件箱里有 {{count}} 项在等你处理。",
+		"summary": {
+			"backedUp": "备份已完成。",
+			"backupFailed": "备份失败。",
+			"indexers_other": "有 {{count}} 个索引器无法连接。",
+			"downloader": "下载器没有响应。",
+			"downloads_other": "有 {{count}} 个下载需要处理。",
+			"space": "下载目录的空间快用完了。",
+			"next": "展开详情看看，或者问问助手。",
+			"allWell": "没有需要你处理的事。"
+		}
 	},
 	"ask": {
 		"yes": "是",

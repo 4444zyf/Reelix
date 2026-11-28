@@ -168,6 +168,8 @@ export type InboxItem = {
 	job_run_id?: string | null;
 	status: "open" | "answered" | "dismissed" | string;
 	answer?: string | null;
+	/** A short summary to lead with when the body is long; the body is then folded (#7). */
+	summary?: string | null;
 	created_at: string;
 };
 
@@ -298,6 +300,7 @@ export type PluginDeclarations = {
 	scripts: string[];
 	agent: boolean;
 	inbox: boolean;
+	browser: boolean;
 	model: boolean;
 	modelRoles: string[];
 	unmetered: boolean;

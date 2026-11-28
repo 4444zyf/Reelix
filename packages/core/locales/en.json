@@ -62,7 +62,19 @@
 		"problems": "Problems found:",
 		"noProblems": "No problems found.",
 		"waiting_one": "{{count}} item is waiting for you in the Inbox.",
-		"waiting_other": "{{count}} items are waiting for you in the Inbox."
+		"waiting_other": "{{count}} items are waiting for you in the Inbox.",
+		"summary": {
+			"backedUp": "Backup completed.",
+			"backupFailed": "The backup failed.",
+			"indexers_one": "{{count}} indexer could not be reached.",
+			"indexers_other": "{{count}} indexers could not be reached.",
+			"downloader": "The downloader is not answering.",
+			"downloads_one": "{{count}} download needs attention.",
+			"downloads_other": "{{count}} downloads need attention.",
+			"space": "The download folder is running out of space.",
+			"next": "Open the details, or ask about this.",
+			"allWell": "Nothing needs you."
+		}
 	},
 	"ask": {
 		"yes": "Yes",

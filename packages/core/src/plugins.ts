@@ -44,6 +44,8 @@ export type PluginDeclarations = {
 	scripts: string[];
 	agent: boolean;
 	inbox: boolean;
+	/** Pages in the browser, in profiles of its own. */
+	browser: boolean;
 	model: boolean;
 	/** Model roles besides `background` it asks for, and whether it asks to run without a daily budget (docs/plugins.md §10.2). */
 	modelRoles: string[];
@@ -62,13 +64,13 @@ export type PluginDeclarations = {
 export type PluginRuntime = "in-process" | "process";
 
 const DIFF_LISTS = ["network", "secrets", "skills", "scripts", "operations", "tools", "provides", "plugins", "owns", "hooks", "events", "runs", "jobs", "modelRoles"] as const;
-const DIFF_FLAGS = ["agent", "inbox", "model", "unmetered", "pi", "native"] as const;
+const DIFF_FLAGS = ["agent", "inbox", "browser", "model", "unmetered", "pi", "native"] as const;
 export type DeclarationDiff = {
 	added: Partial<Record<(typeof DIFF_LISTS)[number], string[]>>;
 	removed: Partial<Record<(typeof DIFF_LISTS)[number], string[]>>;
 	/** Operations whose effect changed, or new ones, with the effect they now claim. */
 	effects: { operation: string; from?: Effect; to: Effect }[];
-	/** `agent`, `inbox`, `model`, `unmetered`, `pi`, `native` newly asked for; `in-process` when it no longer runs in a process of its own by default, or can no longer run there although the owner chose it (it then stays off until the owner chooses again); `screen` for a new screen. */
+	/** `agent`, `inbox`, `browser`, `model`, `unmetered`, `pi`, `native` newly asked for; `in-process` when it no longer runs in a process of its own by default, or can no longer run there although the owner chose it (it then stays off until the owner chooses again); `screen` for a new screen. */
 	flags: string[];
 };
 

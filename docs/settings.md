@@ -121,7 +121,7 @@ The rules:
 
 ## Services: one card per connection
 
-**Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, magpie. A card holds:
+**Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, tracker accounts (docs/sites.md), magpie. A card holds:
 - the address and credentials (the plugin's settings form and secrets, which today live under Plugins);
 - **Test connection**;
 - the state, and the effect of that state.
@@ -179,6 +179,8 @@ The labels say what each folder is for, and that the paths are as Reelix sees th
 - **Downloads (source)**: "Where your downloader saves. Files stay here and keep seeding."
 - **Library: Films / Shows / Anime (hard-link destinations)**: "The folder Jellyfin scans for this type. Reelix puts hard links here."
 - Each type is a list of folders ([library-folders.md](library-folders.md)), shown with the folder picker, its name, rules and default.
+
+**The folder picker** (downloads, library folders, the Reelix side of path maps) browses inside the media folder only. Above its scrolling list, and so always in reach, are an "Up one level" button (disabled at the media folder) and the path as clickable steps back up to the media folder (#5). Opening a folder or going up never saves anything: only "Choose this folder" does, and the form still needs its Save.
 
 **Folder checks** (#3). Under each library and download field, four separate results:
 - exists;

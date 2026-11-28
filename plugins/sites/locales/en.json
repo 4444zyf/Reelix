@@ -1,0 +1,72 @@
+{
+	"description": "Keeps your private-tracker accounts alive: a daily visit, check-in and the account's figures, with warnings before something goes wrong.",
+	"settings": {
+		"sites": "Sites",
+		"sites_help": "Each site with your account on it. Reelix signs in with it in a browser profile of the site's own, only when the session has expired.",
+		"sites.url": "Address",
+		"sites.url_help": "The site's address, for example https://hdsky.me",
+		"sites.engine": "Site software",
+		"sites.engine_help": "Found by itself; change it only if it was found wrong.",
+		"sites.engine_auto": "Find out",
+		"sites.engine_nexusphp": "NexusPHP",
+		"sites.engine_mteam": "M-Team",
+		"sites.engine_other": "Other (the assistant signs in)",
+		"sites.visit": "Visit daily",
+		"sites.visit_help": "Keeps the account active. Some sites forbid automated visits: following the site's rules is up to you.",
+		"sites.checkin": "Check in daily",
+		"sites.checkin_help": "Earns the daily bonus where the site has a check-in. Some sites forbid automated check-ins.",
+		"sites.inactive_days": "Deletes inactive accounts after (days)",
+		"sites.inactive_days_help": "From the site's rules; 0 if you do not know. Reelix warns a week before."
+	},
+	"secrets": {
+		"username": "Username",
+		"password": "Password",
+		"totp": "2FA secret (optional)"
+	},
+	"ask": {
+		"captcha_title": "{{site}}: type the characters in the picture",
+		"captcha_body": "Reelix is signing in to {{site}} and the site shows a captcha. Answer with the characters you see, by {{until}}.",
+		"code_title": "{{site}}: your 2FA code",
+		"code_body": "Reelix is signing in to {{site}} and the site asks for the code from your authenticator app. Answer with the six digits, by {{until}}."
+	},
+	"assist": {
+		"title": "Sign in to {{site}}",
+		"notice": "{{site}}: the assistant signed in",
+		"notice_body": "The usual sign-in steps did not fit the site's page, so the assistant did it in the browser. If this keeps happening, the site changed and its steps need fixing."
+	},
+	"alert": {
+		"login": "{{site}}: could not sign in",
+		"ratio": "{{site}}: ratio {{ratio}}",
+		"ratio_body": "Below {{level}}, where most sites start warning. Seed more, or download less, on this site.",
+		"hnr_one": "{{site}}: {{count}} H&R",
+		"hnr_other": "{{site}}: {{count}} H&Rs",
+		"hnr_body": "A Hit-and-Run counts against the account: seed the torrent until the site's time is met.",
+		"warned": "{{site}}: the account is warned",
+		"warned_body": "Read the site's message about it on the site.",
+		"messages_one": "{{site}}: {{count}} unread message",
+		"messages_other": "{{site}}: {{count}} unread messages",
+		"messages_body": "Read them on the site.",
+		"inactive_one": "{{site}}: {{count}} day before the inactivity limit",
+		"inactive_other": "{{site}}: {{count}} days before the inactivity limit",
+		"inactive_body": "No visit has worked lately. Check the site's card in Settings → Services → Tracker accounts."
+	},
+	"problem": {
+		"credentials": "The site refused the username, the password or the code.",
+		"no_answer": "The site asked for a code or a captcha and no answer came in time; Reelix tries again at the next visit.",
+		"steps": "The sign-in steps did not work, and the assistant could not sign in either.",
+		"checkin": "The check-in did not work; Reelix tries again at the next visit.",
+		"error": "The visit failed."
+	},
+	"checks": {
+		"none": "No tracker site is set up",
+		"failing": "Cannot sign in: {{sites}}",
+		"failing_impact": "These accounts are not visited; a site may disable an account that is never visited.",
+		"open": "Open Tracker accounts",
+		"risky": "At risk: {{sites}}",
+		"risky_impact": "A low ratio or a warning can get the account banned.",
+		"checkin": "Check-in failed: {{sites}}",
+		"not_visited": "Not visited yet",
+		"fine_one": "{{count}} account looked after",
+		"fine_other": "{{count}} accounts looked after"
+	}
+}
