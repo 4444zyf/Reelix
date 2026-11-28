@@ -61,7 +61,9 @@
 		"askAbout": "À propos de l’élément de la boîte de réception « {{title}} » ({{id}}, {{kind}}) : ",
 		"emptyOpen": "Rien ne vous attend",
 		"empty": "Rien ici",
-		"emptyOpenHint": "Quand une tâche en arrière-plan a besoin d’une décision, elle apparaît ici (et sur Telegram, s’il est relié)."
+		"emptyOpenHint": "Quand une tâche en arrière-plan a besoin d’une décision, elle apparaît ici (et sur Telegram, s’il est relié).",
+		"viewOriginal": "Voir la question d'origine",
+		"technicalDetails": "Détails techniques"
 	},
 	"browser": {
 		"title": "Navigateur",

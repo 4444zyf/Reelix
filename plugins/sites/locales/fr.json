@@ -1,0 +1,72 @@
+{
+	"description": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte, avec des alertes avant que quelque chose n'aille mal.",
+	"settings": {
+		"sites": "Sites",
+		"sites_help": "Chaque site où vous avez un compte. Reelix s'y connecte avec lui, dans un profil de navigateur propre au site, seulement quand la session a expiré.",
+		"sites.url": "Adresse",
+		"sites.url_help": "L'adresse du site, par exemple https://hdsky.me",
+		"sites.engine": "Logiciel du site",
+		"sites.engine_help": "Trouvé tout seul ; changez-le seulement s'il est mal trouvé.",
+		"sites.engine_auto": "Le trouver",
+		"sites.engine_nexusphp": "NexusPHP",
+		"sites.engine_mteam": "M-Team",
+		"sites.engine_other": "Autre (l'assistant se connecte)",
+		"sites.visit": "Visiter chaque jour",
+		"sites.visit_help": "Garde le compte actif. Certains sites interdisent les visites automatiques : respecter les règles du site vous revient.",
+		"sites.checkin": "Pointer chaque jour",
+		"sites.checkin_help": "Gagne le bonus du jour là où le site a un pointage. Certains sites interdisent le pointage automatique.",
+		"sites.inactive_days": "Supprime les comptes inactifs après (jours)",
+		"sites.inactive_days_help": "Selon les règles du site ; 0 si vous ne savez pas. Reelix prévient une semaine avant."
+	},
+	"secrets": {
+		"username": "Nom d'utilisateur",
+		"password": "Mot de passe",
+		"totp": "Secret 2FA (facultatif)"
+	},
+	"ask": {
+		"captcha_title": "{{site}} : tapez les caractères de l'image",
+		"captcha_body": "Reelix se connecte à {{site}} et le site montre un captcha. Répondez avec les caractères que vous voyez, avant {{until}}.",
+		"code_title": "{{site}} : votre code 2FA",
+		"code_body": "Reelix se connecte à {{site}} et le site demande le code de votre application d'authentification. Répondez avec les six chiffres, avant {{until}}."
+	},
+	"assist": {
+		"title": "Se connecter à {{site}}",
+		"notice": "{{site}} : l'assistant s'est connecté",
+		"notice_body": "Les étapes habituelles ne correspondaient pas à la page du site, alors l'assistant l'a fait dans le navigateur. Si cela se répète, le site a changé et ses étapes sont à corriger."
+	},
+	"alert": {
+		"login": "{{site}} : connexion impossible",
+		"ratio": "{{site}} : ratio {{ratio}}",
+		"ratio_body": "Sous {{level}}, là où la plupart des sites commencent à avertir. Partagez plus, ou téléchargez moins, sur ce site.",
+		"hnr_one": "{{site}} : {{count}} H&R",
+		"hnr_other": "{{site}} : {{count}} H&R",
+		"hnr_body": "Un Hit-and-Run compte contre le compte : partagez le torrent jusqu'à la durée demandée par le site.",
+		"warned": "{{site}} : le compte est averti",
+		"warned_body": "Lisez le message du site à ce sujet, sur le site.",
+		"messages_one": "{{site}} : {{count}} message non lu",
+		"messages_other": "{{site}} : {{count}} messages non lus",
+		"messages_body": "Lisez-les sur le site.",
+		"inactive_one": "{{site}} : {{count}} jour avant la limite d'inactivité",
+		"inactive_other": "{{site}} : {{count}} jours avant la limite d'inactivité",
+		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Voyez le site dans Paramètres → Services → Comptes de trackers."
+	},
+	"problem": {
+		"credentials": "Le site a refusé le nom d'utilisateur, le mot de passe ou le code.",
+		"no_answer": "Le site a demandé un code ou un captcha et aucune réponse n'est arrivée à temps ; Reelix réessaie à la prochaine visite.",
+		"steps": "Les étapes de connexion n'ont pas marché, et l'assistant n'a pas pu se connecter non plus.",
+		"checkin": "Le pointage n'a pas marché ; Reelix réessaie à la prochaine visite.",
+		"error": "La visite a échoué."
+	},
+	"checks": {
+		"none": "Aucun site de tracker n'est configuré",
+		"failing": "Connexion impossible : {{sites}}",
+		"failing_impact": "Ces comptes ne sont pas visités ; un site peut désactiver un compte jamais visité.",
+		"open": "Ouvrir Comptes de trackers",
+		"risky": "À risque : {{sites}}",
+		"risky_impact": "Un ratio bas ou un avertissement peut faire bannir le compte.",
+		"checkin": "Pointage échoué : {{sites}}",
+		"not_visited": "Pas encore visité",
+		"fine_one": "{{count}} compte suivi",
+		"fine_other": "{{count}} comptes suivis"
+	}
+}

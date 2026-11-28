@@ -123,7 +123,40 @@
 		},
 		"needs": "Encore nécessaire : {{what}}.",
 		"fillIn": "Le remplir",
-		"notTested": "Pas testé depuis le démarrage de Reelix ou le changement de ses réglages. « Tester la connexion » le vérifie maintenant."
+		"notTested": "Pas testé depuis le démarrage de Reelix ou le changement de ses réglages. « Tester la connexion » le vérifie maintenant.",
+		"trackers": {
+			"title": "Comptes de trackers",
+			"what": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte.",
+			"unused": "Pas configuré. Ajoutez un site où vous avez un compte pour le garder actif.",
+			"rules": "Reelix se connecte avec votre compte dans un profil de navigateur propre à chaque site, seulement quand la session a expiré. Certains sites interdisent les visites ou le pointage automatiques : respecter les règles de chaque site vous revient.",
+			"up": "Envoyé",
+			"down": "Reçu",
+			"ratio": "Ratio",
+			"bonus": "Bonus",
+			"seeding_one": "{{count}} en partage",
+			"seeding_other": "{{count}} en partage",
+			"problem": "À voir",
+			"ok": "Connecté",
+			"notVisited": "Pas encore visité",
+			"warned": "Averti",
+			"messages_one": "{{count}} message non lu",
+			"messages_other": "{{count}} messages non lus",
+			"visitNow": "Visiter maintenant",
+			"visiting": "Visite en cours…",
+			"queued": "Visite en attente…",
+			"since": "Évolution depuis le {{date}}",
+			"lastVisit": "Visité {{when}}",
+			"neverVisited": "Jamais visité",
+			"noCheckin": "Pas de pointage sur ce site",
+			"lastCheckin": "pointé {{when}}",
+			"next": "prochaine visite {{when}}",
+			"manual": "visité seulement quand vous appuyez sur Visiter maintenant",
+			"daysLeft_one": "{{count}} jour avant la limite d'inactivité",
+			"daysLeft_other": "{{count}} jours avant la limite d'inactivité",
+			"seeding_many": "{{count}} en partage",
+			"messages_many": "{{count}} messages non lus",
+			"daysLeft_many": "{{count}} jours avant la limite d'inactivité"
+		}
 	},
 	"secrets": {
 		"stored": "Enregistré",
@@ -371,6 +404,7 @@
 		"flag": {
 			"agent": "Tours de l'assistant en arrière-plan : {{v}}",
 			"inbox": "Boîte de réception et propositions : {{v}}",
+			"browser": "Des pages dans le navigateur, dans ses propres profils : {{v}}",
 			"model": "Votre modèle : {{v}}",
 			"pi": "Extension pi brute (avancé) : {{v}}",
 			"native": "Dépendances compilées : {{v}}",
@@ -482,12 +516,13 @@
 		"title": "Choisir un dossier",
 		"description": "Les dossiers du dossier multimédia ({{root}}), tels que Reelix les voit. Ouvrez un dossier, puis choisissez-le.",
 		"up": "Remonter d'un niveau",
+		"trail": "Chemin du dossier",
 		"empty": "Aucun dossier ici.",
 		"truncated": "Seuls les 1000 premiers dossiers sont affichés.",
 		"choose": "Choisir ce dossier",
 		"level": {
 			"downloads": "Choisissez le dossier où votre client de téléchargement enregistre. Il doit être sur le même disque et le même dossier partagé que la bibliothèque, pour que les fichiers puissent être liés physiquement.",
-			"library": "Choisissez le dossier que Jellyfin analyse comme cette bibliothèque : celui qui contient un dossier par titre, pas le dossier d'un titre. Pour l'instant, chaque type de média a un seul dossier de bibliothèque."
+			"library": "Choisissez le dossier que Jellyfin analyse comme cette bibliothèque : celui qui contient un dossier par titre, pas le dossier d'un titre."
 		},
 		"tooDeep": "Ceci est le dossier d'un seul titre (ou d'une de ses saisons). Remontez jusqu'au dossier qui contient tous les titres."
 	},

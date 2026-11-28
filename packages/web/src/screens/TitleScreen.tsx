@@ -337,7 +337,7 @@ export function TitleScreen() {
 				</div>
 
 				<div className="min-w-0 space-y-4">
-					{t.overview && <p className="text-sm leading-relaxed text-muted-foreground">{t.overview}</p>}
+					{t.overview && <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{t.overview}</p>}
 					{t.seasons && t.seasons.length > 0 && (
 						<div className="flex flex-wrap gap-1">
 							{t.seasons.map((s) => {

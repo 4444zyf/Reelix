@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plug } from "lucide-react";
+import { Footprints, Plug } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStatus } from "../../app/Sidebar";
 import { endpoints, op, runOp } from "../../lib/api";
 import type { DoctorCheck, PluginInfo, PluginSettings } from "../../lib/types";
 import { CheckRow } from "./Doctor";
-import { cn } from "../../lib/utils";
+import { cn, formatBytes, formatNumber, timeAgo } from "../../lib/utils";
 import { Badge, type Tone } from "../common/Badge";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ErrorState, Spinner } from "../common/States";
@@ -505,6 +505,94 @@ function SubtitleSitesCard() {
 	);
 }
 
+type Account = {
+	site: string;
+	engine?: string;
+	visit: boolean;
+	checkin: boolean;
+	noCheckin: boolean;
+	queued: boolean;
+	visiting: boolean;
+	lastVisit?: string;
+	lastOk?: string;
+	lastCheckin?: string;
+	nextVisit?: string;
+	stats: { uploaded?: number; downloaded?: number; ratio?: number; bonus?: number; seeding?: number; hnr?: number; userClass?: string; messages?: number; warned?: boolean };
+	change: { since?: string; uploaded?: number; ratio?: number; bonus?: number };
+	problem?: { code: string; text: string };
+	daysLeft?: number;
+};
+
+/** One account: its figures with the change since the oldest kept day, its visits, what is wrong, and Visit now. */
+function AccountRow({ a, onVisit }: { a: Account; onVisit: () => void }) {
+	const { t } = useTranslation("settings");
+	const s = a.stats;
+	const plus = (n: number | undefined, show: (n: number) => string) => (n === undefined || n === 0 ? "" : ` (${n > 0 ? "+" : "−"}${show(Math.abs(n))})`);
+	const figures = [
+		s.uploaded !== undefined && `${t("services.trackers.up")} ${formatBytes(s.uploaded, 2)}${plus(a.change.uploaded, (n) => formatBytes(n))}`,
+		s.downloaded !== undefined && `${t("services.trackers.down")} ${formatBytes(s.downloaded, 2)}`,
+		s.ratio !== undefined && `${t("services.trackers.ratio")} ${s.ratio}${plus(a.change.ratio, (n) => n.toFixed(2))}`,
+		s.bonus !== undefined && `${t("services.trackers.bonus")} ${formatNumber(s.bonus)}${plus(a.change.bonus, (n) => formatNumber(Math.round(n)))}`,
+		s.seeding !== undefined && t("services.trackers.seeding", { count: s.seeding }),
+		s.hnr !== undefined && `H&R ${s.hnr}`,
+		s.userClass,
+	].filter(Boolean);
+	const busy = a.visiting || a.queued;
+	return (
+		<li className="space-y-1 rounded-md bg-well p-3 text-sm">
+			<div className="flex flex-wrap items-center gap-2">
+				<span className="font-medium">{a.site}</span>
+				{a.problem ? <Badge tone={a.problem.code === "checkin" ? "warning" : "danger"}>{t("services.trackers.problem")}</Badge> : a.lastOk ? <Badge tone="success">{t("services.trackers.ok")}</Badge> : <Badge tone="default">{t("services.trackers.notVisited")}</Badge>}
+				{s.warned && <Badge tone="danger">{t("services.trackers.warned")}</Badge>}
+				{!!s.messages && <Badge tone="warning">{t("services.trackers.messages", { count: s.messages })}</Badge>}
+				<Button type="button" size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={onVisit}>
+					{busy ? <Spinner /> : <Footprints />} {a.visiting ? t("services.trackers.visiting") : a.queued ? t("services.trackers.queued") : t("services.trackers.visitNow")}
+				</Button>
+			</div>
+			{figures.length > 0 && <p>{figures.join(" · ")}</p>}
+			{a.change.since && [a.change.uploaded, a.change.ratio, a.change.bonus].some((n) => n) && <p className="text-xs text-muted-foreground">{t("services.trackers.since", { date: new Date(a.change.since).toLocaleDateString() })}</p>}
+			<p className="text-xs text-muted-foreground">
+				{[a.lastVisit ? t("services.trackers.lastVisit", { when: timeAgo(a.lastVisit) }) : t("services.trackers.neverVisited"), a.checkin && (a.noCheckin ? t("services.trackers.noCheckin") : a.lastCheckin && t("services.trackers.lastCheckin", { when: timeAgo(a.lastCheckin) })), a.nextVisit && !busy && t("services.trackers.next", { when: new Date(a.nextVisit).toLocaleString() }), !a.visit && !a.checkin && t("services.trackers.manual"), a.daysLeft !== undefined && t("services.trackers.daysLeft", { count: a.daysLeft })].filter(Boolean).join(" · ")}
+			</p>
+			{a.problem && <p className={cn("text-xs", a.problem.code === "checkin" ? "text-warning" : "text-destructive-foreground")}>{a.problem.text}</p>}
+		</li>
+	);
+}
+
+/**
+ * Tracker accounts (docs/sites.md): the sites in one form with their logins, and under it each account's figures,
+ * visits and Visit now. While a visit runs the list follows it.
+ */
+function TrackerAccountsCard() {
+	const { t } = useTranslation("settings");
+	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
+	const on = plugins.data?.find((x) => x.id === "sites")?.state === "active";
+	// Saved sites restart the plugin: the list follows them.
+	const saved = usePluginSettings("sites").data?.values.sites;
+	const status = useQuery({ queryKey: ["sites.status", saved], queryFn: () => op<{ sites: Account[] }>("sites.status"), enabled: on, retry: false, refetchInterval: (q) => (q.state.data?.sites.some((a) => a.visiting || a.queued) ? 3000 : false) });
+	const visit = async (site: string) => {
+		try {
+			await op("sites.visit", { site });
+		} catch (e) {
+			toast({ title: message(e), variant: "destructive" });
+		}
+		void status.refetch();
+	};
+	const accounts = status.data?.sites ?? [];
+	return (
+		<PluginService plugin="sites" title={t("services.trackers.title")} effect={(state) => (state === "unused" || state === "off" ? t("services.trackers.unused") : t("services.trackers.what"))}>
+			<p className="text-xs text-muted-foreground">{t("services.trackers.rules")}</p>
+			{accounts.length > 0 && (
+				<ul className="space-y-2">
+					{accounts.map((a) => (
+						<AccountRow key={a.site} a={a} onVisit={() => void visit(a.site)} />
+					))}
+				</ul>
+			)}
+		</PluginService>
+	);
+}
+
 /** Jackett's servers and the indexers they report; each indexer's own result only after a test of them. */
 function IndexersCard() {
 	const { t } = useTranslation("settings");
@@ -516,13 +604,14 @@ export function Services({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const effect = (kind: "downloads" | "mediaServer") => (state: ServiceState) => (state === "not_tested" ? t("services.notTested") : state === "connected" ? t(`services.${kind}.ok`) : state === "off" || state === "unused" ? t(`services.${kind}.off`) : t(`services.${kind}.broken`));
 	return (
-		<div className="space-y-4">
+		<div className="grid items-start gap-4 min-[1800px]:grid-cols-2">
 			<ActiveProvider config={config} setting="downloader" operation="download.downloaders" kind="downloader" mapSetting="path_maps.downloaders" example={{ theirs: "/downloads", ours: "/media/torrents" }} effect={effect("downloads")} />
 			<IndexersCard />
 			<ActiveProvider config={config} setting="media_server" operation="library.media_servers" kind="mediaServer" mapSetting="path_maps.media_servers" example={{ theirs: "/data/media", ours: "/media" }} effect={effect("mediaServer")} />
 			<TmdbCard />
 			<SubtitleSitesCard />
 			<TelegramCard />
+			<TrackerAccountsCard />
 			<MagpieCard config={config} />
 		</div>
 	);

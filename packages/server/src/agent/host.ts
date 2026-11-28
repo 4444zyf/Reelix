@@ -18,7 +18,7 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { type AgentToolCall, outsideLine } from "@reelix/plugin";
+import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
 import { type Reelix, channelMayApprove, channelOfThread, errorMessage, markOutside, newId, nowIso, recordSpend, spentToday, toolResultForModel, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
@@ -157,6 +157,8 @@ export class AgentHost {
 	opts: HostOptions;
 	runtime?: ModelRuntime;
 	threads = new Map<string, ThreadRuntime>();
+	/** The browser a plugin handed a job's turn, by thread (docs/plugins.md §10.5). */
+	browserGrants = new Map<string, BrowserGrant>();
 	/** All UI events, for subscribers watching every thread (web sidebar, chat channels). */
 	globalListeners = new Set<(e: UiEvent) => void>();
 
@@ -334,7 +336,7 @@ export class AgentHost {
 			});
 		};
 		const taken = new Set(tools.map((t) => t.name));
-		const extensions = sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }) }, taken);
+		const extensions = sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken);
 		const { settingsManager, resourceLoader } = sessionResources({
 			cwd,
 			agentDir: this.app.paths.pi,

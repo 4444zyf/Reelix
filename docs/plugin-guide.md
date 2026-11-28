@@ -359,7 +359,7 @@ Built-in: `plugins/model-translator` (`src/translate.ts` is the prompt and how t
 
 ### 5.22 Tools in the agent's session: `ctx.pi`
 
-Built-in: `plugins/browser` (ten tools, the live view, a Chromium profile in its own folder).
+Built-in: `plugins/browser` (fourteen tools, the live view, a Chromium profile in its own folder).
 
 ```ts
 await ctx.pi((pi, session) => registerTools(pi, session, deps));
@@ -454,6 +454,25 @@ Reference: `plugins/examples/finished-cleanup/screen/` (off by default), which l
   - `reelix.lang` (`en`, `zh`, `fr`, `ru`) and `reelix.onContext(fn)`, called when the screen starts and whenever the owner's language or theme changes. The theme tokens are set as CSS variables on your document (`--bg`, `--fg`, `--card`, `--primary`, `--primary-fg`, `--muted-fg`, `--border`, `--radius`, `--ui-font`, …; [ui-themes.md](ui-themes.md)) and given in `reelix.theme`, with `reelix.scheme` (`dark` or `light`).
 - Keep the screen's own strings in the four languages inside the screen; `reelix.lang` picks them.
 - The screen runs in the owner's browser, not in your plugin's process: what it can reach is what your operations give it.
+
+### 5.28 Pages in a real browser, and questions for the owner: `ctx.browser`, `ctx.inbox.add` with `ask`
+
+Built-in: `plugins/sites` (docs/sites.md), which signs in to tracker sites with the owner's account.
+
+```ts
+const { page } = await ctx.browser.open("hdsky.me");            // a profile of your own: its cookies stay
+await ctx.browser.act(page, { do: "goto", url: "https://hdsky.me/login.php" });
+await ctx.browser.act(page, { do: "fill", target: { selector: "input[name=password]" }, secret: "sites.0.password", origin: "https://hdsky.me" });
+const shot = await ctx.browser.act(page, { do: "screenshot", target: { selector: "img.captcha" } });
+const q = await ctx.inbox.add({ title: "Type the captcha", ask: "text", image: shot.image, key: "captcha" });
+const a = await ctx.reelix.read.answer(q.id!);                    // poll until a?.status === "answered"
+await ctx.browser.close(page);
+```
+
+- `uses.browser: true`, and `"requires": { "seams": ["reelix:browser@1"] }` so you wait while the browser plugin is off. Actions: `goto`, `snapshot` (the page as text with numbered elements), `click`, `fill`, `press`, `wait`, `screenshot` (PNG bytes), `eval` (a JSON value). A target is a `ref` from a snapshot, visible `text`, a CSS `selector`, or `x` and `y`.
+- A `fill` with `secret` types one of your own secrets, and only while the page is on `origin`; the value never comes back to you through the browser. Your pages close when your plugin stops.
+- `ask: "text"` or `ask: "choice"` (with `options`) makes an Inbox item a question only the owner answers, on the web or by replying in a chat app; it always reaches their devices. A new question with the same `key` replaces the open one.
+- Inside a job, `ctx.agent.run({ prompt, browser: { profile, secrets: [{ name, origin }] } })` lets the agent work in that profile and type those secrets by name (`browser_type` with `secret`), never seeing them.
 
 ## 6. Testing
 

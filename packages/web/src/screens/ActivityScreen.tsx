@@ -222,7 +222,7 @@ export function ActivityScreen() {
 				</Tabs>
 			}
 		>
-			<div className="max-w-4xl">{tab === "ledger" ? <Ledger /> : <Jobs />}</div>
+			{tab === "ledger" ? <Ledger /> : <Jobs />}
 		</Screen>
 	);
 }

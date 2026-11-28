@@ -1,24 +1,28 @@
 import { join } from "node:path";
 import { OperationError, SETTINGS, Type, definePlugin } from "@reelix/plugin";
+import { act } from "./actions.ts";
 import { Browser } from "./browser.ts";
 import { registerTools } from "./tools.ts";
 
 /**
- * The agent's browser: one real Chromium with a saved profile, its ten tools in every agent session (a raw pi
- * extension), and the owner's live view of the same page (routes under /api/plugins/browser/). A session's tab
- * goes when the session ends; Chromium closes after ten idle minutes and when the plugin stops.
+ * The browser: real Chromium with saved profiles, its tools in every agent session (a raw pi extension), the owner's
+ * live view of the same pages (routes under /api/plugins/browser/), and `reelix:browser@1` for other plugins, each in
+ * profiles of its own (docs/sites.md). A session's tabs go when the session ends; Chromium closes after ten idle
+ * minutes and when the plugin stops. With `cdp`, a browser the owner runs is used instead.
  */
 export default definePlugin({
 	config: Type.Object({
 		chromium: Type.String({ default: "", [SETTINGS.advanced]: true }),
 		headed: Type.Boolean({ default: false, [SETTINGS.advanced]: true }),
+		cdp: Type.String({ default: "", [SETTINGS.advanced]: true }),
 	}),
 	async activate(ctx, settings) {
 		const folder = await ctx.folder();
 		const browser = new Browser({
-			profile: join(folder, "chromium-profile"),
+			folder,
 			chromium: settings.chromium || undefined,
 			headed: settings.headed,
+			cdp: settings.cdp || undefined,
 			downloads: join(folder, "downloads"),
 			proxy: async () => (await ctx.reelix.read.proxy()).url,
 		});
@@ -27,6 +31,30 @@ export default definePlugin({
 
 		await ctx.pi((pi, session) => registerTools(pi, session, { browser, answer: (id) => ctx.reelix.read.answer(id) }));
 		await ctx.on("session.ended", ({ threadId }) => browser.release(threadId));
+
+		/** Pages for other plugins, each in a profile of its own; a page answers only by its id, which only Reelix and its plugin know. */
+		const pageOf = (id: string) => {
+			const tab = browser.tabs.get(id);
+			if (!tab || !tab.owner.startsWith("plugin:") || tab.page.isClosed()) throw new Error(`no page ${id}`);
+			return tab;
+		};
+		await ctx.provide("reelix:browser@1", {
+			id: "browser",
+			label: settings.cdp ? "Browser (yours)" : "Chromium",
+			external: !!settings.cdp,
+			async open({ plugin, profile }) {
+				const tab = await browser.newTab(`plugin:${plugin}`, `${plugin}/${profile}`);
+				return { page: tab.id };
+			},
+			async act(page, action) {
+				const tab = pageOf(page);
+				tab.leasedAt = Date.now();
+				return act(tab.page, action);
+			},
+			async close(page) {
+				await pageOf(page).page.close();
+			},
+		});
 
 		const tabOf = (id: string | undefined) => {
 			const tab = id ? browser.tabs.get(id) : undefined;

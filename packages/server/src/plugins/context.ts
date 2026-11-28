@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CardLayout, type HookId, type ModelAnswer, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, isOperationError } from "@reelix/plugin";
-import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, schemaProblem, createProposal, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
+import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type ModelAnswer, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, isOperationError } from "@reelix/plugin";
+import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
 import type { ChatBridge } from "../chat.ts";
 import { CapReached, type JobContext, type JobRunner, Postpone } from "../jobs.ts";
 import { pluginCheckResult } from "./checks.ts";
@@ -79,6 +79,9 @@ export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.route": null,
 	"ctx.folder": null,
 	"ctx.inbox.add": "uses.inbox",
+	"ctx.browser.open": "uses.browser",
+	"ctx.browser.act": "uses.browser",
+	"ctx.browser.close": "uses.browser",
 	"ctx.inbox.answer": null,
 	"ctx.owner.pair": null,
 	"ctx.owner.of": null,
@@ -114,6 +117,20 @@ const JOB_RETRY_MS = 30_000;
 const TASK_MAX_DELAY_MS = 120_000;
 /** A task that ran this long was healthy: its next restart starts from the first delay again. */
 const TASK_HEALTHY_MS = 60_000;
+
+const BROWSER = "reelix:browser@1";
+const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A picture with a plugin's question (a captcha, a QR code). */
+const IMAGE_LIMIT = 5_000_000;
+/** The origin of an address (`https://example.org`), or nothing when it is not an http(s) address. */
+const originOf = (url: unknown): string | undefined => {
+	try {
+		const u = new URL(String(url));
+		return u.protocol === "https:" || u.protocol === "http:" ? u.origin : undefined;
+	} catch {
+		return undefined;
+	}
+};
 
 /** Only plain data crosses between Reelix and a plugin (§6). */
 const plain = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
@@ -168,6 +185,42 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 	let modelTurn: Promise<unknown> = Promise.resolve();
 	const registered: Registered = { jobs: [], events: [], provides: [], hooks: [], operations: [], tools: [], checks: [], tasks: [], cards: [], routes: [], pi: false };
 	const currentJob = new AsyncLocalStorage<JobContext>();
+	/** The browser pages this plugin opened; they close when it stops. */
+	const pages = new Set<string>();
+	scope.add(() => {
+		const provider = app.seams.providers(BROWSER)[0];
+		for (const page of pages) void provider?.call("close", [page]).catch(() => undefined);
+		pages.clear();
+	});
+	const browserProvider = () => {
+		const p = app.plugins ? app.seams.providers(BROWSER)[0] : undefined;
+		if (!p) throw new ReelixError("no_browser", "No browser is running: switch on the browser plugin (Settings → Plugins).");
+		return p;
+	};
+	const ownPage = (page: string) => {
+		if (!pages.has(page)) throw new Error(`page "${page}" is not one this plugin opened, or it was closed`);
+	};
+	/** A profile and secrets for one background turn, checked against what the plugin declared. */
+	const browserGrant = (b: { profile: string; secrets: { name: string; origin: string }[] }): BrowserGrant => {
+		if (!uses.browser) throw refuse("the browser", "browser");
+		if (typeof b?.profile !== "string" || !PROFILE.test(b.profile)) throw new Error("browser.profile is named with letters, digits, dots, hyphens and underscores");
+		const secrets = (Array.isArray(b.secrets) ? b.secrets : []).map((x) => {
+			if (!declaredSecret(uses.secrets, x?.name)) throw refuse(`secret "${x?.name}"`, "secrets");
+			const origin = originOf(x.origin);
+			if (!origin) throw new Error(`secret ${x.name}: origin must be an address such as https://example.org`);
+			return { name: x.name, origin };
+		});
+		return {
+			plugin: id,
+			profile: b.profile,
+			secrets: secrets.map((x) => x.name),
+			secret(name) {
+				const x = secrets.find((y) => y.name === name);
+				const value = x && app.secrets[`plugins.${id}.${name}`];
+				return x && value ? { value, origin: x.origin } : undefined;
+			},
+		};
+	};
 
 	/** Run a registered handler: failures are counted, except a refusal and those caused by the plugin stopping or the day's spending cap. */
 	const guarded = async <T>(registration: string, fn: () => T | Promise<T>): Promise<T> => {
@@ -396,12 +449,43 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			})(),
 		},
 		agent: {
-			async run({ prompt, title }) {
+			async run({ prompt, title, browser }) {
 				scope.assertNotClosed();
 				if (!uses.agent) throw new Error("background agent turns are not declared: set reelix.uses.agent to true in package.json");
 				const job = currentJob.getStore();
 				if (!job) throw new Error("ctx.agent.run works only inside one of this plugin's jobs");
-				return plain(await job.agent(prompt, title));
+				return plain(await job.agent(prompt, title, browser === undefined ? undefined : browserGrant(plain(browser))));
+			},
+		},
+		browser: {
+			async open(profile) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (typeof profile !== "string" || !PROFILE.test(profile)) throw new Error("a browser profile is named with letters, digits, dots, hyphens and underscores (at most 64)");
+				const { page } = await browserProvider().call("open", [{ plugin: id, profile }]);
+				pages.add(page);
+				return { page };
+			},
+			async act(page, action) {
+				scope.assertNotClosed();
+				ownPage(page);
+				const a = plain(action) as BrowserAction & { secret?: string };
+				let given: BrowserAction = a;
+				if (a.do === "fill" && a.secret !== undefined) {
+					if (!declaredSecret(uses.secrets, a.secret)) throw refuse(`secret "${a.secret}"`, "secrets");
+					if (!originOf(a.origin)) throw new Error("filling in a secret needs the origin the page must be on, such as https://example.org");
+					const value = app.secrets[`plugins.${id}.${a.secret}`];
+					if (!value) throw new ReelixError("no_secret", `The secret ${a.secret} is empty.`);
+					given = { do: "fill", target: a.target, value, origin: originOf(a.origin) };
+				}
+				const r = await browserProvider().call("act", [page, given]);
+				return { ...plain({ ...r, image: undefined }), ...(r.image ? { image: new Uint8Array(r.image) } : {}) };
+			},
+			async close(page) {
+				scope.assertNotClosed();
+				ownPage(page);
+				pages.delete(page);
+				await browserProvider().call("close", [page]);
 			},
 		},
 		model: {
@@ -484,7 +568,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			return dir;
 		},
 		inbox: {
-			async add({ title, body, key }) {
+			async add({ title, body, key, ask, options, image, urgent }) {
 				scope.assertNotClosed();
 				if (!uses.inbox) throw new Error("Inbox items are not declared: set reelix.uses.inbox to true in package.json");
 				if (trialCall.getStore() === id) return { added: false };
@@ -495,9 +579,22 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 					console.warn(`Plugin ${id}: too many Inbox notices; dropped "${app.redact(title)}"`);
 					return { added: false };
 				}
+				if (ask !== undefined && ask !== "text" && ask !== "choice") throw new Error('ask is "text" or "choice"');
+				if (ask === "choice" && (!Array.isArray(options) || !options.length || options.length > 8 || !options.every((o) => typeof o === "string" && o.trim() && o.length <= 60))) throw new Error("a choice has 1 to 8 options of at most 60 characters");
+				if (image !== undefined && !(image instanceof Uint8Array && image.length <= IMAGE_LIMIT)) throw new Error(`image must be PNG bytes of at most ${IMAGE_LIMIT / 1_000_000} MB`);
 				d.noticeTimes.splice(0, d.noticeTimes.length, ...recent, now);
-				addInbox(app, { kind: "notice", title: app.redact(title), body, source: `plugin:${id}`, dedupeKey: key === undefined ? undefined : `plugin:${id}:${key}` });
-				return { added: true };
+				const dedupeKey = key === undefined ? undefined : `plugin:${id}:${key}`;
+				// A question asks again: the open one with its key is stale (a captcha, a code).
+				if (ask && dedupeKey) for (const open of app.db.prepare("SELECT id FROM inbox WHERE status = 'open' AND json_extract(payload_json, '$.dedupeKey') = ?").all(dedupeKey) as { id: string }[]) dismissInbox(app, open.id);
+				let image_path: string | undefined;
+				if (image) {
+					const dir = join(app.paths.cache, "plugin-images", id);
+					mkdirSync(dir, { recursive: true });
+					image_path = join(dir, `${newId("img_")}.png`);
+					writeFileSync(image_path, image);
+				}
+				const it = addInbox(app, { kind: ask ? "question" : "notice", title: app.redact(title), body, options: ask === "choice" ? options : undefined, image_path, source: `plugin:${id}`, dedupeKey, payload: { urgent: !!ask || urgent === true, ...(ask ? { forPlugin: id } : {}) } });
+				return { added: true, id: it.id };
 			},
 			async answer(inboxId, answer) {
 				scope.assertNotClosed();

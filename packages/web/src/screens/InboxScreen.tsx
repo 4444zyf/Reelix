@@ -19,6 +19,9 @@ import { useChat } from "../lib/chat";
 import type { InboxItem } from "../lib/types";
 import { cn, fileUrl, timeAgo } from "../lib/utils";
 
+/** Items whose folded original is the question itself; for the others it is the technical detail. */
+const ORIGINAL = new Set(["question", "verification", "plan"]);
+
 const ICONS: Record<string, React.ElementType> = { question: MessageSquare, plan: ClipboardList, verification: KeyRound, summary: Newspaper, notice: Bell, proposal: ClipboardCheck };
 
 function InboxCard({ item, highlighted }: { item: InboxItem; highlighted?: boolean }) {
@@ -78,7 +81,7 @@ function InboxCard({ item, highlighted }: { item: InboxItem; highlighted?: boole
 						{t(`inbox.kind.${item.kind}` as "inbox.kind.question", { defaultValue: item.kind })} · {timeAgo(item.created_at)}
 						{item.source ? ` · ${t("inbox.from", { source: item.source })}` : ""}
 					</p>
-					{proposal ? <ProposalCard id={proposal} /> : item.body && <Markdown text={item.body} />}
+					{proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
 					{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
 					{item.image_path && (
 						<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer">
@@ -111,6 +114,16 @@ function InboxCard({ item, highlighted }: { item: InboxItem; highlighted?: boole
 								{t("inbox.send")}
 							</Button>
 						</form>
+					)}
+
+					{/* What to act on stays above; the long original folds below it (#7). */}
+					{!proposal && item.summary && item.body && (
+						<details className="rounded-md border border-line">
+							<summary className="cursor-pointer select-none px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground">{ORIGINAL.has(item.kind) ? t("inbox.viewOriginal") : t("inbox.technicalDetails")}</summary>
+							<div className="max-h-[32rem] overflow-auto border-t border-line px-3 py-2 text-sm">
+								<Markdown text={item.body} />
+							</div>
+						</details>
 					)}
 
 					<div className="flex flex-wrap items-center gap-1 pt-1">
@@ -169,7 +182,7 @@ export function InboxScreen() {
 					{status === "open" ? t("inbox.emptyOpenHint") : null}
 				</Empty>
 			) : (
-				<div className="max-w-3xl space-y-3">
+				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,36rem),1fr))] items-start gap-3">
 					{data.map((it) => (
 						<InboxCard key={it.id} item={it} highlighted={it.id === wanted} />
 					))}

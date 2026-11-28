@@ -83,7 +83,7 @@ function LiveView({ tab }: { tab: string }) {
 					{t("browser.go")}
 				</Button>
 			</form>
-			<div className="relative overflow-hidden rounded-lg border border-border bg-black" style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }}>
+			<div className="relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-black" style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}`, maxWidth: `calc((100dvh - 15rem) * ${VIEW_W} / ${VIEW_H})` }}>
 				{frame ? (
 					<img
 						ref={imgRef}
@@ -170,7 +170,7 @@ export function BrowserScreen() {
 				</Button>
 			)}
 		>
-			<div className="max-w-6xl space-y-4">
+			<div className="space-y-4">
 				{tabs.isLoading ? (
 					<Loading />
 				) : tabs.error ? (

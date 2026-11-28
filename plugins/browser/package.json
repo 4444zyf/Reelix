@@ -1,7 +1,7 @@
 {
   "name": "reelix-plugin-browser",
   "version": "0.1.0",
-  "description": "The agent's own Chromium: browser tools in every conversation and your live view of the page.",
+  "description": "The browser: Chromium with saved profiles, browser tools in every conversation, your live view of the page, and pages for other plugins.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -27,7 +27,10 @@
       "events": [
         "session.ended"
       ],
-      "pi": true
+      "pi": true,
+      "provides": [
+        "reelix:browser@1"
+      ]
     }
   }
 }

@@ -52,7 +52,7 @@ export function DownloadsScreen() {
 					{t("downloads.emptyHint")}
 				</Empty>
 			) : (
-				<div className="grid max-w-5xl gap-3 xl:grid-cols-2">
+				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,30rem),1fr))] items-start gap-3">
 					{list.map((d) => (
 						<DownloadRow key={d.hash} download={d} />
 					))}

@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Reelix, addInbox, downloader, downloaderFreeSpace, emptyExpiredTrash, errorMessage, freeSpace, humanBytes, indexerHealth, markOutside, nowIso, tr } from "@reelix/core";
+import { type Reelix, addInbox, downloader, downloaderFreeSpace, emptyExpiredTrash, errorMessage, freeSpace, humanBytes, indexerHealth, markOutside, nowIso, shorten, tr } from "@reelix/core";
 import type { JobRunner } from "./jobs.ts";
 
 /** Back up the database and config to /data/backups, keeping 14 days. */
@@ -27,10 +27,13 @@ export function registerNightly(app: Reelix, jobs: JobRunner): void {
 	jobs.register("nightly", async (ctx) => {
 		const lines: string[] = [];
 		const problems: string[] = [];
+		// What the summary counts (#7): the problems by kind, not their error texts.
+		const failed = { backup: false, downloader: false, space: false, indexers: 0, downloads: 0 };
 		try {
 			backup(app);
 			lines.push(tr(app, "nightly.backedUp"));
 		} catch (e) {
+			failed.backup = true;
 			problems.push(tr(app, "nightly.backupFailed", { error: errorMessage(e) }));
 		}
 		const trash = emptyExpiredTrash(app);
@@ -43,22 +46,32 @@ export function registerNightly(app: Reelix, jobs: JobRunner): void {
 		const unfiled = app.db.prepare("SELECT hash, name FROM downloads WHERE state = 'complete' AND completed_at < ?").all(new Date(Date.now() - 6 * 3600_000).toISOString()) as any[];
 		for (const w of waiting) problems.push(`${w.name}: ${w.state}${w.note ? ` (${w.note})` : ""}`);
 		for (const u of unfiled) problems.push(tr(app, "nightly.notFiled", { name: u.name }));
+		failed.downloads = waiting.length + unfiled.length;
 		// The downloader is how anything gets here: a broken one is the morning's first problem.
 		try {
 			await downloader(app).call("defaultFolder", []);
 		} catch (e) {
+			failed.downloader = true;
 			problems.push(tr(app, "nightly.downloaderFailing", { error: errorMessage(e) }));
 		}
 		const free = freeSpace(app) ?? (await downloaderFreeSpace(app));
-		if (free !== undefined && free < 50 * 1024 ** 3) problems.push(tr(app, "nightly.lowSpace", { size: humanBytes(free) }));
+		if (free !== undefined && free < 50 * 1024 ** 3) {
+			failed.space = true;
+			problems.push(tr(app, "nightly.lowSpace", { size: humanBytes(free) }));
+		}
 		try {
-			for (const o of (await indexerHealth(app)).filter((x) => !x.ok)) problems.push(tr(app, "nightly.indexerFailing", { name: o.name, error: o.error }));
+			for (const o of (await indexerHealth(app)).filter((x) => !x.ok)) {
+				failed.indexers++;
+				problems.push(tr(app, "nightly.indexerFailing", { name: o.name, error: o.error }));
+			}
 		} catch (e) {
+			failed.indexers++;
 			problems.push(tr(app, "nightly.indexerCheckFailed", { error: errorMessage(e) }));
 		}
 		const openQuestions = (app.db.prepare("SELECT COUNT(*) n FROM inbox WHERE status = 'open' AND kind != 'notice' AND kind != 'summary'").get() as { n: number }).n;
 
 		let agentText = "";
+		let agentSummary = "";
 		if (problems.length) {
 			try {
 				const r = await ctx.agent(
@@ -66,21 +79,37 @@ export function registerNightly(app: Reelix, jobs: JobRunner): void {
 					tr(app, "jobTitles.nightly"),
 				);
 				agentText = r.text;
+				// The prompt asks it to end with a short plain summary: its last paragraph.
+				agentSummary = shorten(r.text.trim().split(/\n\s*\n/).pop() ?? "", 400);
 			} catch (e) {
 				agentText = tr(app, "nightly.agentSkipped", { error: errorMessage(e) });
 			}
 		}
+		// The assistant's summary leads; the counted results stand in when it did not run.
+		const summary =
+			agentSummary ||
+			[
+				tr(app, failed.backup ? "nightly.summary.backupFailed" : "nightly.summary.backedUp"),
+				failed.indexers ? tr(app, "nightly.summary.indexers", { count: failed.indexers }) : "",
+				failed.downloader ? tr(app, "nightly.summary.downloader") : "",
+				failed.downloads ? tr(app, "nightly.summary.downloads", { count: failed.downloads }) : "",
+				failed.space ? tr(app, "nightly.summary.space") : "",
+				openQuestions ? tr(app, "nightly.waiting", { count: openQuestions }) : "",
+				problems.length ? tr(app, "nightly.summary.next") : tr(app, "nightly.summary.allWell"),
+			]
+				.filter(Boolean)
+				.join(" ");
 		const body = [
+			agentText ? `${agentText}\n` : "",
 			added.length ? tr(app, "nightly.added", { names: added.map((a) => a.name).join("; ") }) : "",
 			filed.length ? tr(app, "nightly.filed", { names: filed.map((f) => f.name).join("; ") }) : "",
 			...lines,
 			problems.length ? `${tr(app, "nightly.problems")}\n- ${problems.join("\n- ")}` : tr(app, "nightly.noProblems"),
-			agentText ? `\n${agentText}` : "",
 			openQuestions ? tr(app, "nightly.waiting", { count: openQuestions }) : "",
 		]
 			.filter(Boolean)
 			.join("\n");
-		addInbox(app, { kind: "summary", title: tr(app, "nightly.title", { date: nowIso().slice(0, 10) }), body, payload: { urgent: problems.length > 0 || openQuestions > 0 }, dedupeKey: `summary:${nowIso().slice(0, 10)}` });
+		addInbox(app, { kind: "summary", title: tr(app, "nightly.title", { date: nowIso().slice(0, 10) }), body, summary, payload: { urgent: problems.length > 0 || openQuestions > 0 }, dedupeKey: `summary:${nowIso().slice(0, 10)}` });
 		return { state: "succeeded", summary: body.slice(0, 2000) };
 	});
 }

@@ -432,6 +432,38 @@ export type Translator = {
 	translate(job: TranslateJob, call: Call): Promise<TranslateResult | Outcome>;
 };
 
+// ---------------------------------------------------------------- reelix:browser@1 (§7.12)
+
+/** An element of a page: a `ref` from the page's snapshot, its visible text, a CSS selector, or a point on the page. */
+export type BrowserTarget = { ref?: string; text?: string; selector?: string; x?: number; y?: number };
+
+/** One thing to do in a page. A `fill` with `origin` is refused unless the page is on that origin (scheme, host and port). */
+export type BrowserAction =
+	| { do: "goto"; url: string }
+	| { do: "snapshot" }
+	| { do: "click"; target: BrowserTarget }
+	| { do: "fill"; target: BrowserTarget; value: string; origin?: string }
+	| { do: "press"; key: string }
+	| { do: "wait"; seconds?: number; text?: string }
+	| { do: "screenshot"; target?: BrowserTarget }
+	| { do: "eval"; expression: string };
+
+/** Where the page is after an action, and what the action read: the page as text with numbered elements, a PNG, a JSON value. */
+export type BrowserResult = { url: string; title: string; snapshot?: { text: string; elements: string[] }; image?: Uint8Array; value?: unknown };
+
+/**
+ * A real browser for plugins (docs/sites.md). Reelix calls it with the calling plugin's id, so a plugin only opens its
+ * own profiles; each profile keeps its own cookies. `external`: a browser the owner runs, whose own logins are used.
+ */
+export type Browser = {
+	id: string;
+	label: string;
+	external: boolean;
+	open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>;
+	act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>;
+	close(page: string, call: Call): Promise<void>;
+};
+
 /** The seams this version of Reelix has, by id. */
 export type SeamContracts = {
 	"reelix:subtitle.source@1": SubtitleSource;
@@ -444,6 +476,7 @@ export type SeamContracts = {
 	"reelix:metadata.source@1": MetadataSource;
 	"reelix:trends.source@1": TrendsSource;
 	"reelix:translator@1": Translator;
+	"reelix:browser@1": Browser;
 };
 
 export type SeamId = keyof SeamContracts;

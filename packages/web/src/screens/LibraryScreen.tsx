@@ -19,7 +19,8 @@ import { useShortPath } from "../lib/paths";
 
 type Item = LibraryList["titles"][number];
 
-const GRID = "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
+/** As many poster columns as fit (#6): two on a phone, more on a wider pane, never oversized posters. */
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4";
 
 function MediaCard({ t, followed, play }: { t: Item; followed?: boolean; play?: PlayTarget }) {
 	const { t: tr } = useTranslation("library");

@@ -89,7 +89,7 @@ Useful operations and their `output` shapes:
 Cards (`card.kind`): `title { title }`, `candidates { candidates }`, `releases { releases, pick?, reason?, total?, indexers? }` (each row: Download button → `download.add { handle, title_id }` then a short note in the thread), `plan { items, results?, problems?, mode }` (Approve → `organise { mode: "apply", items }`), `progress { hash, name }` (live from download events), `downloads { downloads }`, `image { image (URL), text }`, `verification { image, text }` (code field → send as a message; "open live view" → Browser screen), `subtitles { … }`, `text { text }`.
 
 ## Inbox
-- `GET /api/inbox?status=open|answered|dismissed|all` → `[{ id, kind ("notice"|"question"|"plan"|"verification"|"summary"), title, body, options[], image_path, payload, source, job_run_id, status, answer, created_at }]`.
+- `GET /api/inbox?status=open|answered|dismissed|all` → `[{ id, kind ("notice"|"question"|"plan"|"verification"|"summary"), title, body, summary, options[], image_path, payload, source, job_run_id, status, answer, created_at }]`. `summary` is a short plain summary to lead with when `body` is long (the nightly job's own, or one built by code from the body), `null` for a short item (docs/2026-11-17-reelix-design.md §7.1, "An Inbox item leads with a short summary").
 - `POST /api/inbox/:id/answer { answer }` (the `inbox.answer` operation refuses the agent and plugins with `owner_only` on an item a job, an approval or an adoption waits on), `POST /api/inbox/:id/dismiss`, `POST /api/inbox/:id/continue` → the job's thread (open it in Chat).
 - Image of an item: `GET /api/files?path=<image_path>`.
 

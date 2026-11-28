@@ -6,8 +6,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome } from "@reelix/plugin";
+import { type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome } from "@reelix/plugin";
 import { type PluginInfo, Reelix, ReelixError, TranslationPaused, channelRow, kvGet, setChannelOwner } from "@reelix/core";
 import { JobRunner } from "@reelix/server/jobs.ts";
 import type { HttpTransport } from "@reelix/server/plugins/http.ts";
@@ -86,8 +87,8 @@ export type StartOptions = {
 	http?: CannedAnswer[];
 	/** What the owner's model answers to `ctx.model.complete`. */
 	model?: CannedModelAnswer[];
-	/** What a background agent turn answers. */
-	agent?: (prompt: string, title?: string) => PluginAgentOutcome | Promise<PluginAgentOutcome>;
+	/** What a background agent turn answers; `browser` is what its plugin handed the turn (docs/plugins.md §10.5). */
+	agent?: (prompt: string, turn: { threadId: string; browser?: BrowserGrant }) => PluginAgentOutcome | Promise<PluginAgentOutcome>;
 	/** Use this app (with its data folder) rather than a new one. It stays open at `close`. */
 	app?: Reelix;
 	/** The first wait before a task that ended is started again. */
@@ -100,6 +101,7 @@ function fakeAgentHost(o: StartOptions) {
 	const threads = new Map<string, { id: string; name: string; kind: string }>();
 	const globalListeners = new Set<(e: any) => void>();
 	const pending = new Map<string, Ask>();
+	const browserGrants = new Map<string, BrowserGrant>();
 	const received: { threadId: string; text: string; images: number; from?: string; by?: string }[] = [];
 	const answers: { threadId: string; id: string; value: string; by?: string }[] = [];
 	let seq = 0;
@@ -136,7 +138,8 @@ function fakeAgentHost(o: StartOptions) {
 				return t;
 			},
 			getThread: (id: string) => threads.get(id),
-			runToEnd: async (_thread: string, prompt: string) => (o.agent ? o.agent(prompt) : { state: "done", text: "no agent in this test" }),
+			browserGrants,
+			runToEnd: async (threadId: string, prompt: string) => (o.agent ? o.agent(prompt, { threadId, browser: browserGrants.get(threadId) }) : { state: "done", text: "no agent in this test" }),
 			async send(threadId: string, text: string, opts: { images?: unknown[]; from?: string; by?: string } = {}) {
 				received.push({ threadId, text, images: opts.images?.length ?? 0, from: opts.from, by: opts.by });
 				return {};
@@ -183,7 +186,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 		 * `testing.piSession`: load the plugins' raw pi extensions into a stand-in session the way Reelix does (names
 		 * checked, `session_start` emitted) and call their tools. `cwd` is the session's working folder.
 		 */
-		async piSession(session: { threadId: string; kind: "chat" | "channel" | "job" | "setup"; cwd?: string }) {
+		async piSession(session: { threadId: string; kind: "chat" | "channel" | "job" | "setup"; cwd?: string; browser?: BrowserGrant }) {
 			const tools = new Map<string, any>();
 			const handlers = new Map<string, ((e: unknown, c: unknown) => unknown)[]>();
 			const notices: string[] = [];
@@ -193,7 +196,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 				on: (event: string, h: (e: unknown, c: unknown) => unknown) => void handlers.set(event, [...(handlers.get(event) ?? []), h]),
 			};
 			const cwd = session.cwd ?? app.paths.workspace;
-			for (const { factory } of sessionExtensions(manager.pi.list(), { threadId: session.threadId, kind: session.kind, notice: (t) => void notices.push(t) }, taken)) await factory(pi as never);
+			for (const { factory } of sessionExtensions(manager.pi.list(), { threadId: session.threadId, kind: session.kind, notice: (t) => void notices.push(t), browser: () => session.browser }, taken)) await factory(pi as never);
 			for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start", reason: "startup" }, { cwd });
 			return {
 				tools: [...tools.keys()],
@@ -214,11 +217,11 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 		},
 		/** `testing.hook`: every handler of a hook with this input, as Reelix calls them; their valid results. */
 		hook: <H extends HookId>(name: H, input: PluginHooks[H]["input"]) => app.hooks.each(name, input),
-		/** `testing.runJob`: queue one run of a plugin's job and wait for its end. */
-		async runJob(kind: string, payload: Record<string, unknown> = {}) {
+		/** `testing.runJob`: queue one run of a plugin's job and wait for its end, at most `waitMs` (default 30 seconds). */
+		async runJob(kind: string, payload: Record<string, unknown> = {}, o: { waitMs?: number } = {}) {
 			const id = jobs.enqueue(kind, payload);
 			const state = () => app.db.prepare("SELECT state, summary FROM job_runs WHERE id = ?").get(id) as { state: string; summary: string | null };
-			for (let i = 0; i < 500; i++) {
+			for (const end = Date.now() + (o.waitMs ?? 30_000); Date.now() < end; ) {
 				if (!["queued", "running"].includes(state().state)) return { ...state() };
 				await jobs.tick();
 				await new Promise((r) => setTimeout(r, 10));
@@ -234,7 +237,8 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 			await manager.stop();
 			if (root) {
 				app.close();
-				rmSync(root, { recursive: true, force: true });
+				// Chromium can still be writing its profile for a moment after it closes.
+				rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 			}
 		},
 	};
@@ -284,6 +288,7 @@ export type PluginCheck = {
 		"reelix:metadata.source@1"?: { provider: string } & MetadataRecording;
 		"reelix:trends.source@1"?: { provider: string } & TrendsRecording;
 		"reelix:translator@1"?: { provider: string } & TranslatorRecording;
+		"reelix:browser@1"?: { provider: string };
 	};
 };
 
@@ -306,6 +311,12 @@ const STAND_INS: { [S in SeamId]: () => any } = {
 	"reelix:metadata.source@1": () => ({ id: "stand-in-metadata", label: "Stand-in", find: async () => [] }),
 	"reelix:trends.source@1": () => ({ id: "stand-in-trends", label: "Stand-in", trending: async () => [] }),
 	"reelix:translator@1": () => ({ id: "stand-in-translator", label: "Stand-in", translate: async () => ({ outcome: "unavailable", message: "stand-in" }) }),
+	"reelix:browser@1": () => {
+		const none = (): never => {
+			throw new Error("stand-in");
+		};
+		return { id: "stand-in-browser", label: "Stand-in", external: false, open: none, act: none, close: async () => undefined };
+	},
 };
 
 const NOTICE: Notice = { inboxId: "in_conformance", kind: "question", title: "Which version?", body: "Two releases fit.", answer: { kind: "choice", options: [{ id: "0", label: "First" }, { id: "1", label: "Second" }] }, path: "/inbox?item=in_conformance", urgent: true, badge: 1 };
@@ -338,6 +349,7 @@ const SUITES: { [S in SeamId]: (t: StartedPlugins, recording: NonNullable<NonNul
 	"reelix:metadata.source@1": (t, r) => metadataConformance(t, r.provider, r),
 	"reelix:trends.source@1": (t, r) => trendsConformance(t, r.provider, r),
 	"reelix:translator@1": (t, r) => translatorConformance(t, r.provider, r),
+	"reelix:browser@1": (t, r) => browserConformance(t, r.provider),
 };
 
 const problem = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!;
@@ -441,7 +453,7 @@ async function checkPlugin(folder: string, check: PluginCheck): Promise<CheckRes
 	} finally {
 		await t?.close();
 		app.close();
-		rmSync(root, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 	}
 	return { errors, warnings, passed };
 }
@@ -750,6 +762,52 @@ async function trendsConformance(t: StartedPlugins, providerId: string, r: Trend
 	}
 	assert.equal(t.info(p.plugin).failures, failuresBefore, "nothing counted as a failure");
 	await refusesToHang(t, () => p.call("trending", [{ kind: "all", window: "day" }]));
+}
+
+/**
+ * `reelix:browser@1` (docs/plugins.md §7.12), against two pages it serves itself: a page reads as text with numbered
+ * elements; a field is filled, and refused when the page is not on the origin the value is tied to; a screenshot is a
+ * PNG; two profiles keep their cookies apart; a page closed is gone.
+ */
+async function browserConformance(t: StartedPlugins, providerId: string): Promise<void> {
+	const p = t.app.seams.provider("reelix:browser@1", providerId);
+	assert.ok(p, `no provider ${providerId}`);
+	const server = createServer((req, res) => {
+		if (req.url === "/set") res.writeHead(200, { "content-type": "text/html", "set-cookie": "kept=1; Path=/" }).end("<title>Set</title>set");
+		else res.writeHead(200, { "content-type": "text/html" }).end(`<title>Form</title><form><input name="user" placeholder="User"><button type="button">Go</button></form><p>cookies: ${req.headers.cookie ?? "none"}</p>`);
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+	const pages: string[] = [];
+	try {
+		const { page } = await p.call("open", [{ plugin: "conformance", profile: "one" }]);
+		pages.push(page);
+		const at = await p.call("act", [page, { do: "goto", url: `${origin}/form` }]);
+		assert.equal(at.title, "Form");
+		const snap = await p.call("act", [page, { do: "snapshot" }]);
+		const field = snap.snapshot?.elements.find((e) => e.includes("input"));
+		assert.ok(field, "the snapshot lists the input");
+		const ref = /^\[(\d+)\]/.exec(field)![1]!;
+		await p.call("act", [page, { do: "fill", target: { ref }, value: "someone", origin }]);
+		assert.equal((await p.call("act", [page, { do: "eval", expression: "document.querySelector('input').value" }])).value, "someone");
+		await assert.rejects(p.call("act", [page, { do: "fill", target: { ref }, value: "secret", origin: "https://elsewhere.example" }]), /Refused: the page is on/, "a value tied to another origin is refused");
+		assert.notEqual((await p.call("act", [page, { do: "eval", expression: "document.querySelector('input').value" }])).value, "secret");
+		const shot = await p.call("act", [page, { do: "screenshot" }]);
+		assert.ok(shot.image instanceof Uint8Array && shot.image[1] === 0x50, "a screenshot is a PNG");
+		await p.call("act", [page, { do: "goto", url: `${origin}/set` }]);
+		const other = (await p.call("open", [{ plugin: "conformance", profile: "two" }])).page;
+		pages.push(other);
+		await p.call("act", [other, { do: "goto", url: `${origin}/form` }]);
+		assert.match((await p.call("act", [other, { do: "snapshot" }])).snapshot!.text, /cookies: none/, "another profile has its own cookies");
+		await p.call("act", [page, { do: "goto", url: `${origin}/form` }]);
+		assert.match((await p.call("act", [page, { do: "snapshot" }])).snapshot!.text, /cookies: kept=1/, "a profile keeps its cookies");
+		await p.call("close", [page]);
+		pages.shift();
+		await assert.rejects(p.call("act", [page, { do: "snapshot" }]), "a closed page is gone");
+	} finally {
+		for (const page of pages) await p.call("close", [page]).catch(() => undefined);
+		server.close();
+	}
 }
 
 /** What the translator suite runs with: a chunk, and how many of its lines the recorded answers translate. */

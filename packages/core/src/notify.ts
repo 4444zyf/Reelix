@@ -36,7 +36,8 @@ async function noticeFor(app: Reelix, it: InboxItem): Promise<Notice> {
 		inboxId: it.id,
 		kind: it.kind,
 		title: app.redact(it.title),
-		body: it.body ? app.redact(it.body) : undefined,
+		// A long body is summed up (#7): the full text stays one tap away in the Inbox.
+		body: it.summary ? app.redact(it.summary) : it.body ? app.redact(it.body) : undefined,
 		answer: { kind: options.length ? "choice" : it.kind === "notice" || it.payload?.proposal ? "none" : "text", options },
 		image: it.image_path && existsSync(it.image_path) ? new Uint8Array(readFileSync(it.image_path)) : undefined,
 		path: `/inbox?item=${encodeURIComponent(it.id)}`,

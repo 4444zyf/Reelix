@@ -244,6 +244,16 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 		// A model may think for minutes, and a provider may try several (translation.call_timeout_s each).
 		methods: { translate: { outcomes: true, limitMs: 20 * 60_000, check: checkTranslated } },
 	},
+	"reelix:browser@1": {
+		kind: "one",
+		data: (p) => bad(typeof p.external === "boolean", "external must say whether it is a browser the owner runs"),
+		methods: {
+			open: { outcomes: false, check: (r) => bad(str(r?.page), "open must return { page }") },
+			// A wait may take up to two minutes, and a page load as long.
+			act: { outcomes: false, limitMs: 150_000, check: (r) => bad(typeof r?.url === "string" && typeof r.title === "string" && (r.image === undefined || r.image instanceof Uint8Array), "act must return { url, title, snapshot?, image?, value? }") },
+			close: { outcomes: false, check: (r) => bad(r === undefined, "close returns nothing") },
+		},
+	},
 };
 
 export const SEAM_IDS = Object.keys(SEAMS) as SeamId[];
