@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, KeyRound, LogIn, LogOut } from "lucide-react";
+import { ExternalLink, KeyRound, LogIn, LogOut, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { op } from "../../lib/api";
@@ -8,8 +8,8 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { ProviderAvatar } from "../common/ModelAvatar";
 
 type Method = { type: "api_key" | "oauth"; name: string };
 type Provider = { id: string; name: string; configured: boolean; source?: string; models: number; methods: Method[] };
@@ -28,7 +28,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * The model providers pi knows, signed in or not, each with its ways to sign in (docs/models.md, "Connecting a
- * provider"): in the page, never in a terminal.
+ * provider"): in the page, never in a terminal. A sign-in runs in its provider's row. `compact`: once one is signed
+ * in, the others wait behind "Connect another provider".
  */
 export function Providers({ compact }: { compact?: boolean }) {
 	const { t } = useTranslation("models");
@@ -37,6 +38,7 @@ export function Providers({ compact }: { compact?: boolean }) {
 	const [login, setLogin] = useState<{ provider: Provider; method: Method }>();
 	const [signOut, setSignOut] = useState<Provider>();
 	const [find, setFind] = useState("");
+	const [more, setMore] = useState(false);
 	if (list.isLoading) return <Spinner />;
 	if (list.error) return <ErrorState error={list.error} onRetry={() => list.refetch()} />;
 	const all = list.data ?? [];
@@ -45,8 +47,14 @@ export function Providers({ compact }: { compact?: boolean }) {
 	const others = all.filter((p) => !p.configured && p.methods.length).sort((a, b) => rank(a) - rank(b));
 	const q = find.trim().toLowerCase();
 	const shown = q ? others.filter((p) => p.name.toLowerCase().includes(q) || p.id.includes(q)) : compact ? others.filter((p) => FIRST.includes(p.id)).slice(0, 6) : others;
+	const done = () => {
+		setLogin(undefined);
+		void qc.invalidateQueries({ queryKey: ["model.providers"] });
+		void qc.invalidateQueries({ queryKey: ["status"] });
+	};
 	const row = (p: Provider) => (
 		<li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+			<ProviderAvatar provider={p.id} />
 			<span className="min-w-[8rem] flex-1 text-sm">
 				{p.name}
 				{p.configured && <span className="block text-xs text-muted-foreground">{t("providers.models", { count: p.models })}</span>}
@@ -63,30 +71,29 @@ export function Providers({ compact }: { compact?: boolean }) {
 			) : (
 				<span className="flex flex-wrap justify-end gap-1">
 					{p.methods.map((m) => (
-						<Button key={m.type} size="sm" variant="outline" onClick={() => setLogin({ provider: p, method: m })}>
+						<Button key={m.type} size="sm" variant="outline" disabled={!!login} onClick={() => setLogin({ provider: p, method: m })}>
 							{m.type === "oauth" ? <LogIn /> : <KeyRound />}
 							{t(m.type === "oauth" ? "providers.signIn" : "providers.enterKey")}
 						</Button>
 					))}
 				</span>
 			)}
+			{login?.provider.id === p.id && <LoginFlow provider={login.provider} method={login.method} onClose={done} />}
 		</li>
 	);
+	const folded = compact && signedIn.length > 0 && !more && !login;
 	return (
 		<div className="space-y-2">
 			{signedIn.length > 0 && <ul className="divide-y divide-border rounded-md border border-input">{signedIn.map(row)}</ul>}
-			<Input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("providers.find", { count: others.length })} aria-label={t("providers.find", { count: others.length })} className="h-9" />
-			{shown.length > 0 ? <ul className="divide-y divide-border rounded-md border border-input">{shown.map(row)}</ul> : q && <p className="text-xs text-muted-foreground">{t("providers.none")}</p>}
-			{login && (
-				<LoginDialog
-					provider={login.provider}
-					method={login.method}
-					onClose={() => {
-						setLogin(undefined);
-						void qc.invalidateQueries({ queryKey: ["model.providers"] });
-						void qc.invalidateQueries({ queryKey: ["status"] });
-					}}
-				/>
+			{folded ? (
+				<Button size="sm" variant="ghost" onClick={() => setMore(true)}>
+					<Plus /> {t("providers.connectAnother")}
+				</Button>
+			) : (
+				<>
+					<Input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("providers.find", { count: others.length })} aria-label={t("providers.find", { count: others.length })} className="h-9" />
+					{shown.length > 0 ? <ul className="divide-y divide-border rounded-md border border-input">{shown.map(row)}</ul> : q && <p className="text-xs text-muted-foreground">{t("providers.none")}</p>}
+				</>
 			)}
 			<ConfirmDialog
 				open={!!signOut}
@@ -110,8 +117,8 @@ export function Providers({ compact }: { compact?: boolean }) {
 	);
 }
 
-/** One sign-in, following pi's own steps: a link or a code to show, a key, a code or a choice to give. */
-function LoginDialog({ provider, method, onClose }: { provider: Provider; method: Method; onClose: () => void }) {
+/** One sign-in, in its provider's row, following pi's own steps: a link or a code to show, a key, a code or a choice to give. */
+function LoginFlow({ provider, method, onClose }: { provider: Provider; method: Method; onClose: () => void }) {
 	const { t } = useTranslation(["models", "common"]);
 	const [login, setLogin] = useState<Login>();
 	const [error, setError] = useState<string>();
@@ -150,24 +157,20 @@ function LoginDialog({ provider, method, onClose }: { provider: Provider; method
 	};
 	const q = login?.question;
 	return (
-		<Dialog open onOpenChange={(o) => !o && close()}>
-			<DialogContent className="surface-card max-w-lg rounded-xl">
-				<DialogHeader>
-					<DialogTitle>{t("providers.loginTitle", { name: provider.name })}</DialogTitle>
-					<DialogDescription>{method.name}</DialogDescription>
-				</DialogHeader>
+		<div role="group" aria-label={t("providers.loginTitle", { name: provider.name })} className="mt-1 w-full basis-full space-y-3 rounded-md bg-well p-3" onKeyDown={(e) => e.key === "Escape" && close()}>
+			<p className="text-xs text-muted-foreground">{method.name}</p>
 				<div className="space-y-3 text-sm">
 					{!login && !error && <Spinner />}
 					{login?.events.map((e, i) =>
 						e.type === "auth_url" ? (
-							<div key={i} className="space-y-1 rounded-md bg-well p-3">
+							<div key={i} className="space-y-1 rounded-md bg-background p-3">
 								<a href={e.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 font-medium text-primary hover:underline">
 									<ExternalLink className="size-4" /> {t("providers.openSignIn")}
 								</a>
 								<p className="text-xs text-muted-foreground">{e.instructions ?? t("providers.afterSignIn")}</p>
 							</div>
 						) : e.type === "device_code" ? (
-							<div key={i} className="space-y-1 rounded-md bg-well p-3">
+							<div key={i} className="space-y-1 rounded-md bg-background p-3">
 								<p>{t("providers.deviceCode")}</p>
 								<p className="font-mono text-2xl tracking-widest">{e.userCode}</p>
 								<a href={e.verificationUri} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 text-primary hover:underline">
@@ -231,12 +234,11 @@ function LoginDialog({ provider, method, onClose }: { provider: Provider; method
 					{login?.status === "done" && <p className="text-success">{t("providers.done", { name: provider.name })}</p>}
 					{(login?.status === "failed" || error) && <p className="break-words text-destructive-foreground">{t("providers.failed", { error: login?.error ?? error })}</p>}
 				</div>
-				<DialogFooter>
-					<Button variant={login?.status === "done" ? "default" : "ghost"} onClick={close}>
+				<div className="flex justify-end">
+					<Button size="sm" variant={login?.status === "done" ? "default" : "ghost"} onClick={close}>
 						{running ? t("common:actions.cancel") : t("providers.close")}
 					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+				</div>
+		</div>
 	);
 }

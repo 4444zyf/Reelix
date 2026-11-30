@@ -13,7 +13,7 @@ import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Disclosure, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft } from "./form";
+import { Disclosure, FormName, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft } from "./form";
 import { type AlsoInForm, PluginAdvanced, PluginForm, PluginProblem, PluginTechnical, type SecretGroup, usePluginSettings, usePluginSwitch } from "./Plugins";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -44,13 +44,13 @@ export function ServiceCard({ id, title, state, effect, children, search = [] }:
 	const { t } = useTranslation("settings");
 	return (
 		<Searchable text={[title, ...search]} attention={serviceNeedsAttention(state)}>
-			<div id={`service-${id}`} className="scroll-mt-40 space-y-4 rounded-lg border border-border p-4">
+			<div id={`service-${id}`} className="scroll-mt-48 space-y-4 rounded-lg border border-border p-4">
 				<div className="flex flex-wrap items-center gap-2">
 					<h3 className="font-medium">{title}</h3>
 					<Badge tone={TONE[state]}>{t(`services.state.${state}`)}</Badge>
 				</div>
 				{effect && <div className={cn("-mt-2 text-sm", serviceNeedsAttention(state) ? "text-warning" : "text-muted-foreground")}>{effect}</div>}
-				{children}
+				<FormName value={title}>{children}</FormName>
 			</div>
 		</Searchable>
 	);
@@ -102,7 +102,7 @@ export function PluginService({ plugin, title, effect, children, also, groups }:
 	if (!p) return null;
 	const state = pluginServiceState(p, test.results);
 	return (
-		<ServiceCard id={plugin} title={title} state={state} effect={effect(state)} search={[plugin, p.description]}>
+		<ServiceCard id={plugin} title={title} state={state} effect={effect(state)} search={[plugin, p.name, p.description]}>
 			<PluginProblem p={p} setup={false} />
 			{settings.data && p.state !== "disabled" && <SetupNeeds p={p} data={settings.data} />}
 			{p.state === "disabled" ? (

@@ -14,6 +14,7 @@
   "reelix": {
     "api": 0,
     "id": "jackett",
+    "category": "connections",
     "entry": "./src/index.ts",
     "runtime": "process",
     "settings": "./settings.schema.json",

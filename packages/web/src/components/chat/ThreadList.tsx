@@ -58,7 +58,7 @@ function ThreadRow({ t, active, onOpen }: { t: Thread; active: boolean; onOpen: 
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className={cn("block truncate text-sm", active ? "text-foreground" : "text-muted-foreground")}>{t.name}</span>
-					<span className="block text-[11px] text-muted-foreground/70">{timeAgo(t.updated_at)}</span>
+					<span className="block text-[11px] text-muted-foreground">{timeAgo(t.updated_at)}</span>
 				</span>
 				{t.pending_question && <CircleHelp className="h-3.5 w-3.5 shrink-0 text-warning" aria-label={tr("threads.waiting")} />}
 				{t.running && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" aria-label={tr("threads.running")} />}

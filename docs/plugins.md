@@ -914,7 +914,7 @@ What is not stopped at all: CPU, memory and disk use in its own folder (no limit
 
 ### 12.1 Settings → Plugins
 
-One list for built-in and third-party plugins: state, version, what each provides, last error, failures, spend. Per plugin: switch on or off, settings, secrets, hook order, trial mode, typed tools, budget, uninstall. The list and the on/off switch arrive in phase 1; settings, secrets, hook order, trial mode and the typed-tools switch in phase 3; uninstall in phase 4; budget and spend in phase 6 with model access.
+One list for built-in and third-party plugins, grouped by the manifest's `category` and named by the locale's `name` (docs/settings.md, "Settings in groups"): state, version, what each provides, last error, failures, spend. Per plugin: switch on or off, settings, secrets, hook order, trial mode, typed tools, budget, uninstall. The list and the on/off switch arrive in phase 1; settings, secrets, hook order, trial mode and the typed-tools switch in phase 3; uninstall in phase 4; budget and spend in phase 6 with model access.
 
 ### 12.2 Settings and secrets
 

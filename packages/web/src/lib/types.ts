@@ -217,6 +217,10 @@ export type TrialSummary = { calls: number; hidden: number; firstChanged: number
 export type PluginSource = { kind: "folder" | "git" | "npm"; location: string; pin?: string };
 export type PluginInfo = {
 	id: string;
+	/** Its readable name in the owner's language; else the id. */
+	name: string;
+	category?: "connections" | "library" | "subtitles" | "notifications" | "assistant" | "example";
+	hasSettings: boolean;
 	version: string;
 	description: string;
 	state: "active" | "waiting" | "failed" | "disabled" | "installed" | "incompatible" | "changed";

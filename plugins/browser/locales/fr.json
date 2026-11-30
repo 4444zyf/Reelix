@@ -1,4 +1,5 @@
 {
+	"name": "Navigateur",
 	"description": "Le Chromium de l'assistant, avec des profils enregistrés pour garder les connexions : des outils de navigateur dans chaque conversation, la vue en direct où vous regardez et reprenez la main, et des pages pour les autres plugins, chacun dans un profil à lui.",
 	"settings": {
 		"chromium": "Programme Chromium",

@@ -1,23 +1,6 @@
 {
 	"title": "Paramètres",
 	"subtitle": "Connexions, chemins, modèles, limites et accès",
-	"nav": {
-		"status": "État",
-		"appearance": "Apparence",
-		"doctor": "Diagnostic",
-		"services": "Services",
-		"proxy": "Proxy",
-		"models": "Modèles",
-		"limits": "Limites",
-		"account": "Compte",
-		"notifications": "Notifications",
-		"plugins": "Plugins",
-		"folders": "Dossiers",
-		"subtitles": "Sous-titres",
-		"playback": "Lecture",
-		"assistant": "Assistant",
-		"advanced": "Avancé"
-	},
 	"field": {
 		"notSet": "(non défini)",
 		"saved": "Enregistré",
@@ -169,7 +152,16 @@
 		"urlPlaceholder": "http://192.168.1.2:7890 ou socks5://…",
 		"useFor": "L’utiliser pour",
 		"perService": "Par service",
-		"useForHelpNamed": "Les services dont les requêtes passent par le proxy."
+		"useForHelpNamed": "Les services dont les requêtes passent par le proxy.",
+		"all": "Tout",
+		"none": "Aucun",
+		"group": {
+			"metadata": "Fiches",
+			"services": "Vos services et trackers",
+			"subtitles": "Sites de sous-titres",
+			"messaging": "Messageries et notifications",
+			"other": "Autres"
+		}
 	},
 	"models": {
 		"title": "Modèles",
@@ -215,7 +207,6 @@
 		"translatorNotRunning": "Le traducteur « {{id}} » ne tourne pas ; les traductions attendent qu'il reprenne. Activez son extension ou choisissez-en un autre.",
 		"descriptionShort": "Quel modèle fait quel travail. Chaque liste est essayée dans l'ordre : quand l'un ne peut pas répondre, le suivant est utilisé.",
 		"uses": "Utilise : {{models}}.",
-		"usesInherited": "Utilise : {{models}} (de {{role}}).",
 		"notAvailable": "indisponible pour l'instant",
 		"reasoning": "Effort de raisonnement",
 		"reasoningHelp": "Combien de temps un modèle de raisonnement réfléchit avant de répondre. Plus haut est plus lent et coûte plus.",
@@ -224,7 +215,19 @@
 		"testRoleHelp": "Une courte question par le rôle chat : la réponse, le modèle qui l'a donnée et le temps qu'il a pris.",
 		"providers": "Fournisseurs",
 		"providersHelp": "D'où viennent les modèles. Connectez-vous ou saisissez une clé ici ; se déconnecter arrête ses modèles.",
-		"restingWhy": "{{model}} est au repos jusqu'à {{until}} : {{reason}}."
+		"restingWhy": "{{model}} est au repos jusqu'à {{until}} : {{reason}}.",
+		"makeFirst": "Mettre {{name}} en premier",
+		"remove": "Retirer {{name}}",
+		"findModel_one": "Chercher parmi {{count}} modèle",
+		"findModel_many": "Chercher parmi {{count}} modèles",
+		"findModel_other": "Chercher parmi {{count}} modèles",
+		"addTo": "Modèles à ajouter à {{role}}",
+		"addModel": "Ajouter un modèle",
+		"addFirstModel": "Choisir un modèle",
+		"noModelFound": "Aucun modèle connecté ne porte ce nom.",
+		"sameAs": "Comme {{role}}",
+		"customize": "Personnaliser",
+		"useSame": "Revenir à {{role}}"
 	},
 	"limits": {
 		"title": "Limites et planification",
@@ -494,7 +497,23 @@
 		"needsSetupOpen": "Il doit être configuré avant de fonctionner : ouvrez ses réglages.",
 		"canReach": "Peut joindre : {{what}}",
 		"reachSetting": "les adresses de ses réglages",
-		"toolIds": "Outils de l'assistant"
+		"toolIds": "Outils de l'assistant",
+		"setUpInConnections": "Configurer dans Connexions",
+		"details": "Détails",
+		"category": {
+			"connections": "Connexions",
+			"library": "Bibliothèque et fiches",
+			"subtitles": "Sous-titres",
+			"notifications": "Notifications",
+			"assistant": "Assistant",
+			"other": "Autres",
+			"example": "Exemples"
+		},
+		"examples_one": "Exemples ({{count}} plugin)",
+		"examples_many": "Exemples ({{count}} plugins)",
+		"examples_other": "Exemples ({{count}} plugins)",
+		"examplesHelp": "De petits plugins de référence pour qui écrit des plugins. Chacun fonctionne, aucun n'est nécessaire.",
+		"connectionsHelp": "Ils se configurent sur leur carte dans Connexions. Ici, vous pouvez seulement les activer ou les désactiver."
 	},
 	"channels": {
 		"title": "Canaux de discussion",
@@ -557,8 +576,9 @@
 		"placeholder": "Rechercher réglages, services et plugins",
 		"attention": "À traiter",
 		"technical": "Détails techniques",
-		"sections": "Sections",
-		"nothing": "Aucun réglage ne correspond. Essayez un autre mot, ou désactivez « À traiter »."
+		"nothing": "Aucun réglage ne correspond. Essayez un autre mot.",
+		"nothingWithAttention": "Aucun réglage ne correspond. Essayez un autre mot, ou désactivez « À traiter ».",
+		"nothingNeedsAttention": "Rien à traiter."
 	},
 	"form": {
 		"unsaved": "Modifications non enregistrées",
@@ -583,7 +603,9 @@
 		"managedNotYet": "Reelix le crée au premier besoin ; rien à saisir ici.",
 		"moveUp": "Monter {{name}}",
 		"moveDown": "Descendre {{name}}",
-		"nothingToChoose": "Rien à choisir pour l'instant."
+		"nothingToChoose": "Rien à choisir pour l'instant.",
+		"saveNamed": "{{action}} : {{name}}",
+		"discardNamed": "Annuler les modifications : {{name}}"
 	},
 	"attention": {
 		"title": "À traiter",
@@ -694,5 +716,20 @@
 		"chooseService": "Choisir un service",
 		"noProxy": "Vide : pas de proxy",
 		"addService": "Ajouter un service"
+	},
+	"groups": {
+		"label": "Groupes de réglages",
+		"overview": "Vue d'ensemble",
+		"models": "Modèles",
+		"connections": "Connexions",
+		"library": "Bibliothèque",
+		"plugins": "Plugins",
+		"system": "Vous et le système",
+		"matches_one": "{{count}} résultat",
+		"matches_many": "{{count}} résultats",
+		"matches_other": "{{count}} résultats",
+		"attention_one": "{{count}} à traiter",
+		"attention_many": "{{count}} à traiter",
+		"attention_other": "{{count}} à traiter"
 	}
 }

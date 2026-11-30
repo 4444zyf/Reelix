@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, FolderOpen, Plus, Trash2, Undo2 } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { op, runOp } from "../../lib/api";
 import { cn } from "../../lib/utils";
@@ -27,6 +27,16 @@ const ViewContext = createContext<SettingsView>({ query: "", attention: false, t
 const MatchedContext = createContext(false);
 export const SettingsViewProvider = ViewContext.Provider;
 export const useSettingsView = () => useContext(ViewContext);
+/** The name of the form a Save bar ends ("Models", "qBittorrent"): its buttons are named for it. */
+const FormNameContext = createContext<string | undefined>(undefined);
+export const FormName = FormNameContext.Provider;
+
+/** The event SettingsScreen listens to: open the group that holds an element of the page and go there. */
+export const GO_TO = "reelix:settings-go-to";
+/** Go to a section, card or field of Settings (`service-jellyfin`, `plugin-sites`, `field-downloads`), whichever group holds it. */
+export function goTo(id: string) {
+	window.dispatchEvent(new CustomEvent(GO_TO, { detail: id }));
+}
 
 const fold = (s: string) => s.toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 export function matchesQuery(query: string, ...texts: (string | undefined)[]): boolean {
@@ -44,7 +54,7 @@ export function Searchable({ text, attention, children, className }: { text: (st
 	const own = matchesQuery(view.query, ...text);
 	const hidden = (!inMatched && !own) || (view.attention && !attention);
 	return (
-		<div data-searchable="" hidden={hidden} className={className}>
+		<div data-searchable="" data-attention={attention || undefined} hidden={hidden} className={className}>
 			{/* A card found by its own name shows all it holds. */}
 			<MatchedContext.Provider value={inMatched || (!!view.query.trim() && own)}>{children}</MatchedContext.Provider>
 		</div>
@@ -70,7 +80,7 @@ export function Section({ id, icon, title, description, children, keywords = [] 
 	}, [filtering, view.query, view.attention]);
 	const hidden = filtering && empty && !(titleMatches && !view.attention);
 	return (
-		<section id={id} ref={ref} hidden={hidden} className="surface-card scroll-mt-40 rounded-xl p-4 md:p-6">
+		<section id={id} ref={ref} hidden={hidden} className="surface-card scroll-mt-48 rounded-xl p-4 md:p-6">
 			<div className="mb-4 flex items-start gap-3">
 				<span className="mt-0.5 text-primary [&_svg]:h-5 [&_svg]:w-5">{icon}</span>
 				<div className="min-w-0">
@@ -79,7 +89,9 @@ export function Section({ id, icon, title, description, children, keywords = [] 
 				</div>
 			</div>
 			<MatchedContext.Provider value={titleMatches && !view.attention}>
-				<div className="space-y-4">{children}</div>
+				<FormName value={title}>
+					<div className="space-y-4">{children}</div>
+				</FormName>
 			</MatchedContext.Provider>
 		</section>
 	);
@@ -104,7 +116,7 @@ export function Row({ label, badge, help, error, htmlFor, technical, search = []
 	return (
 		<Searchable text={[typeof label === "string" ? label : undefined, typeof help === "string" ? help : undefined, technical, ...search]} attention={attention}>
 			{/* `field-<setting>`: where Doctor's actions and links land. */}
-			<div id={technical ? `field-${technical}` : undefined} className="scroll-mt-40 grid gap-1.5 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-4">
+			<div id={technical ? `field-${technical}` : undefined} className="scroll-mt-48 grid gap-1.5 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-4">
 				<div className="min-w-0">
 					<label htmlFor={htmlFor} className="text-sm font-medium">
 						{label}
@@ -132,19 +144,24 @@ export function Disclosure({ title, children, open }: { title: string; children:
 	);
 }
 
-/** The end of every form: what is unsaved, Discard and Save, right-aligned. Both wait until something changed. */
+/**
+ * The end of every form: what is unsaved, Discard and Save, right-aligned. Both wait until something changed.
+ * With unsaved changes it sticks to the bottom of the window while its form is on screen, so Save stays in reach.
+ */
 export function SaveBar({ dirty, busy, onSave, onDiscard, error, label }: { dirty: boolean; busy: boolean; onSave: () => void; onDiscard: () => void; error?: string; label?: string }) {
 	const { t } = useTranslation(["settings", "common"]);
+	const name = useContext(FormNameContext);
+	const save = label ?? t("common:actions.save");
 	return (
-		<div className="space-y-1">
+		<div className={cn("space-y-1", dirty && "sticky bottom-0 z-10 bg-card pb-2 shadow-[0_-10px_14px_-12px_rgb(0_0_0/0.45)]")}>
 			<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 				{dirty && <span className="mr-auto text-xs text-warning">{t("form.unsaved")}</span>}
-				<Button type="button" variant="ghost" disabled={!dirty || busy} onClick={onDiscard}>
+				<Button type="button" variant="ghost" disabled={!dirty || busy} onClick={onDiscard} aria-label={name ? t("form.discardNamed", { name }) : undefined}>
 					<Undo2 /> {t("form.discard")}
 				</Button>
-				<Button type="submit" disabled={!dirty || busy} onClick={(e) => (e.preventDefault(), onSave())}>
+				<Button type="submit" disabled={!dirty || busy} onClick={(e) => (e.preventDefault(), onSave())} aria-label={name ? t("form.saveNamed", { action: save, name }) : undefined}>
 					{busy && <Spinner />}
-					{label ?? t("common:actions.save")}
+					{save}
 				</Button>
 			</div>
 			{error && <p className="text-right text-xs text-destructive-foreground">{error}</p>}
@@ -255,9 +272,18 @@ export function SecretBadge({ set, required }: { set: boolean; required?: boolea
 
 export type ListItem = { id: string; label: string; note?: string; warn?: boolean };
 
+/** A check box in the theme's colour, 20 px; put it inside a label of at least 44 px so the whole row toggles it. */
+export function Checkbox({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+	return <input type="checkbox" className={cn("size-5 shrink-0 cursor-pointer rounded accent-primary disabled:cursor-not-allowed", className)} {...props} />;
+}
+
+/** The small buttons in lists (up, down, remove): 36 px, 44 px on a touch screen. */
+export const LIST_BUTTON = "size-9 shrink-0 pointer-coarse:size-11";
+
 /**
- * An ordered choice among named items (subtitle sites, languages, players, models): the chosen ones in order, with
- * up, down and a switch; the others below. Items the value names but `items` lacks are kept and marked.
+ * An ordered choice among named items (subtitle sites, languages, players): the chosen ones in order, with up and
+ * down; the others below. A row's check box (the whole row) adds or removes it. Items the value names but `items`
+ * lacks are kept and marked.
  */
 export function OrderedPicker({ items, value, onChange, unknownNote, id }: { items: ListItem[]; value: string[]; onChange: (v: string[]) => void; unknownNote?: string; id?: string }) {
 	const { t } = useTranslation("settings");
@@ -269,32 +295,36 @@ export function OrderedPicker({ items, value, onChange, unknownNote, id }: { ite
 		[c[i], c[i + by]] = [c[i + by]!, c[i]!];
 		onChange(c);
 	};
+	const text = (item: ListItem, muted?: boolean) => (
+		<span className="min-w-0 flex-1 py-2 text-sm">
+			{item.label}
+			{item.note && <span className={cn("block text-xs", item.warn ? "text-warning" : !muted && "text-muted-foreground")}>{item.note}</span>}
+		</span>
+	);
 	return (
 		<ul id={id} className="divide-y divide-border rounded-md border border-input">
 			{chosen.map((item, i) => (
-				<li key={item.id} className="flex items-center gap-2 px-2 py-1.5">
-					<input type="checkbox" checked aria-label={item.label} onChange={() => onChange(value.filter((v) => v !== item.id))} />
-					<span className="w-5 text-right text-xs text-muted-foreground">{i + 1}.</span>
-					<span className="min-w-0 flex-1 text-sm">
-						{item.label}
-						{item.note && <span className={cn("block text-xs", item.warn ? "text-warning" : "text-muted-foreground")}>{item.note}</span>}
-					</span>
-					<Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("form.moveUp", { name: item.label })} disabled={i === 0} onClick={() => move(i, -1)}>
+				<li key={item.id} className="flex items-center gap-1 pr-1">
+					<label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 pl-3">
+						<Checkbox checked onChange={() => onChange(value.filter((v) => v !== item.id))} />
+						<span className="w-5 text-right text-xs tabular-nums text-muted-foreground">{i + 1}.</span>
+						{text(item)}
+					</label>
+					<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveUp", { name: item.label })} disabled={i === 0} onClick={() => move(i, -1)}>
 						<ArrowUp />
 					</Button>
-					<Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("form.moveDown", { name: item.label })} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
+					<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveDown", { name: item.label })} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
 						<ArrowDown />
 					</Button>
 				</li>
 			))}
 			{rest.map((item) => (
-				<li key={item.id} className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground">
-					<input type="checkbox" checked={false} aria-label={item.label} onChange={() => onChange([...value, item.id])} />
-					<span className="w-5" />
-					<span className="min-w-0 flex-1 text-sm">
-						{item.label}
-						{item.note && <span className={cn("block text-xs", item.warn && "text-warning")}>{item.note}</span>}
-					</span>
+				<li key={item.id}>
+					<label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 text-muted-foreground">
+						<Checkbox checked={false} onChange={() => onChange([...value, item.id])} />
+						<span className="w-5" />
+						{text(item, true)}
+					</label>
 				</li>
 			))}
 			{!chosen.length && !rest.length && <li className="px-3 py-2 text-sm text-muted-foreground">{t("form.nothingToChoose")}</li>}
@@ -325,7 +355,7 @@ export function PathMapEditor({ service, value, onChange, example }: { service: 
 						<span className="text-xs text-muted-foreground sm:hidden">{t("pathMap.ours")}</span>
 						<div className="flex gap-1">
 							<Input value={r.ours} placeholder={example.ours} aria-label={t("pathMap.ours")} onChange={(e) => edit(i, "ours", e.target.value)} />
-							<Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={t("folderPicker.browse")} onClick={() => setPicking(i)}>
+							<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("folderPicker.browse")} onClick={() => setPicking(i)}>
 								<FolderOpen />
 							</Button>
 						</div>

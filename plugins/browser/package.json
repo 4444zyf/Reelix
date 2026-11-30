@@ -17,6 +17,7 @@
   "reelix": {
     "api": 0,
     "id": "browser",
+    "category": "assistant",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",

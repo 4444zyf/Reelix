@@ -1,4 +1,5 @@
 {
+	"name": "Jellyfin",
 	"description": "Signale à Jellyfin les fichiers ajoutés et retirés, et lit ce que vous y avez regardé pour les suggestions et les liens de lecture.",
 	"settings": {
 		"url": "Adresse de Jellyfin",

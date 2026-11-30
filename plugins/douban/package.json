@@ -10,6 +10,7 @@
   "reelix": {
     "api": 0,
     "id": "douban",
+    "category": "library",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "uses": {

@@ -1,4 +1,5 @@
 {
+	"name": "Étiqueteur HDR",
 	"description": "Exemple : lit HDR10, HDR10+, Dolby Vision et HLG dans les noms des sorties, pour release-tags.",
 	"label": "Formats HDR"
 }

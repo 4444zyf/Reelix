@@ -35,7 +35,7 @@ Some messages suggest switching to another provider when there is none.
 
 ## Page structure
 
-The section bar becomes, in order:
+Since 2026-11-30 these sections are in six groups ("Settings in groups", below). The section bar became, in order:
 1. **Status.** What needs attention, each with its action (below).
 2. **Models.**
 3. **Services:** downloader, indexers, media server, metadata (TMDB), subtitle sites, Telegram, magpie.
@@ -58,6 +58,53 @@ The section bar becomes, in order:
 - the summary "as the agent sees it", which is the one existing `<details>`.
 
 Fields stop printing the config path under the label. The page has one **Technical details** switch beside the search (below): on, every field shows its config path with a copy button, and every plugin card its id and version, for people who use the CLI.
+
+## Settings in groups (#8, #9, #10, agreed 2026-11-30)
+
+A live audit of `388e531` found the one long page (15 sections, 17 Save bars, about 11,600 px on a desktop, 15,000 px on a phone) hard to use. Its section bar was clipped, search missed providers and models, the model roles were five 21-row checklists, and several controls had no name or a tiny target. The owner chose groups with their own address, the floating Chat button hidden on Settings, and the Fraunces screen title kept (it is the look of every screen).
+
+**Six groups**, each at its own address, picked from a list on the left on a desktop and a row of tabs on a phone (the current one scrolled into view):
+
+| Group | Address | Sections |
+| --- | --- | --- |
+| Overview | `/settings` | Status, Doctor |
+| Models | `/settings/models` | Models, Limits |
+| Connections | `/settings/connections` | Services, Proxy (with per-service proxies), Notifications |
+| Library | `/settings/library` | Folders, Subtitles, Playback |
+| Plugins | `/settings/plugins` | Plugins, the hook order |
+| You and system | `/settings/system` | Appearance, Assistant, Account, Advanced |
+
+- Each group's entry shows how many of its things need attention.
+- Every section stays mounted, so an unsaved draft survives a change of group, and a link to any part of Settings works: `/settings#service-jellyfin`, `#plugin-<id>`, `#field-<setting>` open the group that holds it and scroll there. Doctor's and Status's actions do the same.
+- **Search and "Needs attention" look through every group.** While either is on, the page shows the matches of all groups, each under its group's name, and the group list shows each group's number of matches. The section bar of 15 links is gone.
+- **What search finds**, besides labels and help: a provider by its name (Providers), a model by its name (in the roles that list it, and in "Add model"), a plugin by its readable name, a proxy service by its name.
+- **Nothing found** says "No setting matches". It mentions "Needs attention" only while that filter is on.
+
+**Models (#8).**
+- **Chat** shows its models in order: rank, the maker's mark, the readable name (docs/models.md, "How models are shown") and provider, "Make first", up, down and remove. Below them, **Add model**: a searchable list of the connected models, grouped by provider, each with its mark and readable name. Nothing else is listed: no 21-row checklist.
+- **The other roles** (Background jobs, Translation: glossary, lines, review) show one line while they inherit: "Same as Chat: qwen3.8-flash › …", with **Customize**. Customized, they show the same ordered list, with **Use the same as Chat** to go back to inheriting.
+- **Test** has a role choice: any role can be tested, not only chat.
+- **Providers**: once one is signed in, the others are folded behind "Connect another provider". Signing in to a provider happens in the provider's row, not in a dialog, as a service's key is entered in its card.
+- No capability, speed or cost hints: Reelix does not know them for pi's models, and a guess would mislead.
+
+**Saving.** A form with unsaved changes keeps its Save bar stuck to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers.
+
+**Plugins (#9).**
+- A plugin shows its readable name (its locale's `name`; the id is a Technical detail).
+- The list is grouped by the manifest's new `category`: Connections, Library and metadata, Subtitles, Notifications, Assistant, Other, Examples. Connections say they are set up under Connections, with a button to their card instead of a second form. **Examples** (the reference plugins for plugin authors) are folded.
+- The state badge shows only when it says more than the switch: no "Active" or "Off" badge beside a switch saying the same.
+- **Settings** opens only for a plugin with settings, secrets or buttons; otherwise the button is **Details** (how it runs, Technical details).
+- A description is at most a readable line length.
+
+**Proxy (#9).** "Use the proxy for" is grouped (Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each one's group), with **All** and **None**. The per-service proxies move from Advanced into Proxy, as a folded **Per service** part.
+
+**Accessibility (#10).**
+- Every switch has a name: its label, or "Turn <plugin> on or off".
+- Check boxes are the theme's own (20 px), each inside a row of at least 44 px that toggles it.
+- Up, down and remove buttons in lists are at least 40 px on a touch screen.
+- No text uses a faded muted colour (the sidebar's "Conversations" heading and times were 4.1:1); muted text is the theme's `--muted-fg` (7:1 on Marquee).
+- The phone's Inbox count is 11 px.
+- The floating Chat button is hidden on Settings; Chat is first in the sidebar, and "Ask about this" still opens the chat.
 
 ## Credentials
 
@@ -113,7 +160,7 @@ The rules:
 
 ## Layout fixes found in the same review
 
-- The floating chat button no longer covers the right edge of a section: Settings keeps a gutter for it.
+- The floating chat button no longer covers the right edge of a section: Settings keeps a gutter for it. (Since 2026-11-30 the button is not shown on Settings, and the gutter is gone.)
 - A label column never clips its badge: badges wrap under the label.
 - Library folder rows put the path on its own line on a phone, with the actions below it; the up and down arrows show only when a type has more than one folder.
 - The media folder has the same Browse button as the downloads folder.

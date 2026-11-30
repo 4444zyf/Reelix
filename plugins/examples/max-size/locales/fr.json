@@ -1,4 +1,5 @@
 {
+	"name": "Taille maximale",
 	"description": "Exemple : refuse un téléchargement plus grand qu'une taille que vous fixez.",
 	"reason": "{{size}} Go à télécharger, plus que la limite de {{max}} Go",
 	"settings": {

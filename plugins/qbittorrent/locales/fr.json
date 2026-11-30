@@ -1,4 +1,5 @@
 {
+	"name": "qBittorrent",
 	"description": "Télécharge par l'API Web de qBittorrent (4.x et 5.x).",
 	"settings": {
 		"url": "Adresse de l'interface Web de qBittorrent",

@@ -10,6 +10,7 @@
   "reelix": {
     "api": 0,
     "id": "bangumi",
+    "category": "library",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",

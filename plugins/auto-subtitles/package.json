@@ -10,6 +10,7 @@
   "reelix": {
     "api": 0,
     "id": "auto-subtitles",
+    "category": "subtitles",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "requires": { "seams": ["reelix:subtitle.source@1"] },

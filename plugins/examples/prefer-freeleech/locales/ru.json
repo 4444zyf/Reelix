@@ -1,4 +1,5 @@
 {
+	"name": "Сначала freeleech",
 	"description": "Пример: ставит freeleech-релизы первыми.",
 	"note": "Freeleech: скачивание не влияет на ваш рейтинг.",
 	"reason": "Freeleech-релизы идут первыми"

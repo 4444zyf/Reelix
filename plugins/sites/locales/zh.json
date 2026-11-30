@@ -1,4 +1,5 @@
 {
+	"name": "PT 站账号",
 	"description": "维护你的 PT 站账号：每天访问、签到、记录账号数据，在出问题之前提醒你。",
 	"settings": {
 		"sites": "站点",
@@ -48,7 +49,7 @@
 		"messages_body": "请到站点上查看。",
 		"inactive_one": "{{site}}：距不活跃删号还有 {{count}} 天",
 		"inactive_other": "{{site}}：距不活跃删号还有 {{count}} 天",
-		"inactive_body": "最近的访问都没有成功。请到 设置 → 服务 → PT 账号 查看该站点。"
+		"inactive_body": "最近的访问都没有成功。请到 设置 → 连接 → PT 账号 查看该站点。"
 	},
 	"problem": {
 		"credentials": "站点拒绝了用户名、密码或验证码。",

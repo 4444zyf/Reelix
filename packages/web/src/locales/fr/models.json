@@ -81,6 +81,7 @@
 		"close": "Fermer",
 		"models_many": "{{count}} modèles",
 		"find": "Chercher un fournisseur ({{count}})",
-		"none": "Aucun fournisseur de ce nom."
+		"none": "Aucun fournisseur de ce nom.",
+		"connectAnother": "Connecter un autre fournisseur"
 	}
 }

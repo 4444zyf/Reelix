@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import { type Catalog, type Effect, HOOK_IDS, LANGUAGES, type Messages, MODEL_ROLES, type ModelRole, type OwnedSeamDeclaration, PLUGIN_EVENTS, type PluginDeclarations, SEAM_IDS } from "@reelix/core";
-import type { HookId, PluginManifest, SeamId } from "@reelix/plugin";
+import { type HookId, PLUGIN_CATEGORIES, type PluginCategory, type PluginManifest, type SeamId } from "@reelix/plugin";
 import { satisfies, understoodRange } from "./semver.ts";
 
 /** The plugin API of this Reelix (docs/plugins.md §5.1). `0` until the review gate. */
@@ -330,6 +330,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>): M
 		env: envMap(r.env),
 		describe: describeLine(r.describe),
 		optional: r.optional === true,
+		category: (PLUGIN_CATEGORIES as readonly unknown[]).includes(r.category) ? (r.category as PluginCategory) : undefined,
 		screen: screenOf(dir, r.screen),
 		uses: {
 			provides: foreignNames(stringList(uses.provides, "uses.provides"), "uses.provides", r.id, plugins, SEAM_IDS, PLUGIN_SEAM, "seam"),

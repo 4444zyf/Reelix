@@ -7,6 +7,7 @@
   "keywords": ["reelix-plugin"],
   "reelix": {
     "api": 0,
-    "id": "seeding-report"
+    "id": "seeding-report",
+    "category": "example"
   }
 }

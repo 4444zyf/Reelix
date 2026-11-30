@@ -1,4 +1,5 @@
 {
+	"name": "屏蔽关键词",
 	"description": "示例：隐藏名称中含有指定词语的资源。",
 	"reason": "名称中含有“{{word}}”",
 	"settings": {

@@ -14,6 +14,7 @@
   "reelix": {
     "api": 0,
     "id": "telegram",
+    "category": "connections",
     "optional": true,
     "entry": "./src/index.ts",
     "runtime": "in-process",

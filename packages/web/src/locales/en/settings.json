@@ -1,23 +1,6 @@
 {
 	"title": "Settings",
 	"subtitle": "Connections, paths, models, limits and access",
-	"nav": {
-		"status": "Status",
-		"appearance": "Appearance",
-		"doctor": "Doctor",
-		"services": "Services",
-		"proxy": "Proxy",
-		"models": "Models",
-		"limits": "Limits",
-		"account": "Account",
-		"notifications": "Notifications",
-		"plugins": "Plugins",
-		"folders": "Folders",
-		"subtitles": "Subtitles",
-		"playback": "Playback",
-		"assistant": "Assistant",
-		"advanced": "Advanced"
-	},
 	"field": {
 		"notSet": "(not set)",
 		"saved": "Saved",
@@ -184,7 +167,16 @@
 		"urlPlaceholder": "http://192.168.1.2:7890 or socks5://…",
 		"useFor": "Use it for",
 		"perService": "Per service",
-		"useForHelpNamed": "The services whose requests go through the proxy."
+		"useForHelpNamed": "The services whose requests go through the proxy.",
+		"all": "All",
+		"none": "None",
+		"group": {
+			"metadata": "Metadata",
+			"services": "Your services and trackers",
+			"subtitles": "Subtitle sites",
+			"messaging": "Chat apps and notifications",
+			"other": "Other"
+		}
 	},
 	"models": {
 		"title": "Models",
@@ -229,7 +221,6 @@
 		"translatorNotRunning": "The translator \"{{id}}\" is not running; translations wait until it is. Switch its plugin on, or choose another.",
 		"descriptionShort": "Which model does which work. Each list is tried in order: when one cannot answer, the next is used.",
 		"uses": "Uses: {{models}}.",
-		"usesInherited": "Uses: {{models}} (from {{role}}).",
 		"notAvailable": "not available now",
 		"reasoning": "Reasoning effort",
 		"reasoningHelp": "How long a reasoning model thinks before it answers. Higher is slower and costs more.",
@@ -238,7 +229,18 @@
 		"testRoleHelp": "One short question through the chat role: the answer, the model that gave it, and how long it took.",
 		"providers": "Providers",
 		"providersHelp": "Where the models come from. Sign in or enter a key here; signing out stops its models.",
-		"restingWhy": "{{model}} rests until {{until}}: {{reason}}."
+		"restingWhy": "{{model}} rests until {{until}}: {{reason}}.",
+		"makeFirst": "Make {{name}} first",
+		"remove": "Remove {{name}}",
+		"findModel_one": "Find among {{count}} model",
+		"findModel_other": "Find among {{count}} models",
+		"addTo": "Models to add to {{role}}",
+		"addModel": "Add model",
+		"addFirstModel": "Choose a model",
+		"noModelFound": "No connected model has that name.",
+		"sameAs": "Same as {{role}}",
+		"customize": "Customize",
+		"useSame": "Use the same as {{role}}"
 	},
 	"limits": {
 		"title": "Limits and schedule",
@@ -503,7 +505,22 @@
 		"needsSetupOpen": "It needs setting up before it works: open its settings.",
 		"canReach": "Can reach: {{what}}",
 		"reachSetting": "the addresses in its settings",
-		"toolIds": "Assistant tools"
+		"toolIds": "Assistant tools",
+		"setUpInConnections": "Set up in Connections",
+		"details": "Details",
+		"category": {
+			"connections": "Connections",
+			"library": "Library and metadata",
+			"subtitles": "Subtitles",
+			"notifications": "Notifications",
+			"assistant": "Assistant",
+			"other": "Other",
+			"example": "Examples"
+		},
+		"examples_one": "Examples ({{count}} plugin)",
+		"examples_other": "Examples ({{count}} plugins)",
+		"examplesHelp": "Small reference plugins for people who write plugins. Each works, but none is needed.",
+		"connectionsHelp": "These are set up on their cards under Connections. Here you can only turn them on or off."
 	},
 	"channels": {
 		"title": "Chat channels",
@@ -566,8 +583,9 @@
 		"placeholder": "Search settings, services and plugins",
 		"attention": "Needs attention",
 		"technical": "Technical details",
-		"sections": "Sections",
-		"nothing": "No setting matches. Try another word, or turn off \"Needs attention\"."
+		"nothing": "No setting matches. Try another word.",
+		"nothingWithAttention": "No setting matches. Try another word, or turn off \"Needs attention\".",
+		"nothingNeedsAttention": "Nothing needs your attention."
 	},
 	"form": {
 		"unsaved": "Unsaved changes",
@@ -592,7 +610,9 @@
 		"managedNotYet": "Reelix makes it when it is first needed; nothing to enter here.",
 		"moveUp": "Move {{name}} up",
 		"moveDown": "Move {{name}} down",
-		"nothingToChoose": "Nothing to choose from yet."
+		"nothingToChoose": "Nothing to choose from yet.",
+		"saveNamed": "{{action}} {{name}}",
+		"discardNamed": "Discard changes to {{name}}"
 	},
 	"attention": {
 		"title": "Needs attention",
@@ -685,5 +705,18 @@
 		"chooseService": "Choose a service",
 		"noProxy": "Empty: no proxy",
 		"addService": "Add a service"
+	},
+	"groups": {
+		"label": "Settings groups",
+		"overview": "Overview",
+		"models": "Models",
+		"connections": "Connections",
+		"library": "Library",
+		"plugins": "Plugins",
+		"system": "You and system",
+		"matches_one": "{{count}} match",
+		"matches_other": "{{count}} matches",
+		"attention_one": "{{count}} needs attention",
+		"attention_other": "{{count}} need attention"
 	}
 }

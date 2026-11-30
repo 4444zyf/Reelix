@@ -9,6 +9,10 @@ import type { BrowserAction, BrowserResult, BrowserTarget, Notice, Outcome, Rele
 export { Type } from "typebox";
 export * from "./seams.ts";
 
+/** The groups of Settings → Plugins. */
+export const PLUGIN_CATEGORIES = ["connections", "library", "subtitles", "notifications", "assistant", "example"] as const;
+export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
+
 export type Effect = "read" | "write" | "destructive" | "admin";
 
 /**
@@ -77,6 +81,8 @@ export type PluginManifest = {
 	 * filled in, Settings shows it as "optional, not connected", not as something to fix.
 	 */
 	optional?: boolean;
+	/** Where Settings → Plugins lists it (docs/settings.md, "Settings in groups"); anything else is listed under Other. */
+	category?: PluginCategory;
 	uses?: {
 		provides?: (SeamId | PluginSeamId)[];
 		hooks?: HookId[];

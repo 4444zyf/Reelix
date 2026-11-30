@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -15,7 +15,7 @@ import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { Disclosure, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, useSettingsView } from "./form";
+import { Disclosure, FormName, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, goTo, useSettingsView } from "./form";
 import { InstallBox, InstalledActions, RestartBanner, ReviewDialog } from "./PluginInstall";
 
 const PLUGIN_TONE = { active: "success", waiting: "warning", failed: "danger", disabled: "muted", installed: "warning", incompatible: "danger", changed: "danger" } as const;
@@ -104,7 +104,7 @@ function SettingField({ ctx, path, schema, value, onChange, siblings }: { ctx: F
 			</select>
 		);
 	} else if (schema.type === "boolean") {
-		control = <Switch id={id} checked={!!value} onCheckedChange={(v) => onChange(v)} />;
+		control = <Switch id={id} aria-label={label} checked={!!value} onCheckedChange={(v) => onChange(v)} />;
 	} else if (schema.type === "number" || schema.type === "integer") {
 		control = <Input id={id} type="number" value={value === undefined ? "" : String(value)} min={schema.minimum} max={schema.maximum} onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))} />;
 	} else if (schema.type === "array" && schema.items?.type === "object") {
@@ -382,7 +382,7 @@ function TrialResult({ p }: { p: PluginInfo }) {
 function Toggle({ id, on, disabled, onChange, title, help, children }: { id: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void; title: string; help: string; children?: ReactNode }) {
 	return (
 		<div className="flex items-start gap-3">
-			<Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} />
+			<Switch id={id} aria-label={title} checked={on} disabled={disabled} onCheckedChange={onChange} />
 			<label htmlFor={id} className="min-w-0 space-y-1 text-sm">
 				<span className="font-medium">{title}</span>
 				<span className="block text-xs text-muted-foreground">{help}</span>
@@ -478,7 +478,7 @@ function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ n
 				{m.reached && ` ${t("plugins.model.reached")}`}
 			</p>
 			<div className="flex items-center gap-3">
-				<Switch id={`unmetered-${p.id}`} checked={m.unmetered} onCheckedChange={(on) => void set({ unmetered: on })} />
+				<Switch id={`unmetered-${p.id}`} aria-label={t("plugins.model.unmetered")} checked={m.unmetered} onCheckedChange={(on) => void set({ unmetered: on })} />
 				<label htmlFor={`unmetered-${p.id}`} className="text-xs">
 					{t("plugins.model.unmetered")}
 				</label>
@@ -629,7 +629,9 @@ function PluginPanel({ p }: { p: PluginInfo }) {
 	if (error || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
 	return (
 		<div className="mt-3 space-y-4 border-t border-border pt-3">
-			<PluginForm data={data} />
+			<FormName value={p.name}>
+				<PluginForm data={data} />
+			</FormName>
 			<PluginButtons data={data} />
 			<PluginAdvanced p={p} />
 			<PluginTechnical p={p} />
@@ -638,6 +640,8 @@ function PluginPanel({ p }: { p: PluginInfo }) {
 }
 
 type Show = "all" | "on" | "off";
+/** The groups of the list, in order (the manifest's `category`; none: other). */
+const CATEGORIES = ["connections", "library", "subtitles", "notifications", "assistant", "other", "example"] as const;
 
 /** Settings → Plugins (docs/plugins.md §12.1): the list, the on/off switch, and each plugin's own page. */
 export function Plugins() {
@@ -690,48 +694,77 @@ export function Plugins() {
 	if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
 	const isOn = (p: PluginInfo) => p.state === "active" || p.state === "waiting";
 	const list = (data ?? []).filter((p) => show === "all" || (show === "on") === isOn(p));
+	const card = (p: PluginInfo) => {
+		// A connection is set up on its card under Connections; this list only switches it.
+		const elsewhere = p.category === "connections";
+		const details = () => {
+			if (elsewhere && document.getElementById(`service-${p.id}`)) goTo(`service-${p.id}`);
+			else setOpen(open === p.id ? undefined : p.id);
+		};
+		return (
+			<Searchable key={p.id} text={[p.id, p.name, p.description, ...p.provides]} attention={pluginNeedsAttention(p)}>
+				<div id={`plugin-${p.id}`} className="scroll-mt-48 rounded-md bg-surface px-3 py-2.5" data-testid={`plugin-${p.id}`}>
+					<div className="flex items-start gap-3">
+						<div className="min-w-0 flex-1">
+							<p className="flex flex-wrap items-center gap-2 text-sm">
+								<span className="font-medium">{p.name}</span>
+								{/* The switch already says on or off; a badge shows only a state it does not. */}
+								{p.state !== "active" && p.state !== "disabled" && <Badge tone={PLUGIN_TONE[p.state]}>{t(`plugins.state.${p.state}`)}</Badge>}
+								{p.kind === "skills" && <Badge tone="info">{t("plugins.skillPack")}</Badge>}
+								{p.restartNeeded && <Badge tone="warning">{t("plugins.afterRestart")}</Badge>}
+								{p.update && <Badge tone="info">{t("plugins.updateStaged", { version: p.update.version })}</Badge>}
+								{p.trial && <Badge tone="warning">{t("plugins.inTrial")}</Badge>}
+								{p.failures > 0 && <Badge tone="warning">{t("plugins.failures", { count: p.failures })}</Badge>}
+							</p>
+							{p.description && <p className="max-w-prose text-xs text-muted-foreground">{p.description}</p>}
+							<Reach p={p} />
+							{view.technical && <Technical>{`${p.id} ${p.version}`}</Technical>}
+							<PluginProblem p={p} />
+							{p.source && <InstalledActions p={p} onReview={setReview} />}
+							{p.setup && p.state === "active" && <SetupOffer p={p} offered={setupOffer === p.id} />}
+							<Button variant="ghost" size="sm" className="-ml-2 mt-1 h-9 px-2 text-xs" aria-expanded={elsewhere ? undefined : open === p.id} onClick={details}>
+								{elsewhere ? <ArrowRight /> : open === p.id ? <ChevronDown /> : <ChevronRight />}
+								{elsewhere ? t("plugins.setUpInConnections") : p.hasSettings ? t("plugins.open") : t("plugins.details")}
+							</Button>
+						</div>
+						<Switch aria-label={t("plugins.toggle", { id: p.name })} checked={isOn(p)} disabled={busy === p.id || HELD.includes(p.state)} onCheckedChange={(on) => void toggle(p.id, on)} />
+					</div>
+					{open === p.id && <PluginPanel p={p} />}
+				</div>
+			</Searchable>
+		);
+	};
+	const groups = CATEGORIES.map((c) => ({ c, plugins: list.filter((p) => (p.category && (CATEGORIES as readonly string[]).includes(p.category) ? p.category : "other") === c) })).filter((g) => g.plugins.length);
 	return (
-		<div className="space-y-2">
+		<div className="space-y-4">
 			<RestartBanner plugins={data ?? []} />
 			<div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("plugins.show")}>
 				{(["all", "on", "off"] as const).map((s) => (
-					<Button key={s} type="button" size="sm" variant={show === s ? "secondary" : "ghost"} aria-pressed={show === s} className="h-7 px-2.5 text-xs" onClick={() => setShow(s)}>
+					<Button key={s} type="button" size="sm" variant={show === s ? "secondary" : "ghost"} aria-pressed={show === s} className="h-9 px-3 text-xs" onClick={() => setShow(s)}>
 						{t(`plugins.showWhich.${s}`, { count: (data ?? []).filter((p) => s === "all" || (s === "on") === isOn(p)).length })}
 					</Button>
 				))}
 			</div>
 			{!data?.length && <p className="text-sm text-muted-foreground">{t("plugins.empty")}</p>}
-			{list.map((p) => (
-				<Searchable key={p.id} text={[p.id, p.description, ...p.provides]} attention={pluginNeedsAttention(p)}>
-					<div id={`plugin-${p.id}`} className="scroll-mt-40 rounded-md bg-surface px-3 py-2" data-testid={`plugin-${p.id}`}>
-						<div className="flex items-start gap-3">
-							<div className="min-w-0 flex-1">
-								<p className="flex flex-wrap items-center gap-2 text-sm">
-									<span className="font-medium">{p.id}</span>
-									<Badge tone={PLUGIN_TONE[p.state]}>{t(`plugins.state.${p.state}`)}</Badge>
-									{p.kind === "skills" && <Badge tone="info">{t("plugins.skillPack")}</Badge>}
-									{p.restartNeeded && <Badge tone="warning">{t("plugins.afterRestart")}</Badge>}
-									{p.update && <Badge tone="info">{t("plugins.updateStaged", { version: p.update.version })}</Badge>}
-									{p.trial && <Badge tone="warning">{t("plugins.inTrial")}</Badge>}
-									{p.failures > 0 && <Badge tone="warning">{t("plugins.failures", { count: p.failures })}</Badge>}
-								</p>
-								{p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
-								<Reach p={p} />
-								{view.technical && <Technical>{`${p.id} ${p.version}`}</Technical>}
-								<PluginProblem p={p} />
-								{p.source && <InstalledActions p={p} onReview={setReview} />}
-								{p.setup && p.state === "active" && <SetupOffer p={p} offered={setupOffer === p.id} />}
-								<Button variant="ghost" size="sm" className="mt-1 h-7 px-2 text-xs" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? undefined : p.id)}>
-									{open === p.id ? <ChevronDown /> : <ChevronRight />}
-									{t("plugins.open")}
-								</Button>
-							</div>
-							<Switch aria-label={t("plugins.toggle", { id: p.id })} checked={isOn(p)} disabled={busy === p.id || HELD.includes(p.state)} onCheckedChange={(on) => void toggle(p.id, on)} />
-						</div>
-						{open === p.id && <PluginPanel p={p} />}
+			{groups.map(({ c, plugins }) =>
+				c === "example" ? (
+					// The reference plugins are for plugin authors: folded, unless the search or filter looks inside.
+					<div key={c} className="[&:not(:has([data-searchable]:not([hidden])))]:hidden">
+						<Disclosure title={t("plugins.examples", { count: plugins.length })} open={!!view.query.trim() || view.attention || undefined}>
+							<p className="-mt-2 max-w-prose text-xs text-muted-foreground">{t("plugins.examplesHelp")}</p>
+							<div className="space-y-2">{plugins.map(card)}</div>
+						</Disclosure>
 					</div>
-				</Searchable>
-			))}
+				) : (
+					<section key={c} aria-labelledby={`plugins-${c}`} className="space-y-2">
+						<h3 id={`plugins-${c}`} className="text-xs font-semibold text-muted-foreground">
+							{t(`plugins.category.${c}`)}
+						</h3>
+						{c === "connections" && <p className="max-w-prose text-xs text-muted-foreground">{t("plugins.connectionsHelp")}</p>}
+						{plugins.map(card)}
+					</section>
+				),
+			)}
 			<Searchable text={[t("plugins.installTitle")]}>
 				<InstallBox onReview={setReview} />
 			</Searchable>

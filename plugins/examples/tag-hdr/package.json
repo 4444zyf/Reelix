@@ -14,6 +14,7 @@
   "reelix": {
     "api": 0,
     "id": "tag-hdr",
+    "category": "example",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "requires": {

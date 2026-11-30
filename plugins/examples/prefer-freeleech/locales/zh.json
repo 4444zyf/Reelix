@@ -1,4 +1,5 @@
 {
+	"name": "优先免费种",
 	"description": "示例：把免费（Freeleech）资源排在最前。",
 	"note": "免费资源：下载不计入分享率。",
 	"reason": "免费资源优先"

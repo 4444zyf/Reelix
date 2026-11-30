@@ -1,4 +1,5 @@
 {
+	"name": "qBittorrent",
 	"description": "Скачивает через Web API qBittorrent (4.x и 5.x).",
 	"settings": {
 		"url": "Адрес веб-интерфейса qBittorrent",

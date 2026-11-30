@@ -63,7 +63,7 @@ export function PlanCard({
 							<ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
 							{it.dest}
 						</p>
-						{it.reason && <p className="mt-0.5 text-muted-foreground/80">{it.reason}</p>}
+						{it.reason && <p className="mt-0.5 text-muted-foreground">{it.reason}</p>}
 					</div>
 				))}
 			</div>

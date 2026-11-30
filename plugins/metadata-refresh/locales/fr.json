@@ -1,4 +1,5 @@
 {
+	"name": "Actualiser les fiches au changement de langue",
 	"description": "Relit les titres, résumés et affiches depuis TMDB quand la langue du propriétaire change.",
 	"jobTitle": "Relire les titres dans la nouvelle langue",
 	"refreshed_one": "{{count}} titre relu en {{locale}}.",

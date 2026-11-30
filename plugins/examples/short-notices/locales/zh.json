@@ -1,4 +1,5 @@
 {
+	"name": "简短通知",
 	"description": "示例：缩短发送到设备的通知正文。",
 	"reason": "已缩短至 {{max}} 个字符",
 	"settings": {

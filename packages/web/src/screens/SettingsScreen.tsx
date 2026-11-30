@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bell, Bot, CheckCircle2, CircleDashed, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Puzzle, Search, Send, SlidersHorizontal, Stethoscope, Subtitles, Trash2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AlertTriangle, Bell, Bot, CheckCircle2, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Puzzle, Search, Send, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { useStatus } from "../app/Sidebar";
 import { Badge } from "../components/common/Badge";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
@@ -13,10 +14,11 @@ import { FolderPicker } from "../components/settings/FolderPicker";
 import { type Folder, LibraryFolders, tidyFolders } from "../components/settings/LibraryFolders";
 import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
+import { ModelPicker } from "../components/settings/ModelPicker";
 import { ModelSetup, ModelTest } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
-import { type ConfigDraft, Disclosure, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, useConfigDraft } from "../components/settings/form";
+import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
@@ -27,6 +29,7 @@ import { intlLocale } from "../lib/i18n";
 import type { ModelFailure } from "../lib/types";
 import { failureReason } from "../components/common/ModelFailure";
 import { cn, formatNumber, timeAgo } from "../lib/utils";
+import { modelLabel } from "../lib/models";
 
 /** A dollar amount in the UI language's format (magpie limits are in USD). */
 const usd = (x: number) => new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", maximumFractionDigits: x > 0 && x < 0.01 ? 4 : 2 }).format(x);
@@ -34,15 +37,6 @@ const usd = (x: number) => new Intl.NumberFormat(intlLocale(), { style: "currenc
 /** The operation does not exist: its plugin is switched off. */
 const isPluginOff = (e: unknown) => e instanceof ApiError && e.code === "unknown_operation";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** Jump to a section or card of this page. */
-function jump(id: string) {
-	const el = document.getElementById(id);
-	if (!el) return;
-	history.replaceState(null, "", `#${id}`);
-	el.scrollIntoView({ behavior: "smooth", block: "start" });
-	el.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
-}
 
 /** A form that saves with its SaveBar (Enter in a field saves too). */
 function DraftForm({ draft, children }: { draft: ConfigDraft; children: React.ReactNode }) {
@@ -115,7 +109,7 @@ function StatusSection({ warning }: { warning?: string }) {
 									<p className="font-medium">{i.cause}</p>
 									<p className="text-xs text-muted-foreground">{i.effect}</p>
 								</div>
-								<Button size="sm" variant="outline" onClick={() => jump(i.target)}>
+								<Button size="sm" variant="outline" onClick={() => goTo(i.target)}>
 									{i.action}
 								</Button>
 							</li>
@@ -136,11 +130,11 @@ function StatusSection({ warning }: { warning?: string }) {
 				<div className="grid gap-2 text-sm sm:grid-cols-2">
 					<p>
 						<span className="text-muted-foreground">{t("status.mainModel")} </span>
-						{roles?.chat?.uses.join(" › ") || t("status.notSet")}
+						{roles?.chat?.uses.map(modelLabel).join(" › ") || t("status.notSet")}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.backgroundModel")} </span>
-						{roles?.background?.own.join(" › ") || t("status.sameAsMain")}
+						{roles?.background?.own.map(modelLabel).join(" › ") || t("status.sameAsMain")}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.spendToday")} </span>
@@ -166,7 +160,11 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
 	const translators = useQuery({ queryKey: ["translators", config.translator], queryFn: () => op<ProviderChoice>("subtitle.translators") });
+	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
 	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "models.thinking", "translator"]);
+	// Roles the owner chose to customize while they still inherit (nothing chosen yet).
+	const [custom, setCustom] = useState<Record<string, boolean>>({});
+	const [testRole, setTestRole] = useState<(typeof ROLES)[number]>("chat");
 	const available = status?.models ?? [];
 	const magpie = status?.model.magpie;
 	return (
@@ -175,7 +173,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 				<ModelSetup />
 			</Searchable>
 			{!!available.length && (
-				<Row label={t("models.providers")} help={t("models.providersHelp")}>
+				<Row label={t("models.providers")} help={t("models.providersHelp")} search={(providers.data ?? []).map((p) => p.name)}>
 					<Providers compact />
 				</Row>
 			)}
@@ -185,16 +183,19 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 					const value = (draft.get(path) as string[] | undefined) ?? [];
 					const uses = status?.model.roles[r]?.uses ?? [];
 					const resting = status?.model.roles[r]?.resting ?? [];
-					const inherits = r !== "chat" && !value.length;
+					const from = r === "chat" ? "" : t(`models.role.${INHERITS[r]}`);
+					const inherits = r !== "chat" && !value.length && !custom[r];
 					return (
 						<Row
 							key={r}
 							label={t(`models.role.${r}`)}
 							technical={path}
 							error={draft.errors[path]}
+							// A model is found by its name in the roles that list it, and in Chat, where any can be added.
+							search={[...value, ...uses, ...(r === "chat" ? available : [])]}
 							help={
 								<>
-									{t(`models.roleHelp.${r}`)} {uses.length > 0 && (inherits ? t("models.usesInherited", { models: uses.join(" › "), role: t(`models.role.${INHERITS[r as keyof typeof INHERITS]}`) }) : t("models.uses", { models: uses.join(" › ") }))}
+									{t(`models.roleHelp.${r}`)} {r === "chat" && !value.length && uses.length > 0 && t("models.uses", { models: uses.map(modelLabel).join(" › ") })}
 									{resting.map((m) => (
 										<RestingNote key={m} model={m} rest={status?.model.rests.find((x) => x.model === m)} />
 									))}
@@ -202,12 +203,48 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 							}
 							attention={r === "chat" && !uses.length}
 						>
-							<OrderedPicker items={available.map((m) => ({ id: m, label: m }))} value={value} onChange={(v) => draft.set(path, v.length ? v : undefined)} unknownNote={t("models.notAvailable")} />
+							{inherits ? (
+								<div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-dashed border-input py-1 pl-3 pr-1">
+									<p className="min-w-0 flex-1 text-sm">
+										{t("models.sameAs", { role: from })}
+										{uses.length > 0 && <span className="text-muted-foreground">: {uses.map(modelLabel).join(" › ")}</span>}
+									</p>
+									<Button type="button" variant="ghost" size="sm" onClick={() => setCustom({ ...custom, [r]: true })}>
+										{t("models.customize")}
+									</Button>
+								</div>
+							) : (
+								<div className="space-y-2">
+									<ModelPicker models={available} value={value} role={t(`models.role.${r}`)} onChange={(v) => draft.set(path, v.length ? v : undefined)} unknownNote={t("models.notAvailable")} />
+									{r !== "chat" && (
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											onClick={() => {
+												draft.set(path, undefined);
+												setCustom({ ...custom, [r]: false });
+											}}
+										>
+											{t("models.useSame", { role: from })}
+										</Button>
+									)}
+								</div>
+							)}
 						</Row>
 					);
 				})}
-				<Row label={t("models.testRole")} help={t("models.testRoleHelp")}>
-					<ModelTest disabled={!available.length} />
+				<Row label={t("models.testRole")} htmlFor="test-role" help={t("models.testRoleHelp")}>
+					<div className="flex flex-wrap items-start gap-2">
+						<select id="test-role" value={testRole} onChange={(e) => setTestRole(e.target.value as (typeof ROLES)[number])} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+							{ROLES.map((r) => (
+								<option key={r} value={r}>
+									{t(`models.role.${r}`)}
+								</option>
+							))}
+						</select>
+						<ModelTest key={testRole} role={testRole} disabled={!available.length} className="min-w-0 flex-1" />
+					</div>
 				</Row>
 				<Row label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
 					<select id="models.thinking" value={(draft.get("models.thinking") as string | undefined) ?? ""} onChange={(e) => draft.set("models.thinking", e.target.value || undefined)} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
@@ -255,7 +292,7 @@ function RestingNote({ model, rest }: { model: string; rest?: { until: string } 
 	const { t: tm } = useTranslation("models");
 	return (
 		<span className="block text-warning">
-			{rest ? t("models.restingWhy", { model, reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: model })}
+			{rest ? t("models.restingWhy", { model: modelLabel(model), reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: modelLabel(model) })}
 		</span>
 	);
 }
@@ -364,27 +401,84 @@ function PlaybackSection({ config }: { config: Record<string, unknown> }) {
 	);
 }
 
+type ProxyService = { id: string; label: string; group: string };
+type PerService = { service: string; proxy: string }[];
+const PROXY_GROUPS = ["metadata", "services", "subtitles", "messaging", "other"] as const;
+
 function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
-	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<{ id: string; label: string }[]>("proxy.services") });
-	const draft = useConfigDraft(config, ["proxy.default", "proxy.use_for"]);
+	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
+	const draft = useConfigDraft(config, ["proxy.default", "proxy.use_for", "proxy.per_service"], {
+		"proxy.per_service": (v) => Object.fromEntries(((v as PerService | undefined) ?? []).filter((r) => r.service).map((r) => [r.service, r.proxy || "none"])),
+	});
 	const useFor = (draft.get("proxy.use_for") as string[] | undefined) ?? [];
 	const known = services.data ?? [];
-	const listed = [...known, ...useFor.filter((s) => !known.some((k) => k.id === s)).map((id) => ({ id, label: id }))];
+	const listed: ProxyService[] = [...known, ...useFor.filter((s) => !known.some((k) => k.id === s)).map((id) => ({ id, label: id, group: "other" }))];
+	const setUseFor = (v: string[]) => draft.set("proxy.use_for", v);
+	// The per-service proxies as rows while they are edited; saved as the object config.yaml holds.
+	const raw = draft.get("proxy.per_service");
+	const rows: PerService = Array.isArray(raw) ? raw : Object.entries((raw as Record<string, string> | undefined) ?? {}).map(([service, proxy]) => ({ service, proxy: proxy === "none" ? "" : proxy }));
+	const setRows = (r: PerService) => draft.set("proxy.per_service", r);
 	return (
 		<Section id="proxy" icon={<Globe />} title={t("proxy.title")} description={t("proxy.description")}>
 			<DraftForm draft={draft}>
 				<TextField draft={draft} path="proxy.default" label={t("proxy.url")} placeholder={t("proxy.urlPlaceholder")} />
-				<Row label={t("proxy.useFor")} help={t("proxy.useForHelpNamed")} technical="proxy.use_for" error={draft.errors["proxy.use_for"]}>
-					<div className="flex flex-wrap gap-x-4 gap-y-2">
-						{listed.map((s) => (
-							<label key={s.id} className="flex items-center gap-2 text-sm">
-								<input type="checkbox" checked={useFor.includes(s.id)} onChange={(e) => draft.set("proxy.use_for", e.target.checked ? [...useFor, s.id] : useFor.filter((x) => x !== s.id))} />
-								{s.label}
-							</label>
-						))}
+				<Row label={t("proxy.useFor")} help={t("proxy.useForHelpNamed")} technical="proxy.use_for" error={draft.errors["proxy.use_for"]} search={listed.map((s) => s.label)}>
+					<div className="space-y-3">
+						<div className="flex gap-1">
+							<Button type="button" variant="ghost" size="sm" disabled={listed.every((s) => useFor.includes(s.id))} onClick={() => setUseFor(listed.map((s) => s.id))}>
+								{t("proxy.all")}
+							</Button>
+							<Button type="button" variant="ghost" size="sm" disabled={!useFor.length} onClick={() => setUseFor([])}>
+								{t("proxy.none")}
+							</Button>
+						</div>
+						{PROXY_GROUPS.map((g) => {
+							const inGroup = listed.filter((s) => (PROXY_GROUPS as readonly string[]).includes(s.group) ? s.group === g : g === "other");
+							if (!inGroup.length) return null;
+							return (
+								<fieldset key={g}>
+									<legend className="pb-1 text-xs font-semibold text-muted-foreground">{t(`proxy.group.${g}`)}</legend>
+									<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-x-3">
+										{inGroup.map((s) => (
+											<label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+												<Checkbox checked={useFor.includes(s.id)} onChange={(e) => setUseFor(e.target.checked ? [...useFor, s.id] : useFor.filter((x) => x !== s.id))} />
+												{s.label}
+											</label>
+										))}
+									</div>
+								</fieldset>
+							);
+						})}
 					</div>
 				</Row>
+				<Searchable text={[t("proxy.perService"), t("advanced.perServiceHelp")]}>
+					<Disclosure title={t("proxy.perService")} open={rows.length > 0}>
+						<Row label={t("proxy.perService")} help={t("advanced.perServiceHelp")} technical="proxy.per_service" error={draft.errors["proxy.per_service"]}>
+							<div className="space-y-2">
+								{rows.map((r, i) => (
+									<div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+										<select aria-label={t("advanced.service")} value={r.service} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, service: e.target.value } : x)))} className="h-10 rounded-md border border-input bg-background px-2 text-sm">
+											<option value="">{t("advanced.chooseService")}</option>
+											{[...known, ...(r.service && !known.some((s) => s.id === r.service) ? [{ id: r.service, label: r.service }] : [])].map((s) => (
+												<option key={s.id} value={s.id}>
+													{s.label}
+												</option>
+											))}
+										</select>
+										<Input aria-label={t("proxy.url")} value={r.proxy} placeholder={t("advanced.noProxy")} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, proxy: e.target.value } : x)))} />
+										<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("pathMap.remove")} onClick={() => setRows(rows.filter((_, n) => n !== i))}>
+											<Trash2 />
+										</Button>
+									</div>
+								))}
+								<Button type="button" variant="outline" size="sm" onClick={() => setRows([...rows, { service: "", proxy: "" }])}>
+									{t("advanced.addService")}
+								</Button>
+							</div>
+						</Row>
+					</Disclosure>
+				</Searchable>
 			</DraftForm>
 		</Section>
 	);
@@ -417,48 +511,15 @@ function LimitsSection({ config }: { config: Record<string, unknown> }) {
 	);
 }
 
-type PerService = { service: string; proxy: string }[];
-
 function AdvancedSection({ config, summary }: { config: Record<string, unknown>; summary?: string }) {
 	const { t } = useTranslation("settings");
-	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<{ id: string; label: string }[]>("proxy.services") });
-	const draft = useConfigDraft(config, ["limits.shell_timeout_s", "limits.shell_timeout_max_s", "proxy.per_service"], {
-		"proxy.per_service": (v) => Object.fromEntries(((v as PerService | undefined) ?? []).filter((r) => r.service).map((r) => [r.service, r.proxy || "none"])),
-	});
-	// The per-service proxies as rows while they are edited; saved as the object config.yaml holds.
-	const raw = draft.get("proxy.per_service");
-	const rows: PerService = Array.isArray(raw) ? raw : Object.entries((raw as Record<string, string> | undefined) ?? {}).map(([service, proxy]) => ({ service, proxy: proxy === "none" ? "" : proxy }));
-	const setRows = (r: PerService) => draft.set("proxy.per_service", r);
+	const draft = useConfigDraft(config, ["limits.shell_timeout_s", "limits.shell_timeout_max_s"]);
 	return (
 		<Section id="advanced" icon={<SlidersHorizontal />} title={t("advanced.title")} description={t("advanced.description")}>
 			<DraftForm draft={draft}>
 				<TextField draft={draft} path="limits.shell_timeout_s" number label={t("limits.shellTimeout")} help={t("advanced.shellHelp")} />
 				<TextField draft={draft} path="limits.shell_timeout_max_s" number label={t("limits.shellTimeoutMax")} />
-				<Row label={t("proxy.perService")} help={t("advanced.perServiceHelp")} technical="proxy.per_service" error={draft.errors["proxy.per_service"]}>
-					<div className="space-y-2">
-						{rows.map((r, i) => (
-							<div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-								<select aria-label={t("advanced.service")} value={r.service} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, service: e.target.value } : x)))} className="h-10 rounded-md border border-input bg-background px-2 text-sm">
-									<option value="">{t("advanced.chooseService")}</option>
-									{[...(services.data ?? []), ...(r.service && !services.data?.some((s) => s.id === r.service) ? [{ id: r.service, label: r.service }] : [])].map((s) => (
-										<option key={s.id} value={s.id}>
-											{s.label}
-										</option>
-									))}
-								</select>
-								<Input aria-label={t("proxy.url")} value={r.proxy} placeholder={t("advanced.noProxy")} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, proxy: e.target.value } : x)))} />
-								<Button type="button" variant="ghost" size="icon" aria-label={t("pathMap.remove")} onClick={() => setRows(rows.filter((_, n) => n !== i))}>
-									<Trash2 />
-								</Button>
-							</div>
-						))}
-						<Button type="button" variant="outline" size="sm" onClick={() => setRows([...rows, { service: "", proxy: "" }])}>
-							{t("advanced.addService")}
-						</Button>
-					</div>
-				</Row>
 			</DraftForm>
-			<HookOrder />
 			{summary && (
 				<Searchable text={[t("status.summary")]}>
 					<Disclosure title={t("status.summary")}>
@@ -603,7 +664,7 @@ function Channels() {
 									{t("channels.unlink")}
 								</Button>
 							) : (
-								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => jump(`service-${c.id}`)}>
+								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => goTo(`service-${c.id}`)}>
 									{t("channels.link")}
 								</Button>
 							)}
@@ -611,7 +672,7 @@ function Channels() {
 						{c.last_error && <p className="break-words text-xs text-warning">{t("channels.sendFailed", { ago: c.last_error_at ? timeAgo(c.last_error_at) : "", error: c.last_error })}</p>}
 						{c.linked && (
 							<div className="flex items-start gap-3">
-								<Switch id={`approve-${c.id}`} checked={c.may_approve} disabled={!!busy} onCheckedChange={(on) => void change(c.id, () => endpoints.allowChannelApproval(c.id, on))} />
+								<Switch id={`approve-${c.id}`} aria-label={t("channels.mayApprove")} checked={c.may_approve} disabled={!!busy} onCheckedChange={(on) => void change(c.id, () => endpoints.allowChannelApproval(c.id, on))} />
 								<label htmlFor={`approve-${c.id}`} className="min-w-0 text-sm">
 									<span className="font-medium">{t("channels.mayApprove")}</span>
 									<span className="block text-xs text-muted-foreground">{t("channels.mayApproveHelp")}</span>
@@ -762,105 +823,240 @@ function PasswordForm() {
 	);
 }
 
-// ---------------------------------------------------------------- the page
+// ---------------------------------------------------------------- the page: six groups (docs/settings.md, "Settings in groups")
 
-const SECTIONS = [
-	["status", "nav.status"],
-	["models", "nav.models"],
-	["services", "nav.services"],
-	["folders", "nav.folders"],
-	["subtitles", "nav.subtitles"],
-	["playback", "nav.playback"],
-	["proxy", "nav.proxy"],
-	["limits", "nav.limits"],
-	["notifications", "nav.notifications"],
-	["appearance", "nav.appearance"],
-	["plugins", "nav.plugins"],
-	["assistant", "nav.assistant"],
-	["account", "nav.account"],
-	["doctor", "nav.doctor"],
-	["advanced", "nav.advanced"],
+const GROUPS = [
+	{ id: "overview", icon: Gauge },
+	{ id: "models", icon: Cpu },
+	{ id: "connections", icon: Plug },
+	{ id: "library", icon: FolderTree },
+	{ id: "plugins", icon: Puzzle },
+	{ id: "system", icon: SlidersHorizontal },
 ] as const;
+type GroupId = (typeof GROUPS)[number]["id"];
+const groupPath = (g: GroupId) => (g === "overview" ? "/settings" : `/settings/${g}`);
 
-function Toolbar({ view, setView }: { view: SettingsView; setView: (v: SettingsView) => void }) {
+/**
+ * Per group, what its entry counts: while searching or filtering, the sections it shows; otherwise the things in
+ * it that need attention (each counted once, not again for what it holds).
+ */
+function useGroupCounts(body: React.RefObject<HTMLDivElement | null>, filtering: boolean, ready: boolean) {
+	const [counts, setCounts] = useState<Record<string, number>>({});
+	useEffect(() => {
+		const el = body.current;
+		if (!el) return;
+		const count = () => {
+			const next: Record<string, number> = {};
+			for (const g of el.querySelectorAll<HTMLElement>("[data-group]")) {
+				next[g.dataset.group!] = filtering
+					? [...g.querySelectorAll<HTMLElement>("section[id]")].filter((s) => !s.hidden).length
+					: // What "Needs attention" would show: flagged, inside nothing unflagged, and counted once (not again for what it holds).
+						[...g.querySelectorAll<HTMLElement>("[data-attention]")].filter((a) => !a.parentElement?.closest("[data-attention], [data-searchable]:not([data-attention])")).length;
+			}
+			setCounts((c) => (JSON.stringify(c) === JSON.stringify(next) ? c : next));
+		};
+		count();
+		const watch = new MutationObserver(count);
+		watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "data-attention"] });
+		return () => watch.disconnect();
+	}, [body, filtering, ready]);
+	return counts;
+}
+
+function GroupLinks({ active, counts, filtering, onPick, className, tabs }: { active: GroupId; counts: Record<string, number>; filtering: boolean; onPick: (g: GroupId) => void; className?: string; tabs?: boolean }) {
+	const { t } = useTranslation("settings");
+	const ref = useRef<HTMLElement>(null);
+	// On a phone the current tab is scrolled into view.
+	useEffect(() => {
+		if (tabs) ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+	}, [active, tabs]);
+	return (
+		<nav ref={ref} aria-label={t("groups.label")} className={className}>
+			{GROUPS.map(({ id, icon: Icon }) => {
+				const n = counts[id] ?? 0;
+				const current = !filtering && id === active;
+				return (
+					<a
+						key={id}
+						href={groupPath(id)}
+						aria-current={current ? "page" : undefined}
+						onClick={(e) => {
+							e.preventDefault();
+							onPick(id);
+						}}
+						className={cn(
+							"flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm transition-colors",
+							current ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+							filtering && !n && "opacity-60",
+						)}
+					>
+						<Icon className="size-4 shrink-0" />
+						<span className="whitespace-nowrap">{t(`groups.${id}`)}</span>
+						{n > 0 && (
+							<span className={cn("ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold tabular-nums leading-5", filtering ? "bg-primary/15 text-primary" : "bg-warning/15 text-warning")} aria-label={t(filtering ? "groups.matches" : "groups.attention", { count: n })}>
+								{n}
+							</span>
+						)}
+					</a>
+				);
+			})}
+			{/* A scrolled row of tabs keeps room after its last one. */}
+			{tabs && <span aria-hidden className="w-2 shrink-0" />}
+		</nav>
+	);
+}
+
+function Toolbar({ view, setView, groups }: { view: SettingsView; setView: (v: SettingsView) => void; groups: ReactNode }) {
 	const { t } = useTranslation("settings");
 	return (
 		<div className="space-y-2">
 			<div className="flex flex-wrap items-center gap-2">
 				<label className="relative min-w-0 flex-1 basis-56">
 					<Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-					<Input type="search" value={view.query} onChange={(e) => setView({ ...view, query: e.target.value })} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="h-9 pl-9" />
+					<Input type="search" value={view.query} onChange={(e) => setView({ ...view, query: e.target.value })} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="h-10 pl-9" />
 				</label>
-				<Button type="button" size="sm" variant={view.attention ? "secondary" : "ghost"} aria-pressed={view.attention} onClick={() => setView({ ...view, attention: !view.attention })}>
+				<Button type="button" size="sm" variant={view.attention ? "secondary" : "ghost"} aria-pressed={view.attention} className="h-10" onClick={() => setView({ ...view, attention: !view.attention })}>
 					<AlertTriangle /> {t("search.attention")}
 				</Button>
-				<Button type="button" size="sm" variant={view.technical ? "secondary" : "ghost"} aria-pressed={view.technical} onClick={() => setView({ ...view, technical: !view.technical })}>
+				<Button type="button" size="sm" variant={view.technical ? "secondary" : "ghost"} aria-pressed={view.technical} className="h-10" onClick={() => setView({ ...view, technical: !view.technical })}>
 					{t("search.technical")}
 				</Button>
 			</div>
-			<nav className="-mx-1 flex gap-1 overflow-x-auto pb-1" aria-label={t("search.sections")}>
-				{SECTIONS.map(([id, labelKey]) => (
-					<a key={id} href={`#${id}`} className="shrink-0 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground">
-						{t(labelKey)}
-					</a>
-				))}
-			</nav>
+			{groups}
 		</div>
 	);
 }
 
-/** Settings (docs/settings.md): what needs attention first, then each part of Reelix as a form with one Save. */
+/** Settings (docs/settings.md): six groups, each a set of sections that each save with one Save; search looks through all. */
 export function SettingsScreen() {
 	const { t } = useTranslation("settings");
 	const config = useQuery({ queryKey: ["config"], queryFn: endpoints.config });
 	const { data: status } = useStatus();
+	const { group } = useParams();
+	const navigate = useNavigate();
+	const location = useLocation();
 	const [view, setView] = useState<SettingsView>({ query: "", attention: false, technical: false });
+	const [pending, setPending] = useState<string>();
+	const body = useRef<HTMLDivElement>(null);
+	const active: GroupId = GROUPS.some((g) => g.id === group) ? (group as GroupId) : "overview";
+	const filtering = !!view.query.trim() || view.attention;
+	const counts = useGroupCounts(body, filtering, !!config.data);
 	const c = (config.data?.config ?? {}) as Record<string, unknown>;
-	// A link to a part of the page (#service-qbittorrent) lands there once the page has loaded.
+
+	// Going to a part of Settings: open the group that holds it (all are mounted, only hidden), then scroll there.
+	const open = (id: string) => {
+		const el = document.getElementById(id);
+		if (!el) return false;
+		const holder = el.closest<HTMLElement>("[data-group]")?.dataset.group as GroupId | undefined;
+		if (holder && holder !== active && !filtering) navigate(`${groupPath(holder)}#${id}`);
+		else history.replaceState(null, "", `${location.pathname}#${id}`);
+		setPending(id);
+		return true;
+	};
 	useEffect(() => {
-		if (config.data && location.hash) setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "start" }), 300);
+		const on = (e: Event) => void open((e as CustomEvent<string>).detail);
+		window.addEventListener(GO_TO, on);
+		return () => window.removeEventListener(GO_TO, on);
+	});
+	useEffect(() => {
+		const el = pending ? document.getElementById(pending) : null;
+		if (!el || el.closest("[hidden]")) return;
+		setPending(undefined);
+		el.scrollIntoView({ behavior: "smooth", block: "start" });
+		el.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
+	}, [pending, active, filtering]);
+	// A link to a part of the page (/settings#service-qbittorrent) lands there once it has loaded (cards load their own data).
+	useEffect(() => {
+		const id = location.hash.slice(1);
+		if (!config.data || !id) return;
+		let tries = 0;
+		const timer = setInterval(() => (open(id) || ++tries > 30) && clearInterval(timer), 100);
+		return () => clearInterval(timer);
 	}, [!!config.data]);
+
+	const pick = (g: GroupId) => {
+		if (filtering) document.querySelector(`[data-group="${g}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+		else navigate(groupPath(g));
+	};
+	const sections: Record<GroupId, ReactNode> = {
+		overview: (
+			<>
+				<StatusSection warning={config.data?.warning ?? status?.configWarning} />
+				<Section id="doctor" icon={<Stethoscope />} title={t("doctor.title")} description={t("doctor.description")}>
+					<Searchable text={[t("doctor.title"), t("doctor.description")]}>
+						<Doctor />
+					</Searchable>
+				</Section>
+			</>
+		),
+		models: (
+			<>
+				<ModelsSection config={c} />
+				<LimitsSection config={c} />
+			</>
+		),
+		connections: (
+			<>
+				<Section id="services" icon={<Plug />} title={t("services.title")} description={t("services.descriptionCards")}>
+					<Services config={c} />
+				</Section>
+				<ProxySection config={c} />
+				<Section id="notifications" icon={<Bell />} title={t("notifications.title")} description={t("notifications.description")}>
+					<Notifications />
+					<Channels />
+				</Section>
+			</>
+		),
+		library: (
+			<>
+				<FoldersSection config={c} />
+				<SubtitlesSection config={c} />
+				<PlaybackSection config={c} />
+			</>
+		),
+		plugins: (
+			<Section id="plugins" icon={<Puzzle />} title={t("plugins.title")} description={t("plugins.description")}>
+				<Plugins />
+				<HookOrder />
+			</Section>
+		),
+		system: (
+			<>
+				<AppearanceSection />
+				<Section id="assistant" icon={<Bot />} title={t("assistant.title")} description={t("assistant.description")}>
+					<Preferences />
+					<Learned />
+				</Section>
+				<Section id="account" icon={<Lock />} title={t("account.title")}>
+					<PasswordForm />
+				</Section>
+				<AdvancedSection config={c} summary={config.data?.summary} />
+			</>
+		),
+	};
 	return (
-		<Screen title={t("title")} subtitle={t("subtitle")} toolbar={<Toolbar view={view} setView={setView} />} className="md:pr-36">
+		<Screen
+			title={t("title")}
+			subtitle={t("subtitle")}
+			toolbar={<Toolbar view={view} setView={setView} groups={<GroupLinks tabs active={active} counts={counts} filtering={filtering} onPick={pick} className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:hidden" />} />}
+		>
 			{config.isLoading ? (
 				<Loading />
 			) : config.error ? (
 				<ErrorState error={config.error} onRetry={() => config.refetch()} />
 			) : (
 				<SettingsViewProvider value={view}>
-					<div className="space-y-4">
-						<StatusSection warning={config.data?.warning ?? status?.configWarning} />
-						<ModelsSection config={c} />
-						<Section id="services" icon={<Plug />} title={t("services.title")} description={t("services.descriptionCards")}>
-							<Services config={c} />
-						</Section>
-						<FoldersSection config={c} />
-						<SubtitlesSection config={c} />
-						<PlaybackSection config={c} />
-						<ProxySection config={c} />
-						<LimitsSection config={c} />
-						<Section id="notifications" icon={<Bell />} title={t("notifications.title")} description={t("notifications.description")}>
-							<Notifications />
-							<Channels />
-						</Section>
-						<AppearanceSection />
-						<Section id="plugins" icon={<Puzzle />} title={t("plugins.title")} description={t("plugins.description")}>
-							<Plugins />
-						</Section>
-						<Section id="assistant" icon={<Bot />} title={t("assistant.title")} description={t("assistant.description")}>
-							<Preferences />
-							<Learned />
-						</Section>
-						<Section id="account" icon={<Lock />} title={t("account.title")}>
-							<PasswordForm />
-						</Section>
-						<Section id="doctor" icon={<Stethoscope />} title={t("doctor.title")} description={t("doctor.description")}>
-							<Searchable text={[t("doctor.title"), t("doctor.description")]}>
-								<Doctor />
-							</Searchable>
-						</Section>
-						<AdvancedSection config={c} summary={config.data?.summary} />
-						{view.query && <NothingFound />}
+					<div className="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:items-start md:gap-6">
+						<GroupLinks active={active} counts={counts} filtering={filtering} onPick={pick} className="hidden gap-0.5 md:sticky md:top-36 md:grid" />
+						<div ref={body} className="min-w-0 space-y-8">
+							{GROUPS.map((g) => (
+								<div key={g.id} data-group={g.id} hidden={!filtering && g.id !== active} className="scroll-mt-40 space-y-4">
+									{filtering && !!counts[g.id] && <h2 className="display text-xl">{t(`groups.${g.id}`)}</h2>}
+									{sections[g.id]}
+								</div>
+							))}
+							{filtering && <NothingFound attention={view.attention} query={!!view.query.trim()} />}
+						</div>
 					</div>
 				</SettingsViewProvider>
 			)}
@@ -868,12 +1064,12 @@ export function SettingsScreen() {
 	);
 }
 
-/** Shown under the sections; visible only when every section is hidden by the search. */
-function NothingFound() {
+/** Shown under the groups while searching or filtering; visible only when every section is hidden. */
+function NothingFound({ attention, query }: { attention: boolean; query: boolean }) {
 	const { t } = useTranslation("settings");
 	const [none, setNone] = useState(false);
 	useEffect(() => {
-		const check = () => setNone(![...document.querySelectorAll("section[id]")].some((s) => !(s as HTMLElement).hidden));
+		const check = () => setNone(![...document.querySelectorAll<HTMLElement>("[data-group] section[id]")].some((s) => !s.hidden));
 		check();
 		const watch = new MutationObserver(check);
 		watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
@@ -882,7 +1078,7 @@ function NothingFound() {
 	if (!none) return null;
 	return (
 		<p className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-			<Film className="size-4" /> {t("search.nothing")}
+			<Film className="size-4" /> {!query ? t("search.nothingNeedsAttention") : attention ? t("search.nothingWithAttention") : t("search.nothing")}
 		</p>
 	);
 }

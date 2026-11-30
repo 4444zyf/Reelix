@@ -35,7 +35,7 @@ export function BottomNav() {
 					<Link key={item.href} to={item.href} className={cls(isActive(pathname, item.href))}>
 						<item.icon className="h-5 w-5" />
 						<span>{t(`items.${item.key}`)}</span>
-						{item.badge && <CountBadge n={status?.inbox} className="absolute right-[18%] top-0.5 min-w-4 px-1 text-[10px] leading-4" />}
+						{item.badge && <CountBadge n={status?.inbox} className="absolute right-[18%] top-0.5 min-w-[1.125rem] px-1 text-[11px] leading-[1.125rem]" />}
 					</Link>
 				))}
 				<DropdownMenu>

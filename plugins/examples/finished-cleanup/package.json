@@ -14,6 +14,7 @@
   "reelix": {
     "api": 0,
     "id": "finished-cleanup",
+    "category": "example",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",

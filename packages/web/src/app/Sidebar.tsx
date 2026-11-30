@@ -76,7 +76,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 
 			{screens.length > 0 && (
 				<nav className="grid shrink-0 gap-1 border-t border-border px-2 py-2" aria-label={t("plugins")}>
-					{!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{t("plugins")}</p>}
+					{!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("plugins")}</p>}
 					{screens.map((s) => (
 						<Link
 							key={s.href}
@@ -97,7 +97,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 
 			{!collapsed ? (
 				<div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-border pt-3">
-					<p className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{t("conversations")}</p>
+					<p className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("conversations")}</p>
 					<ThreadList className="min-h-0 flex-1" onOpen={(id) => navigate(id ? `/chat/${encodeURIComponent(id)}` : "/chat")} />
 				</div>
 			) : (

@@ -243,6 +243,9 @@ export class PluginManager implements PluginControl {
 				const skills = p.manifest?.uses.skills ? skillNames(p.dir) : [];
 				return {
 					id: p.id,
+					name: messageFrom(p.messages, ownerLanguage(this.app), "name") ?? p.id,
+					category: p.manifest?.category,
+					hasSettings: !!(p.manifest?.settings || p.schema) || this.secretRows(p).some((s) => !s.managed),
 					version: p.manifest?.version ?? "",
 					description: messageFrom(p.messages, ownerLanguage(this.app), "description") ?? p.manifest?.description ?? "",
 					state: p.state,

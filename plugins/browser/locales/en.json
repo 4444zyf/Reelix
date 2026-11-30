@@ -1,4 +1,5 @@
 {
+	"name": "Browser",
 	"description": "The assistant's own Chromium, with saved profiles so logins persist: browser tools in every conversation, the live view where you watch and take over the page, and pages for other plugins, each in a profile of its own.",
 	"settings": {
 		"chromium": "Chromium program",

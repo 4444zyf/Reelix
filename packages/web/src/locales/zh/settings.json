@@ -1,23 +1,6 @@
 {
 	"title": "设置",
 	"subtitle": "连接、路径、模型、限额与访问",
-	"nav": {
-		"status": "状态",
-		"appearance": "外观",
-		"doctor": "自检",
-		"services": "服务",
-		"proxy": "代理",
-		"models": "模型",
-		"limits": "限额",
-		"account": "账户",
-		"notifications": "通知",
-		"plugins": "插件",
-		"folders": "文件夹",
-		"subtitles": "字幕",
-		"playback": "播放",
-		"assistant": "助手",
-		"advanced": "高级"
-	},
 	"field": {
 		"notSet": "（未设置）",
 		"saved": "已保存",
@@ -166,7 +149,16 @@
 		"urlPlaceholder": "http://192.168.1.2:7890 或 socks5://…",
 		"useFor": "用于",
 		"perService": "按服务设置",
-		"useForHelpNamed": "请求经过代理的服务。"
+		"useForHelpNamed": "请求经过代理的服务。",
+		"all": "全选",
+		"none": "全不选",
+		"group": {
+			"metadata": "影视资料",
+			"services": "你的服务和站点",
+			"subtitles": "字幕网站",
+			"messaging": "聊天应用和通知",
+			"other": "其他"
+		}
 	},
 	"models": {
 		"title": "模型",
@@ -210,7 +202,6 @@
 		"translatorNotRunning": "翻译器“{{id}}”没有运行；翻译会等它运行后继续。请开启它的插件，或选择其他翻译器。",
 		"descriptionShort": "哪个模型做哪类工作。每个列表按顺序尝试：一个无法回答时用下一个。",
 		"uses": "使用：{{models}}。",
-		"usesInherited": "使用：{{models}}（来自{{role}}）。",
 		"notAvailable": "现在不可用",
 		"reasoning": "推理强度",
 		"reasoningHelp": "推理模型回答前思考多久。越高越慢，也越贵。",
@@ -219,7 +210,17 @@
 		"testRoleHelp": "通过聊天角色问一个简短问题：回答、回答的模型和用时。",
 		"providers": "服务商",
 		"providersHelp": "模型的来源。在这里登录或输入密钥；退出登录后它的模型停止使用。",
-		"restingWhy": "{{model}} 暂停使用到 {{until}}：{{reason}}。"
+		"restingWhy": "{{model}} 暂停使用到 {{until}}：{{reason}}。",
+		"makeFirst": "把 {{name}} 设为第一",
+		"remove": "移除 {{name}}",
+		"findModel_other": "在 {{count}} 个模型中查找",
+		"addTo": "可加入“{{role}}”的模型",
+		"addModel": "添加模型",
+		"addFirstModel": "选择模型",
+		"noModelFound": "已连接的模型里没有这个名字。",
+		"sameAs": "与“{{role}}”相同",
+		"customize": "单独设置",
+		"useSame": "改回与“{{role}}”相同"
 	},
 	"limits": {
 		"title": "限额与计划",
@@ -479,7 +480,21 @@
 		"needsSetupOpen": "它需要先设置才能工作：请打开它的设置。",
 		"canReach": "可以访问：{{what}}",
 		"reachSetting": "它设置中的地址",
-		"toolIds": "助手工具"
+		"toolIds": "助手工具",
+		"setUpInConnections": "在“连接”中设置",
+		"details": "详情",
+		"category": {
+			"connections": "连接",
+			"library": "媒体库与资料",
+			"subtitles": "字幕",
+			"notifications": "通知",
+			"assistant": "助手",
+			"other": "其他",
+			"example": "示例"
+		},
+		"examples_other": "示例（{{count}} 个插件）",
+		"examplesHelp": "给插件作者参考的小插件。每个都能用，但都不是必需的。",
+		"connectionsHelp": "这些在“连接”里各自的卡片上设置；这里只能开关。"
 	},
 	"channels": {
 		"title": "聊天渠道",
@@ -542,8 +557,9 @@
 		"placeholder": "搜索设置、服务和插件",
 		"attention": "需要处理",
 		"technical": "技术细节",
-		"sections": "分区",
-		"nothing": "没有匹配的设置。换个词试试，或关闭“需要处理”。"
+		"nothing": "没有匹配的设置。换个词试试。",
+		"nothingWithAttention": "没有匹配的设置。换个词试试，或关闭“待处理”。",
+		"nothingNeedsAttention": "没有需要你处理的事。"
 	},
 	"form": {
 		"unsaved": "有未保存的更改",
@@ -568,7 +584,9 @@
 		"managedNotYet": "Reelix 会在首次需要时生成，无需填写。",
 		"moveUp": "把 {{name}} 上移",
 		"moveDown": "把 {{name}} 下移",
-		"nothingToChoose": "暂时没有可选项。"
+		"nothingToChoose": "暂时没有可选项。",
+		"saveNamed": "{{action}}{{name}}",
+		"discardNamed": "放弃{{name}}的更改"
 	},
 	"attention": {
 		"title": "需要处理",
@@ -679,5 +697,16 @@
 		"chooseService": "选择服务",
 		"noProxy": "留空：不用代理",
 		"addService": "添加服务"
+	},
+	"groups": {
+		"label": "设置分组",
+		"overview": "概览",
+		"models": "模型",
+		"connections": "连接",
+		"library": "媒体库",
+		"plugins": "插件",
+		"system": "个人与系统",
+		"matches_other": "{{count}} 处匹配",
+		"attention_other": "{{count}} 项需要处理"
 	}
 }
