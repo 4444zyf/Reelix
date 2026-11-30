@@ -17,6 +17,7 @@
   "reelix": {
     "api": 0,
     "id": "release-tags",
+    "category": "example",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "owns": {

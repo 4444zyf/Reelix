@@ -1,4 +1,5 @@
 {
+	"name": "Alerte d'espace disque",
 	"description": "Exemple : vérifie l'espace libre chaque heure et ajoute un avis quand il manque.",
 	"title": "Plus que {{free}} Go libres",
 	"body": "Le dossier de téléchargement a {{free}} Go libres ; votre limite est de {{min}} Go.",

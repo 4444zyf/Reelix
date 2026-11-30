@@ -160,6 +160,12 @@ export type PluginUpdates = { id: string; version: string; source: PluginSource;
 
 export type PluginInfo = {
 	id: string;
+	/** Its readable name in the owner's language (its locale's `name`), else the id. */
+	name: string;
+	/** Its group in Settings → Plugins; none: Other. */
+	category?: string;
+	/** It has settings, secrets or buttons to show. */
+	hasSettings: boolean;
 	version: string;
 	description: string;
 	state: PluginState;

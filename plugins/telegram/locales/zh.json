@@ -1,4 +1,5 @@
 {
+	"name": "Telegram",
 	"description": "Telegram：带按钮和图片的通知，并可与智能体聊天。",
 	"linked": "已绑定。通知会发到这里，你也可以在这个对话里直接和我聊。",
 	"gotIt": "收到。",

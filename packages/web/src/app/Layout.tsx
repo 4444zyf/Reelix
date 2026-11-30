@@ -22,11 +22,12 @@ function useIsDesktop() {
 	return desktop;
 }
 
-/** Desktop: the chat as a dock beside any screen. */
-function ChatDock() {
+/** Desktop: the chat as a dock beside any screen; `button`: the floating button that opens it. */
+function ChatDock({ button }: { button: boolean }) {
 	const { dockOpen, setDockOpen, thread } = useChat();
 	const { t } = useTranslation("nav");
-	if (!dockOpen)
+	if (!dockOpen) {
+		if (!button) return null;
 		return (
 			<Button onClick={() => setDockOpen(true)} className="glow fixed bottom-6 right-6 z-40 h-12 gap-2 rounded-full px-5 shadow-xl" aria-label={t("openChat")}>
 				<MessageSquare />
@@ -35,6 +36,7 @@ function ChatDock() {
 				{thread?.pending && <span className="h-2 w-2 rounded-full bg-warning" />}
 			</Button>
 		);
+	}
 	return (
 		<aside className="panel fixed bottom-4 right-4 top-4 z-40 flex w-[min(460px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl shadow-[var(--panel-shadow)]">
 			<ChatPane variant="dock" onClose={() => setDockOpen(false)} />
@@ -86,7 +88,8 @@ export function Layout() {
 				</main>
 			</div>
 			<BottomNav />
-			{desktop && !onChat && <ChatDock />}
+			{/* Settings shows no floating button: it covered Save bars, and Chat is first in the sidebar (docs/settings.md). */}
+			{desktop && !onChat && <ChatDock button={!pathname.startsWith("/settings")} />}
 		</div>
 	);
 }

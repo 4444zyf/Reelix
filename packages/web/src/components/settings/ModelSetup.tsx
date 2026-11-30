@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { goTo } from "./form";
 import { Providers } from "./Providers";
 import { Check, FlaskConical, Plug } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import { FailureNote, FallbackNote } from "../common/ModelFailure";
 import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
+import { modelLabel } from "../../lib/models";
 
 const STATUS_REFRESH_MS = 3000;
 
@@ -49,7 +51,7 @@ export function ModelTest({ role = "chat", disabled, onResult, className }: { ro
 					{result.skipped.map((f, i) => (
 						<FallbackNote key={i} failure={f} to={result.model} />
 					))}
-					<p className="text-xs text-muted-foreground">{t("test.answered", { model: result.model, seconds })}</p>
+					<p className="text-xs text-muted-foreground">{t("test.answered", { model: modelLabel(result.model), seconds })}</p>
 					<p className="whitespace-pre-wrap break-words">{result.answer}</p>
 				</div>
 			)}
@@ -80,11 +82,8 @@ function Step({ n, title, help, done, children }: { n: number; title: string; he
 	);
 }
 
-/** Jump to magpie's card in Settings → Services (`#service-magpie`). */
-function goToMagpie() {
-	document.getElementById("service-magpie")?.scrollIntoView({ behavior: "smooth", block: "start" });
-	history.replaceState(null, "", "#service-magpie");
-}
+/** Go to magpie's card in Settings → Connections. */
+const goToMagpie = () => goTo("service-magpie");
 
 /**
  * "No model connected" (docs/settings.md, "No usable model"): connect a provider, choose the chat
@@ -162,13 +161,13 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 						<p className="text-xs text-muted-foreground">{t("setup.needsStep1")}</p>
 					) : (
 						<div className="space-y-2">
-							{chosen && <p className="text-xs text-muted-foreground">{t("setup.current", { model: chosen })}</p>}
+							{chosen && <p className="text-xs text-muted-foreground">{t("setup.current", { model: modelLabel(chosen) })}</p>}
 							<div className="flex flex-wrap items-center gap-2">
 								<select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label={t("setup.choose")} className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">
 									<option value="">{t("setup.choose")}</option>
 									{models.map((m) => (
 										<option key={m} value={m}>
-											{m}
+											{modelLabel(m)}
 										</option>
 									))}
 								</select>

@@ -1,4 +1,5 @@
 {
+	"name": "Short notices",
 	"description": "Example: shortens the text of notices sent to your devices.",
 	"reason": "Shortened to {{max}} characters",
 	"settings": {

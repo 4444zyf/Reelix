@@ -1,4 +1,5 @@
 {
+	"name": "Subtitle sites",
 	"description": "Subtitle sources: SubHD, ASSRT, OpenSubtitles, SubDL, Gestdown and Jimaku.",
 	"settings": {
 		"subhd_url": "SubHD address",

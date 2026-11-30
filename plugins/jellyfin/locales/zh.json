@@ -1,4 +1,5 @@
 {
+	"name": "Jellyfin",
 	"description": "把新增和删除的文件告诉 Jellyfin，并读取你在那里的观看记录，用于推荐和播放链接。",
 	"settings": {
 		"url": "Jellyfin 地址",

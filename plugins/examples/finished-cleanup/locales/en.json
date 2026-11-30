@@ -1,4 +1,5 @@
 {
+	"name": "Finished-download cleanup",
 	"description": "Example: finds finished downloads seeded longer than you set and proposes removing them; nothing is removed without your yes.",
 	"detail": "{{size}} · seeding for {{days}} days",
 	"proposal": {

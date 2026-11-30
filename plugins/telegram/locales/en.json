@@ -1,4 +1,5 @@
 {
+	"name": "Telegram",
 	"description": "Telegram: notices with buttons and pictures, and chat with the agent.",
 	"linked": "Linked. I'll send notices here, and you can chat with me in this conversation.",
 	"gotIt": "Got it.",

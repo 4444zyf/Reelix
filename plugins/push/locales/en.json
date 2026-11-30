@@ -1,4 +1,5 @@
 {
+	"name": "Device notifications",
 	"description": "Native notifications for the installed web app.",
 	"lang": "en",
 	"testTitle": "Reelix notifications are on",

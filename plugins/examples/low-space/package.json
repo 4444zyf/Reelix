@@ -10,6 +10,7 @@
   "reelix": {
     "api": 0,
     "id": "low-space",
+    "category": "example",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",

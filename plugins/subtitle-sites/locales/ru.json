@@ -1,4 +1,5 @@
 {
+	"name": "Сайты субтитров",
 	"description": "Источники субтитров: SubHD, ASSRT, OpenSubtitles, SubDL, Gestdown и Jimaku.",
 	"settings": {
 		"subhd_url": "Адрес SubHD",

@@ -1,4 +1,5 @@
 {
+	"name": "Jackett",
 	"description": "Ищет релизы через один или несколько серверов Jackett.",
 	"settings": {
 		"servers": "Серверы Jackett",

@@ -1,4 +1,5 @@
 {
+	"name": "Notifications sur l'appareil",
 	"description": "Notifications natives pour l’application web installée.",
 	"lang": "fr",
 	"testTitle": "Les notifications Reelix sont activées",

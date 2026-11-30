@@ -14,6 +14,7 @@
   "reelix": {
     "api": 0,
     "id": "hdr-alert",
+    "category": "example",
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "requires": {

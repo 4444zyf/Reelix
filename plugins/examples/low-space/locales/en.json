@@ -1,4 +1,5 @@
 {
+	"name": "Low space warning",
 	"description": "Example: checks free space every hour and adds one notice when it runs low.",
 	"title": "Only {{free}} GB free",
 	"body": "The download folder has {{free}} GB free; the limit you set is {{min}} GB.",

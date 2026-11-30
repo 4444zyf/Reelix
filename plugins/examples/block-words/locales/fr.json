@@ -1,4 +1,5 @@
 {
+	"name": "Mots bloqués",
 	"description": "Exemple : masque les versions dont le nom contient un mot de votre liste.",
 	"reason": "Le nom contient « {{word}} »",
 	"settings": {

@@ -1,4 +1,5 @@
 {
+	"name": "Comptes de trackers",
 	"description": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte, avec des alertes avant que quelque chose n'aille mal.",
 	"settings": {
 		"sites": "Sites",
@@ -48,7 +49,7 @@
 		"messages_body": "Lisez-les sur le site.",
 		"inactive_one": "{{site}} : {{count}} jour avant la limite d'inactivité",
 		"inactive_other": "{{site}} : {{count}} jours avant la limite d'inactivité",
-		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Voyez le site dans Paramètres → Services → Comptes de trackers."
+		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Voyez le site dans Paramètres → Connexions → Comptes de trackers."
 	},
 	"problem": {
 		"credentials": "Le site a refusé le nom d'utilisateur, le mot de passe ou le code.",

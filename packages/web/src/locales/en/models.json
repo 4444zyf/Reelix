@@ -79,6 +79,7 @@
 		"failed": "Not connected: {{error}}",
 		"close": "Close",
 		"find": "Find a provider ({{count}})",
-		"none": "No provider by that name."
+		"none": "No provider by that name.",
+		"connectAnother": "Connect another provider"
 	}
 }

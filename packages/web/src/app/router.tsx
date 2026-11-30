@@ -30,6 +30,7 @@ export function AppRoutes() {
 				<Route path="activity" element={<ActivityScreen />} />
 				<Route path="browser" element={<BrowserScreen />} />
 				<Route path="settings" element={<SettingsScreen />} />
+				<Route path="settings/:group" element={<SettingsScreen />} />
 				<Route path="plugins/:id" element={<PluginScreen />} />
 				<Route path="*" element={<Navigate to="/chat" replace />} />
 			</Route>

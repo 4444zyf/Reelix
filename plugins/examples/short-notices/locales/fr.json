@@ -1,4 +1,5 @@
 {
+	"name": "Notifications courtes",
 	"description": "Exemple : raccourcit le texte des notifications envoyées à vos appareils.",
 	"reason": "Raccourci à {{max}} caractères",
 	"settings": {

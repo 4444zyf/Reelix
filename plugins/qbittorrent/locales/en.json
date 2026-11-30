@@ -1,4 +1,5 @@
 {
+	"name": "qBittorrent",
 	"description": "Downloads through qBittorrent's Web API (4.x and 5.x).",
 	"settings": {
 		"url": "Address of qBittorrent's Web UI",

@@ -1,4 +1,5 @@
 {
+	"name": "Size limit",
 	"description": "Example: refuses a download larger than a size you set.",
 	"reason": "{{size}} GB to download, more than the limit of {{max}} GB",
 	"settings": {

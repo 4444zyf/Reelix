@@ -689,23 +689,33 @@ defineOperation({
 	toText: (o: { id: string; label: string; needs_media_server: boolean; works: boolean }[]) => o.map((p) => `${p.id} | ${p.label}${p.needs_media_server ? ` | needs the media server${p.works ? "" : " (none connected)"}` : ""}`).join("\n") || "No player is running.",
 });
 
+type ProxyService = { id: string; label: string; group: "metadata" | "services" | "subtitles" | "messaging" | "other" };
+
+function proxyGroup(p: { category?: string; provides: string[] }): ProxyService["group"] {
+	if (p.category === "library") return "metadata";
+	if (p.category === "notifications" || p.provides.some((s) => s.startsWith("reelix:chat.channel@") || s.startsWith("reelix:notifier@"))) return "messaging";
+	if (p.category === "connections") return "services";
+	return "other";
+}
+
 defineOperation({
 	name: "proxy.services",
 	summary: "The outside services the proxy can be used for (config proxy.use_for and proxy.per_service), by name",
 	effect: "read",
 	input: Type.Object({}),
 	async run(ctx) {
-		const out = new Map<string, string>([["tmdb", "TMDB"]]);
+		// Each with the group Settings lists it under (docs/settings.md, "Settings in groups").
+		const out = new Map<string, ProxyService>([["tmdb", { id: "tmdb", label: "TMDB", group: "metadata" }]]);
 		for (const p of ctx.app.plugins?.list() ?? []) {
 			if (p.state === "disabled" || !p.network) continue;
 			// A plugin's requests go by its id, a subtitle site's by the site's id.
 			const own = p.provides.flatMap((seam) => ctx.app.seams.providers(seam as SeamId).filter((x) => x.plugin === p.id));
-			if (p.provides.includes(SUBTITLE_SOURCE)) for (const x of own) out.set(x.id, x.label);
-			else out.set(p.id, own[0]?.label ?? p.id.replace(/^./, (c) => c.toUpperCase()));
+			if (p.provides.includes(SUBTITLE_SOURCE)) for (const x of own) out.set(x.id, { id: x.id, label: x.label, group: "subtitles" });
+			else out.set(p.id, { id: p.id, label: own[0]?.label ?? p.name, group: proxyGroup(p) });
 		}
-		return [...out].map(([id, label]) => ({ id, label }));
+		return [...out.values()];
 	},
-	toText: (o: { id: string; label: string }[]) => o.map((s) => `${s.id} | ${s.label}`).join("\n"),
+	toText: (o: ProxyService[]) => o.map((s) => `${s.id} | ${s.label} | ${s.group}`).join("\n"),
 });
 
 // ------------------------------------------------------------------ the owner's preferences note (Settings → Assistant)

@@ -198,8 +198,7 @@ const shots: Record<string, () => Promise<void>> = {
 		await save("inbox");
 	},
 	async plugins() {
-		await go("/settings");
-		await page.locator("#plugins").evaluate((el) => el.scrollIntoView({ block: "start" }));
+		await go("/settings/plugins");
 		await save("plugins");
 	},
 };

@@ -1,4 +1,5 @@
 {
+	"name": "qBittorrent",
 	"description": "通过 qBittorrent 的 Web API 下载（4.x 和 5.x）。",
 	"settings": {
 		"url": "qBittorrent Web UI 地址",

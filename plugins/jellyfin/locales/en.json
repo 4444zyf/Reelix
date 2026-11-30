@@ -1,4 +1,5 @@
 {
+	"name": "Jellyfin",
 	"description": "Tells Jellyfin about new and removed files, and reads what you watched there for suggestions and play links.",
 	"settings": {
 		"url": "Jellyfin address",

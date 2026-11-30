@@ -1,4 +1,5 @@
 {
+	"name": "Refresh metadata on language change",
 	"description": "Re-reads titles, overviews and posters from TMDB when the owner's language changes.",
 	"jobTitle": "Re-read titles in the new language",
 	"refreshed_one": "{{count}} title re-read in {{locale}}.",

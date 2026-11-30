@@ -10,6 +10,7 @@ import { cn } from "../../lib/utils";
 import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
+import { goTo } from "./form";
 
 /** Most serious first; checks of the same state keep Doctor's order. */
 const RANK: Record<CheckState, number> = { failed: 0, degraded: 1, not_tested: 2, skipped: 3, not_used: 4, passed: 5 };
@@ -32,14 +33,11 @@ function StateIcon({ state, className }: { state: CheckState; className?: string
 	return <CircleDashed className={cn(c, "text-muted-foreground")} />;
 }
 
-/** Jump to a place in Settings: its anchor, scrolled into view. */
+/** Go to a place in Settings, in whichever group holds it. */
 function goToAnchor(id: string) {
-	// A plugin that is a connection is set up on its card under Services.
+	// A plugin that is a connection is set up on its card under Connections.
 	const plugin = /^plugin-(.+)$/.exec(id)?.[1];
-	const target = (plugin && document.getElementById(`service-${plugin}`)) || document.getElementById(id);
-	window.location.hash = `#${target?.id ?? id}`;
-	target?.scrollIntoView({ behavior: "smooth", block: "center" });
-	target?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+	goTo(plugin && document.getElementById(`service-${plugin}`) ? `service-${plugin}` : id);
 }
 
 function ActionButton({ action, onDone }: { action: CheckAction; onDone: () => void }) {

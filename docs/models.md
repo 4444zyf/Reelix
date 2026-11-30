@@ -62,6 +62,21 @@ Asked for by the owner on 2026-11-22: connecting a model must not need a termina
 
 There is no bookkeeping beyond that. Quotas, accounts and smarter routing belong to magpie.
 
+## How models are shown
+
+Settings shows a model by a readable name and its maker's mark, not by its id (the owner's request of 2026-11-30, with #8). The id (`qwen-token-plan/qwen4-max`) stays what config, pi and the CLI use; the web UI shows it as a tooltip and under Technical details.
+
+**The name** (`packages/web/src/lib/models.ts`):
+- the provider prefix is dropped (`qwen-token-plan/`, and `qwen/` inside an OpenRouter id);
+- hyphens, underscores and `:` become spaces;
+- makers' names are spelled as they spell them: Qwen, QwQ, DeepSeek, GLM, ChatGLM, Kimi, MiniMax, GPT, Claude, Gemini, Grok, Mistral, Llama, Doubao, Hunyuan, ERNIE, MiMo, LongCat;
+- sizes and versions are in capitals (V4, K2, R1, 235B, A22B), OpenAI's o-series stays lower case (o3), and GPT and GLM keep their hyphen before the version (GPT-5.5, GLM-5.3);
+- a version written as two numbers at the end becomes one (`claude-opus-5-5` → Claude Opus 5.5); other words start with a capital, and numbers such as dates stay as they are.
+
+For example: `qwen4-max` → Qwen4 Max, `qwen3.8-flash` → Qwen3.8 Flash, `deepseek-v4-pro-0813` → DeepSeek V4 Pro 0813, `kimi-k2.5` → Kimi K2.5.
+
+**The mark** is the maker's, found from the start of the model's name (qwen → Qwen, glm → Zhipu, gpt or o3 → OpenAI…), else from the provider (anthropic, openrouter…), else a plain model icon. The marks come from LobeHub's icon set (`@lobehub/icons-static-svg`, MIT) and are bundled with Reelix: the web UI loads no pictures from the internet. One-colour marks take the text colour, so they read on every theme. Providers in Settings → Models show their mark too.
+
 ## Magpie (optional)
 
 Magpie is a local gateway that routes between providers, accounts and models, with failover, quota awareness and spending limits. Reelix does not need it and runs the same without it.

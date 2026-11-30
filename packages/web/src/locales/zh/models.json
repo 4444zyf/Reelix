@@ -78,6 +78,7 @@
 		"failed": "未连接：{{error}}",
 		"close": "关闭",
 		"find": "查找服务商（共 {{count}} 个）",
-		"none": "没有这个名字的服务商。"
+		"none": "没有这个名字的服务商。",
+		"connectAnother": "连接其他提供方"
 	}
 }

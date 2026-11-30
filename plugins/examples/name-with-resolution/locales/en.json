@@ -1,4 +1,5 @@
 {
+	"name": "Resolution in file names",
 	"description": "Example: adds the resolution to the names of filed videos.",
 	"reason": "The resolution was added to the file name"
 }

@@ -1,4 +1,5 @@
 {
+	"name": "Nettoyage des téléchargements terminés",
 	"description": "Exemple : trouve les téléchargements terminés qui partagent depuis plus longtemps que vous le fixez et propose de les retirer ; rien n'est retiré sans votre accord.",
 	"detail": "{{size}} · en partage depuis {{days}} jours",
 	"proposal": {
