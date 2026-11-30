@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Footprints, Plug } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronDown, Footprints, Plug } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStatus } from "../../app/Sidebar";
 import { endpoints, op, runOp } from "../../lib/api";
@@ -13,7 +13,7 @@ import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Disclosure, FormName, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft } from "./form";
+import { Disclosure, FormName, GO_TO, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft, useSettingsView } from "./form";
 import { type AlsoInForm, PluginAdvanced, PluginForm, PluginProblem, PluginTechnical, type SecretGroup, usePluginSettings, usePluginSwitch } from "./Plugins";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -39,20 +39,58 @@ export function pluginServiceState(p: PluginInfo | undefined, tested?: DoctorChe
 	return results.some((c) => c.state === "failed") ? "unreachable" : "connected";
 }
 
-/** A card in Services: the connection's name, its state with what that means, and what to do. */
+/**
+ * A card in Connections (docs/settings.md, "Connections: summary first"): one line with the connection's name, its
+ * state and what that means; its settings fold under it. A card that needs attention, or holds what a search found
+ * or a link points at, opens by itself. Folded settings stay mounted, so an unsaved change survives folding.
+ */
 export function ServiceCard({ id, title, state, effect, children, search = [] }: { id: string; title: string; state: ServiceState; effect?: ReactNode; children: ReactNode; search?: string[] }) {
 	const { t } = useTranslation("settings");
+	const view = useSettingsView();
+	const ref = useRef<HTMLDivElement>(null);
+	const [chosen, setChosen] = useState<boolean>();
+	const attention = serviceNeedsAttention(state);
+	const open = chosen ?? (attention || !!view.query.trim());
+	useEffect(() => {
+		const reveal = (target: string) => {
+			const el = target ? document.getElementById(target) : null;
+			if (el && ref.current?.contains(el)) setChosen(true);
+		};
+		reveal(decodeURIComponent(location.hash.slice(1)));
+		const on = (e: Event) => reveal((e as CustomEvent<string>).detail);
+		window.addEventListener(GO_TO, on);
+		return () => window.removeEventListener(GO_TO, on);
+	}, []);
+	const body = `service-${id}-settings`;
 	return (
-		<Searchable text={[title, ...search]} attention={serviceNeedsAttention(state)}>
-			<div id={`service-${id}`} className="scroll-mt-48 space-y-4 rounded-lg border border-border p-4">
-				<div className="flex flex-wrap items-center gap-2">
-					<h3 className="font-medium">{title}</h3>
-					<Badge tone={TONE[state]}>{t(`services.state.${state}`)}</Badge>
+		<Searchable text={[title, ...search]} attention={attention}>
+			<div ref={ref} id={`service-${id}`} className="surface-card scroll-mt-48 rounded-xl">
+				<button type="button" aria-expanded={open} aria-controls={body} onClick={() => setChosen(!open)} className="flex min-h-14 w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:px-5">
+					<span className="min-w-0 flex-1">
+						<span className="flex flex-wrap items-center gap-2">
+							<span className="font-medium">{title}</span>
+							<Badge tone={TONE[state]}>{t(`services.state.${state}`)}</Badge>
+						</span>
+						{effect && <span className={cn("mt-0.5 block text-sm", attention ? "text-warning" : "text-muted-foreground")}>{effect}</span>}
+					</span>
+					<ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+				</button>
+				<div id={body} hidden={!open} className="space-y-4 border-t border-line px-4 py-4 md:px-5">
+					<FormName value={title}>{children}</FormName>
 				</div>
-				{effect && <div className={cn("-mt-2 text-sm", serviceNeedsAttention(state) ? "text-warning" : "text-muted-foreground")}>{effect}</div>}
-				<FormName value={title}>{children}</FormName>
 			</div>
 		</Searchable>
+	);
+}
+
+/** How a connection's plugin runs and its technical names: only with "Technical details" on (#15); Plugins does not list these again. */
+function HowItRuns({ p }: { p: PluginInfo }) {
+	if (!useSettingsView().technical) return null;
+	return (
+		<>
+			<PluginAdvanced p={p} />
+			<PluginTechnical p={p} />
+		</>
 	);
 }
 
@@ -141,8 +179,7 @@ export function PluginService({ plugin, title, effect, children, also, groups }:
 							</div>
 						}
 					/>
-					<PluginAdvanced p={p} />
-					<PluginTechnical p={p} />
+					<HowItRuns p={p} />
 				</>
 			)}
 		</ServiceCard>
@@ -435,8 +472,7 @@ function TelegramCard() {
 					<Button type="button" variant="ghost" size="sm" onClick={() => void status.refetch()}>
 						{t("services.telegram.refresh")}
 					</Button>
-					<PluginAdvanced p={p} />
-					<PluginTechnical p={p} />
+					<HowItRuns p={p} />
 				</>
 			)}
 		</ServiceCard>
@@ -490,7 +526,7 @@ function SubtitleSitesCard() {
 				title: (
 					<>
 						{s.label}
-						<Badge tone={s.ready === "ready" ? "success" : "warning"}>{s.ready === "ready" ? t("services.subtitles.ready") : t("services.subtitles.needsKey")}</Badge>
+						<Badge tone={s.ready === "ready" ? "success" : "muted"}>{s.ready === "ready" ? t("services.subtitles.ready") : t("services.subtitles.noKey")}</Badge>
 						{!s.enabled && <Badge tone="muted">{t("services.subtitles.notUsed")}</Badge>}
 					</>
 				),
@@ -604,7 +640,7 @@ export function Services({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const effect = (kind: "downloads" | "mediaServer") => (state: ServiceState) => (state === "not_tested" ? t("services.notTested") : state === "connected" ? t(`services.${kind}.ok`) : state === "off" || state === "unused" ? t(`services.${kind}.off`) : t(`services.${kind}.broken`));
 	return (
-		<div className="grid items-start gap-4 min-[1800px]:grid-cols-2">
+		<div className="space-y-3">
 			<ActiveProvider config={config} setting="downloader" operation="download.downloaders" kind="downloader" mapSetting="path_maps.downloaders" example={{ theirs: "/downloads", ours: "/media/torrents" }} effect={effect("downloads")} />
 			<IndexersCard />
 			<ActiveProvider config={config} setting="media_server" operation="library.media_servers" kind="mediaServer" mapSetting="path_maps.media_servers" example={{ theirs: "/data/media", ours: "/media" }} effect={effect("mediaServer")} />

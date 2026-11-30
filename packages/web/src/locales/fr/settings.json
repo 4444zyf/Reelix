@@ -67,7 +67,7 @@
 			"what": "D'où viennent les sous-titres. Les sites sans compte fonctionnent tels quels ; un compte ajoute des téléchargements par jour.",
 			"off": "Aucun sous-titre n'est cherché tant qu'il n'est pas activé.",
 			"ready": "prêt",
-			"needsKey": "compte requis",
+			"noKey": "aucune clé ajoutée",
 			"notUsed": "pas dans votre liste",
 			"limit": "Limite du jour atteinte jusqu'à {{until}}",
 			"site": {

@@ -305,6 +305,8 @@ export type ServerItem = {
 	episodesPlayed?: number;
 	favourite?: boolean;
 	lastPlayedAt?: string;
+	/** A film's file or a show's folder, as the server names it. */
+	path?: string;
 };
 
 export type ServerEpisode = { id: string; showId: string; season: number; episode: number };

@@ -367,7 +367,7 @@ export function InstalledActions({ p, onReview }: { p: PluginInfo; onReview: (r:
 				}}
 			>
 				<label className="flex items-start gap-2 text-sm">
-					<input type="checkbox" className="mt-1" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} />
+					<input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} />
 					<span>{t("plugins.deleteData")}</span>
 				</label>
 			</ConfirmDialog>

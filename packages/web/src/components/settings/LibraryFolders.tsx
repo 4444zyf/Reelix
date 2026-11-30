@@ -61,7 +61,7 @@ export function LibraryFolders({ kind, label, value, onChange, showsFolders, lea
 										<Input value={f.name ?? ""} placeholder={f.path.split("/").pop()} onChange={(e) => edit(i, (x) => ({ ...x, name: e.target.value }))} className="h-8" />
 									</label>
 									<label className="flex items-center gap-2 text-xs">
-										<input type="radio" name={`default-${kind}`} checked={!!f.default} onChange={() => setList((l) => l.map((x, n) => ({ ...x, default: n === i })))} />
+										<input type="radio" className="size-4 shrink-0" name={`default-${kind}`} checked={!!f.default} onChange={() => setList((l) => l.map((x, n) => ({ ...x, default: n === i })))} />
 										{t("libraryFolders.default")}
 									</label>
 								</div>

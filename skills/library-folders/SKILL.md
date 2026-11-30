@@ -1,6 +1,6 @@
 ---
 name: library-folders
-description: Several library folders for one media type (for example "Chinese-language Movies" and "International Movies", each a Jellyfin library) — learning how the owner sorts titles between them, writing that down as rules, and choosing the folder for a title no rule decides. Use when a media type gets a second folder, when filing stops with "No library folder is decided", or when the owner says where a title or a kind of title belongs.
+description: Several library folders for one media type (for example "Chinese-language Movies" and "International Movies", each a Jellyfin library) — learning how the owner sorts titles between them, writing that down as rules, and choosing the folder for a title no rule decides; and registering folders already in the library in place. Use when a media type gets a second folder, when filing stops with "No library folder is decided", when the owner says where a title or a kind of title belongs, or when the Library has folders Reelix does not track.
 ---
 # Library folders
 
@@ -31,6 +31,17 @@ Otherwise code stops and the download comes to you: **"No library folder is deci
 2. Compare: the folder whose titles are most like this one, by the same facts.
 3. **Sure** (one folder clearly fits, the others do not): `reelix title library_folder set <id> "<folder name or path>"`, then `reelix download file <hash>`. Then propose the rule that would have decided it (a value added to an existing rule, or a new rule), with `config.set` as above.
 4. **Not sure** (two fit about equally, none fits, or the facts are missing): ask with the `ask` tool, `kind=choice`, your best guess first, one option per folder. Set the answer with `title.library_folder.set`, file it, and propose a rule from the answer.
+
+## Registering folders already in the library
+
+The Library lists folders Reelix does not track (`reelix library list`). An owner who brings an existing Jellyfin library has many. Register them **where they are**; never re-file or move them to get them tracked.
+
+1. `reelix library register scan` (operation `library.register.scan`): each untracked folder is matched by the media server's ids, an `.nfo`, a tag in the folder name, or name and year, and its playable files are listed. Nothing is recorded yet, and nothing on disk ever changes. The owner gets one Inbox item to approve the confident rows.
+2. Uncertain rows: `reelix library register show`, then identify the title (`title.find`) and `reelix library register set <n> <title id>`.
+3. A **conflict** (the title already has another folder, or files elsewhere, or two folders are the same title) is the owner's decision: say which folders and ask which one stays. Do not apply around it; removing a duplicate is `library.remove`, with the owner's say-so.
+4. `reelix library register apply --rows 1,4,7` (or `--all-confident`) records the approved rows, after the owner approved them. It is safe to repeat.
+
+Filing a download for a registered title goes into its existing folder, under the folder's own name.
 
 ## When the owner corrects you
 

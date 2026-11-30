@@ -571,6 +571,7 @@ type ItemsQuery = {
 type ServerItem = {
 	id: string; kind: "movie" | "show"; name: string; year?: number; ids: Ids;
 	plays?: number; episodesPlayed?: number; favourite?: boolean; lastPlayedAt?: string;
+	path?: string;   // a film's file or a show's folder, as the server names it (registering library folders, docs/library-register.md)
 };
 type ServerEpisode = { id: string; showId: string; season: number; episode: number };
 ```

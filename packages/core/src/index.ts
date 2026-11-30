@@ -40,6 +40,7 @@ export * from "./magpie.ts";
 export * from "./anime.ts";
 export * from "./follows.ts";
 export * from "./adopt.ts";
+export * from "./library-register.ts";
 export * from "./i18n.ts";
 export * from "./messages.ts";
 export * from "./themes.ts";

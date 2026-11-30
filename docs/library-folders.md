@@ -61,7 +61,7 @@ Settings → Folders shows a list per type: add, remove and reorder folders, edi
 
 The first step that gives an answer wins:
 
-1. **The title is already in the library** (`titles.library_folder`, or a folder with its `[tmdbid-N]` tag in any folder of its type): that folder. New episodes of a show go where the show already is, whatever the rules say now. Changing a rule never moves anything.
+1. **The title is already in the library** (`titles.library_folder`, or a folder with its `[tmdbid-N]` tag in any folder of its type): that folder. New episodes of a show go where the show already is, whatever the rules say now. Changing a rule never moves anything. A recorded folder keeps its own name: new files go into it even when Reelix would have named it differently (a registered folder, [library-register.md](library-register.md)).
 2. **The owner chose a folder for this title** (`titles.library_choice`, below).
 3. **The rules**, in the order of the list: the first folder with a matching rule.
 4. **Only one folder** for the type: that one.

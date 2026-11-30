@@ -215,6 +215,36 @@ export function guessSubLang(name: string): string {
 	return "und";
 }
 
+/** Is `path` inside an extras, specials or bonus folder below `root`? */
+export function inExtrasFolder(root: string, path: string): boolean {
+	return /\/(extras?|featurettes?|behind the scenes|deleted scenes|interviews?|specials?|sps?|bonus|花絮|特典|映像特典|menu|cms?|pvs?)\//i.test("/" + relative(root, path));
+}
+
+/** The title folder's name in `root`: the folder the title already has there, whatever its name, else Reelix's `Name (Year) [tmdbid-N]`. */
+function titleFolderName(title: FolderTitle, root: string): string {
+	return title.library_folder && resolve(dirname(title.library_folder)) === resolve(root) ? basename(title.library_folder) : folderName(title);
+}
+
+/** The title folder a plan files into: the folder of its first video (episodes one level deeper), or its disc folder. */
+export function titleFolderOf(plan: Plan): string | undefined {
+	const video = plan.items.find((i) => i.kind === "video" || i.kind === "disc");
+	if (!video) return undefined;
+	if (video.kind === "disc") return video.dest;
+	return video.episodes ? dirname(dirname(video.dest)) : dirname(video.dest);
+}
+
+/**
+ * Record `folder` as the title's library folder, unless the title already has a different one:
+ * then nothing changes and the conflict is returned in words (docs/library-register.md).
+ */
+export function recordTitleFolder(app: Reelix, titleId: string, folder: string): { conflict?: string } {
+	const row = app.db.prepare("SELECT library_folder FROM titles WHERE id = ?").get(titleId) as { library_folder: string | null } | undefined;
+	if (!row) return {};
+	if (row.library_folder && row.library_folder !== folder) return { conflict: `${titleId} is already recorded at ${row.library_folder}; ${folder} was not recorded for it. One of the two is a duplicate.` };
+	if (!row.library_folder) app.db.prepare("UPDATE titles SET library_folder = ? WHERE id = ?").run(folder, titleId);
+	return {};
+}
+
 export type AutoPlanResult = { plan: Plan; problems: string[] };
 
 /**
@@ -232,6 +262,7 @@ export function autoPlan(
 	const decided = libraryFolderFor(app, title);
 	if (!("folder" in decided)) return { plan, problems: [undecidedProblem(title, decided.undecided)] };
 	const root = decided.folder.path;
+	const folder = titleFolderName(title, root);
 	plan.notes = [`Library folder: ${folderLabel(decided.folder)} (${decidedText(decided)})`];
 	if (!existsSync(contentPath)) return { plan, problems: [`Content path does not exist: ${contentPath}`] };
 
@@ -241,7 +272,7 @@ export function autoPlan(
 		if (title.kind !== "movie") return { plan, problems: ["A disc structure in a TV download needs a decision on how to file it."] };
 		const discRoot = statSync(contentPath).isDirectory() ? contentPath : dirname(contentPath);
 		// The disc tree lands inside the title folder; disc folders cannot have versions or external subtitles.
-		plan.items.push({ source: discRoot, dest: join(root, folderName(title)), kind: "disc", reason: `${disc.toUpperCase()} disc folder, linked whole` });
+		plan.items.push({ source: discRoot, dest: join(root, folder), kind: "disc", reason: `${disc.toUpperCase()} disc folder, linked whole` });
 		return { plan, problems };
 	}
 
@@ -256,7 +287,7 @@ export function autoPlan(
 	if (files.some((f) => /\.iso$/i.test(f.path))) problems.push("Contains an ISO image.");
 
 	const sidecars = files.filter((f) => SUB_EXT.test(f.path) || AUDIO_EXT.test(f.path));
-	const extrasDir = (p: string) => /\/(extras?|featurettes?|behind the scenes|deleted scenes|interviews?|specials?|sps?|bonus|花絮|特典|映像特典|menu|cms?|pvs?)\//i.test("/" + relative(contentPath, p));
+	const extrasDir = (p: string) => inExtrasFolder(contentPath, p);
 
 	const addSidecars = (videoSrc: string, videoDest: string) => {
 		const vbase = basename(videoSrc, extname(videoSrc));
@@ -285,7 +316,7 @@ export function autoPlan(
 		if (/\b(cd|disc|part|pt)[\s._-]?\d\b/i.test(basename(v.path))) problems.push("Looks like a multi-part file.");
 		const p = parseReleaseName(basename(v.path));
 		const version = opts.version ?? p.resolution;
-		const dest = join(root, movieRelPath(title, extname(v.path), version));
+		const dest = join(root, movieRelPath(folder, extname(v.path), version));
 		plan.items.push({ source: v.path, dest, kind: "video", reason: "the film", version });
 		addSidecars(v.path, dest);
 		for (const x of main.filter((m) => extrasDir(m.path))) {
@@ -336,7 +367,7 @@ export function autoPlan(
 		}
 		seen.set(key, basename(v.path));
 		if (wantedSet && !eps.some((e) => wantedSet.has(`${season}:${e}`))) continue; // not wanted from this pack
-		const dest = join(root, episodeRelPath(title, season, eps, extname(v.path), opts.version));
+		const dest = join(root, episodeRelPath(title, folder, season, eps, extname(v.path), opts.version));
 		plan.items.push({ source: v.path, dest, kind: "video", reason: `S${season} E${eps.join(",")} ${how}`, episodes: eps.map((e) => ({ season: season!, episode: e })) });
 		addSidecars(v.path, dest);
 	}

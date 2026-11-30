@@ -259,7 +259,7 @@ Coding agents working in this repository (Claude Code) are stopped before every 
 
 ## Status and roadmap
 
-- **Built:** the media loop (identify, search, download, organise, subtitles), follows, adoption of existing downloads, the web UI and installable web app, Telegram, background jobs, trends, subtitle translation, the plugin system with its process runtime and separate system users in the container, several library folders per media type, and Settings with a card per service, a Doctor in your language and model sign-in in the page.
+- **Built:** the media loop (identify, search, download, organise, subtitles), follows, adoption of existing downloads, registering an existing library in place, the web UI and installable web app, Telegram, background jobs, trends, subtitle translation, the plugin system with its process runtime and separate system users in the container, several library folders per media type, and Settings with a card per service, a Doctor in your language and model sign-in in the page.
 - **Next:** a long run on a real NAS under Compose; the owner's review of the plugin API before it is declared `api: 1`.
 - **Reserved, not built:** a plugin index, published images and packages, an MCP plugin runtime, standing approvals.
 

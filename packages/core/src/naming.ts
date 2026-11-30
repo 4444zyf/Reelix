@@ -44,16 +44,15 @@ export function seasonFolder(season: number): string {
 	return `Season ${pad2(season)}`;
 }
 
-/** Relative path inside the class root, e.g. `Oppenheimer (2023) [tmdbid-872585]/Oppenheimer (2023) [tmdbid-872585] - 2160p.mkv`. */
-export function movieRelPath(t: TitleLike, ext: string, version?: string): string {
-	const f = folderName(t);
+/** Relative path inside the class root, e.g. `Oppenheimer (2023) [tmdbid-872585]/Oppenheimer (2023) [tmdbid-872585] - 2160p.mkv`. `f`: the title folder's name. */
+export function movieRelPath(f: string, ext: string, version?: string): string {
 	const label = version ? ` - ${safeName(version)}` : "";
 	return `${f}/${f}${label}${ext.startsWith(".") ? ext : "." + ext}`;
 }
 
-export function episodeRelPath(t: TitleLike, season: number, episodes: number[], ext: string, version?: string): string {
+export function episodeRelPath(t: TitleLike, folder: string, season: number, episodes: number[], ext: string, version?: string): string {
 	const label = version ? ` - ${safeName(version)}` : "";
-	return `${folderName(t)}/${seasonFolder(season)}/${showBase(t)} ${episodeTag(season, episodes)}${label}${ext.startsWith(".") ? ext : "." + ext}`;
+	return `${folder}/${seasonFolder(season)}/${showBase(t)} ${episodeTag(season, episodes)}${label}${ext.startsWith(".") ? ext : "." + ext}`;
 }
 
 /** What is wrong with one folder or file name in the library, if anything. */

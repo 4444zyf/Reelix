@@ -42,6 +42,7 @@ const toItem = (x: JellyfinItem): ServerItem => ({
 	plays: x.UserData?.PlayCount,
 	favourite: x.UserData?.IsFavorite,
 	lastPlayedAt: x.UserData?.LastPlayedDate,
+	path: x.Path,
 });
 
 const TYPES = { movie: "Movie", show: "Series" } as const;
@@ -81,7 +82,7 @@ export default definePlugin({
 			};
 			const items = async (q: ServerItemsQuery, signal: AbortSignal): Promise<ServerItem[]> => {
 				const limit = q.limit ?? 10_000;
-				const common = { Recursive: "true", Fields: "ProviderIds", ...(q.sort === "lastPlayed" ? { SortBy: "DatePlayed", SortOrder: "Descending" } : {}) };
+				const common = { Recursive: "true", Fields: "ProviderIds,Path", ...(q.sort === "lastPlayed" ? { SortBy: "DatePlayed", SortOrder: "Descending" } : {}) };
 				if (q.filter !== "played") {
 					const found = await jf.userItems(q.userId, { ...common, IncludeItemTypes: q.kinds.map((k) => TYPES[k]).join(","), ...(q.filter === "favourite" ? { Filters: "IsFavorite" } : {}), Limit: limit }, signal);
 					return found.filter((x) => x.Type === "Movie" || x.Type === "Series").map(toItem);

@@ -11,6 +11,7 @@ import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
 import { Button } from "../components/ui/button";
+import { Select } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Progress } from "../components/ui/progress";
 import { endpoints, runOp } from "../lib/api";
@@ -151,14 +152,16 @@ function LibraryFolderChoice({ id, library }: { id: string; library: TitleShow["
 			<label htmlFor="library-folder" className="text-xs font-medium">
 				{tr("title.libraryFolder")}
 			</label>
-			<select id="library-folder" disabled={busy} value={library.choice ?? ""} onChange={(e) => void choose(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
-				<option value="">{d && d.how !== "chosen" ? tr("title.libraryFolderAutoIs", { name: library.folders.find((f) => f.path === d.path)?.name ?? d.path }) : tr("title.libraryFolderAuto")}</option>
-				{library.folders.map((f) => (
-					<option key={f.path} value={f.path}>
-						{f.name}
-					</option>
-				))}
-			</select>
+			<Select
+				id="library-folder"
+				disabled={busy}
+				value={library.choice ?? ""}
+				onValueChange={(v) => void choose(v)}
+				options={[
+					{ value: "", label: d && d.how !== "chosen" ? tr("title.libraryFolderAutoIs", { name: library.folders.find((f) => f.path === d.path)?.name ?? d.path }) : tr("title.libraryFolderAuto") },
+					...library.folders.map((f) => ({ value: f.path, label: f.name })),
+				]}
+			/>
 			<p className="text-xs text-muted-foreground">{why}</p>
 		</div>
 	);
@@ -217,14 +220,15 @@ function MediaClassPicker({ t }: { t: Title }) {
 	const qc = useQueryClient();
 	const [busy, setBusy] = useState(false);
 	return (
-		<select
+		<Select
 			value={t.media_class ?? ""}
 			disabled={busy}
-			className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-			onChange={async (e) => {
+			className="w-36"
+			options={(["movie", "show", "anime"] as const).map((k) => ({ value: k, label: tr(`kinds.${k}`) }))}
+			onValueChange={async (v) => {
 				setBusy(true);
 				try {
-					await runOp("title.set", { id: t.id, media_class: e.target.value });
+					await runOp("title.set", { id: t.id, media_class: v });
 					await qc.invalidateQueries({ queryKey: ["title", t.id] });
 					qc.invalidateQueries({ queryKey: ["library"] });
 				} catch (err) {
@@ -234,11 +238,7 @@ function MediaClassPicker({ t }: { t: Title }) {
 				}
 			}}
 			aria-label={tr("title.mediaClass")}
-		>
-			<option value="movie">{tr("kinds.movie")}</option>
-			<option value="show">{tr("kinds.show")}</option>
-			<option value="anime">{tr("kinds.anime")}</option>
-		</select>
+		/>
 	);
 }
 

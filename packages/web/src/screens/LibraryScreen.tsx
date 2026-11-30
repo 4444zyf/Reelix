@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { FolderInput, FolderSearch, Library, Rss, Search, Star } from "lucide-react";
+import { FolderCheck, FolderInput, FolderSearch, Library, Rss, Search, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { AskAbout } from "../components/common/AskAbout";
 import { Poster } from "../components/common/Poster";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState } from "../components/common/States";
@@ -135,7 +134,12 @@ export function LibraryScreen() {
 						<Button variant="ghost" size="sm" className="h-8" onClick={() => setShowUntracked((s) => !s)}>
 							{showUntracked ? tr("common:actions.hide") : tr("common:actions.show")}
 						</Button>
-						<AskAbout className="ml-auto" text={tr("wall.askAdoptPrompt", { count: untracked.length, examples: untracked.slice(0, 3).map((f) => short(f)).join(", ") })} label={tr("wall.askAdopt")} />
+						<Button asChild variant="outline" size="sm" className="ml-auto h-8">
+							<Link to="/library/register">
+								<FolderCheck />
+								{tr("wall.register")}
+							</Link>
+						</Button>
 					</div>
 					{showUntracked && (
 						<ul className="mt-2 max-h-72 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">

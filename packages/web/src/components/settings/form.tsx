@@ -25,6 +25,8 @@ export type SettingsView = { query: string; attention: boolean; technical: boole
 const ViewContext = createContext<SettingsView>({ query: "", attention: false, technical: false });
 /** Set by a section or card whose own title matches the search: everything inside it shows. */
 const MatchedContext = createContext(false);
+/** Inside a row's field: rows there stack their label above the field. */
+const InRow = createContext(false);
 export const SettingsViewProvider = ViewContext.Provider;
 export const useSettingsView = () => useContext(ViewContext);
 /** The name of the form a Save bar ends ("Models", "qBittorrent"): its buttons are named for it. */
@@ -62,7 +64,7 @@ export function Searchable({ text, attention, children, className }: { text: (st
 }
 
 /** A section of the page: hidden while the search or filter leaves nothing in it. */
-export function Section({ id, icon, title, description, children, keywords = [] }: { id: string; icon: ReactNode; title: string; description?: string; children: ReactNode; keywords?: string[] }) {
+export function Section({ id, icon, title, description, children, keywords = [], bare }: { id: string; icon: ReactNode; title: string; description?: string; children: ReactNode; keywords?: string[]; bare?: boolean }) {
 	const view = useSettingsView();
 	const ref = useRef<HTMLElement>(null);
 	const titleMatches = !!view.query.trim() && matchesQuery(view.query, title, description, ...keywords);
@@ -80,7 +82,8 @@ export function Section({ id, icon, title, description, children, keywords = [] 
 	}, [filtering, view.query, view.attention]);
 	const hidden = filtering && empty && !(titleMatches && !view.attention);
 	return (
-		<section id={id} ref={ref} hidden={hidden} className="surface-card scroll-mt-48 rounded-xl p-4 md:p-6">
+		// `bare`: a section whose parts are cards of their own (Connections) draws no card around them (#15).
+		<section id={id} ref={ref} hidden={hidden} className={cn("scroll-mt-48", !bare && "surface-card rounded-xl p-4 md:p-6")}>
 			<div className="mb-4 flex items-start gap-3">
 				<span className="mt-0.5 text-primary [&_svg]:h-5 [&_svg]:w-5">{icon}</span>
 				<div className="min-w-0">
@@ -113,10 +116,12 @@ export function Technical({ children }: { children: string }) {
 
 /** One field: its label (with a badge that wraps under it, never clipped), the control, help and error. */
 export function Row({ label, badge, help, error, htmlFor, technical, search = [], attention, children }: { label: ReactNode; badge?: ReactNode; help?: ReactNode; error?: string; htmlFor?: string; technical?: string; search?: (string | undefined)[]; attention?: boolean; children: ReactNode }) {
+	// A row inside another row (a list's entries) puts its label above its field: two label columns leave the field no room (#14).
+	const nested = useContext(InRow);
 	return (
 		<Searchable text={[typeof label === "string" ? label : undefined, typeof help === "string" ? help : undefined, technical, ...search]} attention={attention}>
 			{/* `field-<setting>`: where Doctor's actions and links land. */}
-			<div id={technical ? `field-${technical}` : undefined} className="scroll-mt-48 grid gap-1.5 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-4">
+			<div id={technical ? `field-${technical}` : undefined} className={cn("scroll-mt-48 grid min-w-0 gap-1.5", !nested && "md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-4")}>
 				<div className="min-w-0">
 					<label htmlFor={htmlFor} className="text-sm font-medium">
 						{label}
@@ -125,7 +130,7 @@ export function Row({ label, badge, help, error, htmlFor, technical, search = []
 					{technical && <Technical>{technical}</Technical>}
 				</div>
 				<div className="min-w-0">
-					{children}
+					<InRow.Provider value={true}>{children}</InRow.Provider>
 					{help && <div className="mt-1 text-xs text-muted-foreground">{help}</div>}
 					{error && <p className="mt-1 text-xs text-destructive-foreground">{error}</p>}
 				</div>
@@ -134,24 +139,26 @@ export function Row({ label, badge, help, error, htmlFor, technical, search = []
 	);
 }
 
-/** A collapsed part of a form or card: Advanced, Technical details. */
+/** A collapsed part of a form or card: Advanced, Technical details. A line and a chevron, not another box (#15). */
 export function Disclosure({ title, children, open }: { title: string; children: ReactNode; open?: boolean }) {
 	return (
-		<details className="group rounded-md border border-border px-3 py-2" open={open}>
-			<summary className="cursor-pointer select-none text-sm font-medium text-muted-foreground group-open:mb-3">{title}</summary>
+		<details className="group border-t border-line pt-3" open={open}>
+			<summary className="min-h-9 select-none text-sm font-medium text-muted-foreground hover:text-foreground group-open:mb-3">{title}</summary>
 			<div className="space-y-4">{children}</div>
 		</details>
 	);
 }
 
 /**
- * The end of every form: what is unsaved, Discard and Save, right-aligned. Both wait until something changed.
+ * The end of every form: what is unsaved, Discard and Save, right-aligned, shown once something changed.
  * With unsaved changes it sticks to the bottom of the window while its form is on screen, so Save stays in reach.
  */
 export function SaveBar({ dirty, busy, onSave, onDiscard, error, label }: { dirty: boolean; busy: boolean; onSave: () => void; onDiscard: () => void; error?: string; label?: string }) {
 	const { t } = useTranslation(["settings", "common"]);
 	const name = useContext(FormNameContext);
 	const save = label ?? t("common:actions.save");
+	// Nothing to save, nothing shown: an idle bar under every form is noise (#15).
+	if (!dirty && !error) return null;
 	return (
 		<div className={cn("space-y-1", dirty && "sticky bottom-0 z-10 bg-card pb-2 shadow-[0_-10px_14px_-12px_rgb(0_0_0/0.45)]")}>
 			<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
@@ -239,7 +246,7 @@ export function SecretInput({ id, set, value, onChange, required }: { id: string
 			<div className="flex min-h-10 flex-wrap items-center gap-2 rounded-md border border-input bg-background px-3 text-sm">
 				<span className="tracking-widest text-muted-foreground">••••••••</span>
 				<Badge tone="success">{t("form.secretSaved")}</Badge>
-				<span className="ml-auto flex gap-1">
+				<span className="ml-auto flex min-w-0 flex-wrap gap-1">
 					<Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
 						{t("form.replace")}
 					</Button>
@@ -350,7 +357,13 @@ export function PathMapEditor({ service, value, onChange, example }: { service: 
 			{rows.map((r, i) => (
 				<div key={i} className="space-y-1">
 					<div className="grid items-center gap-2 rounded-md border border-border p-2 sm:grid-cols-[1fr_1fr_auto] sm:border-0 sm:p-0">
-						<span className="text-xs text-muted-foreground sm:hidden">{t("pathMap.theirs", { service })}</span>
+						{/* On a phone, Remove sits on the row's first line, beside its label, not on a line of its own (#14). */}
+						<div className="flex items-center justify-between gap-2 sm:hidden">
+							<span className="text-xs text-muted-foreground">{t("pathMap.theirs", { service })}</span>
+							<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("pathMap.remove")} onClick={() => onChange(rows.filter((_, n) => n !== i))}>
+								<Trash2 />
+							</Button>
+						</div>
 						<Input value={r.theirs} placeholder={example.theirs} aria-label={t("pathMap.theirs", { service })} onChange={(e) => edit(i, "theirs", e.target.value)} />
 						<span className="text-xs text-muted-foreground sm:hidden">{t("pathMap.ours")}</span>
 						<div className="flex gap-1">
@@ -359,7 +372,7 @@ export function PathMapEditor({ service, value, onChange, example }: { service: 
 								<FolderOpen />
 							</Button>
 						</div>
-						<Button type="button" variant="ghost" size="icon" className="justify-self-end" aria-label={t("pathMap.remove")} onClick={() => onChange(rows.filter((_, n) => n !== i))}>
+						<Button type="button" variant="ghost" size="icon" className="hidden justify-self-end sm:inline-flex" aria-label={t("pathMap.remove")} onClick={() => onChange(rows.filter((_, n) => n !== i))}>
 							<Trash2 />
 						</Button>
 					</div>

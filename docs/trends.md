@@ -54,7 +54,7 @@ The library pages show where things are **relative to the library**, never the N
 - a file inside the title's own folder is shown from that folder (`Season 01 › S01E01.mkv`);
 - a path outside every known folder shows only its last two parts.
 
-Where: the title page (folder and files), the untracked folders on the library wall, and the adopt review (source → destination). The "Ask the agent" texts use the same short form; the agent finds the real paths itself.
+Where: the title page (folder and files), the untracked folders on the library wall, the adopt review (source → destination) and the folder registration review (each folder's files). The "Ask the agent" texts use the same short form; the agent finds the real paths itself.
 
 This is about display. The agent, the command line and the API still use real paths, since they act on them. The full settings (Settings → library folders) still show the real folders, because that is where the owner sets them.
 
@@ -69,7 +69,7 @@ Built:
 - TMDB `trending` and `recommendations`; operation `title.trending`.
 - `packages/server/src/suggestions.ts`: `GET /api/suggestions` (the kept list; starts a new one when stale) and `POST /api/suggestions/refresh`; one list made at a time, with the `background` role, under the `suggestions` scope and its daily limit.
 - The Trends page (`/trends`; `/search` still works) and nav entries, in four languages.
-- `packages/web/src/lib/paths.ts`: library-relative paths on the title page (folder, files, subtitles), the library wall's untracked folders and the adopt review.
+- `packages/web/src/lib/paths.ts`: library-relative paths on the title page (folder, files, subtitles), the library wall's untracked folders and the adopt and folder registration reviews (`screens/ScanReviewScreen.tsx`).
 
 Tested: `packages/core/test/trends.test.ts` (trending marks library titles and is kept; no model call when nothing is known; only offered candidates are kept, once each, never library titles; the notes and library reach the model; stale on new notes, titles or language; no model and a non-JSON answer are reported). Tried in the demo with the real Qwen model, desktop and phone.
 

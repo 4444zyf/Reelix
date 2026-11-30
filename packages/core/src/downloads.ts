@@ -6,7 +6,7 @@ import { json, kvGet, kvSet } from "./db.ts";
 import { consumeApproval } from "./approvals.ts";
 import { MARK, MARK_FILED, activeDownloader, addTransfer, downloader, downloaderOf, ourPath } from "./downloader.ts";
 import { tellMediaServer } from "./media-server.ts";
-import { type ApplyItemResult, type Plan, applyPlan, plannedByReelix } from "./organiser.ts";
+import { type ApplyItemResult, type Plan, applyPlan, plannedByReelix, titleFolderOf } from "./organiser.ts";
 import { probe, runtimeFits } from "./probe.ts";
 import { type HandlePayload, activeHidden, fetchRelease, getHandle, hookReleaseOf, hookTitle } from "./releases.ts";
 import { type Title, getTitle, requireTitle } from "./titles.ts";
@@ -366,11 +366,8 @@ export async function markFiled(app: Reelix, hash: string, titleId: string | und
 	} catch {
 		/* the mark is a convenience */
 	}
-	const video = plan.items.find((i) => i.kind === "video" || i.kind === "disc");
-	if (titleId && video) {
-		const folder = video.kind === "disc" ? video.dest : video.dest.split("/").slice(0, video.dest.split("/").length - (video.episodes ? 2 : 1)).join("/");
-		app.db.prepare("UPDATE titles SET library_folder = ? WHERE id = ?").run(folder, titleId);
-	}
+	const folder = titleFolderOf(plan);
+	if (titleId && folder) app.db.prepare("UPDATE titles SET library_folder = ? WHERE id = ?").run(folder, titleId);
 	// follows: mark filed episodes
 	for (const e of plan.items.flatMap((i) => i.episodes ?? [])) {
 		app.db.prepare("UPDATE follow_episodes SET state = 'filed' WHERE season = ? AND episode = ? AND follow_id IN (SELECT id FROM follows WHERE title_id = ?)").run(e.season, e.episode, titleId ?? "");

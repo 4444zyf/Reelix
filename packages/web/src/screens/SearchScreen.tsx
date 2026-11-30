@@ -11,6 +11,7 @@ import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { IndexerLine, ReleaseList } from "../components/media/ReleaseList";
 import { Button } from "../components/ui/button";
+import { Select } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
@@ -59,16 +60,10 @@ function Releases({ title }: { title: Title }) {
 						</label>
 					</>
 				)}
-				<label className="text-xs text-muted-foreground">
-					{t("search.sort")}
-					<select value={sort} onChange={(e) => setSort(e.target.value)} className="mt-1 block h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
-						{SORTS.map((s) => (
-							<option key={s.value} value={s.value}>
-								{t(s.label)}
-							</option>
-						))}
-					</select>
-				</label>
+				<div className="grid gap-1 text-xs text-muted-foreground">
+					<label htmlFor="search-sort">{t("search.sort")}</label>
+					<Select id="search-sort" value={sort} onValueChange={setSort} className="w-44" options={SORTS.map((s) => ({ value: s.value, label: t(s.label) }))} />
+				</div>
 				<Button type="submit" size="sm" className="h-9" disabled={q.isFetching}>
 					{q.isFetching ? <Spinner /> : <RefreshCw />}
 					{t("search.searchReleases")}
@@ -298,11 +293,17 @@ export function TrendsScreen() {
 						<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 						<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("search.placeholder")} className="pl-9" />
 					</div>
-					<select value={kind} onChange={(e) => setKind(e.target.value)} className="h-10 rounded-md border border-input bg-background px-2 text-sm" aria-label={t("search.kind")}>
-						<option value="">{t("search.anyKind")}</option>
-						<option value="movie">{t("search.film")}</option>
-						<option value="tv">{t("search.tvAnime")}</option>
-					</select>
+					<Select
+						value={kind}
+						onValueChange={setKind}
+						aria-label={t("search.kind")}
+						className="w-auto shrink-0"
+						options={[
+							{ value: "", label: t("search.anyKind") },
+							{ value: "movie", label: t("search.film") },
+							{ value: "tv", label: t("search.tvAnime") },
+						]}
+					/>
 					<Button type="submit" disabled={!text.trim()}>
 						{t("search.find")}
 					</Button>

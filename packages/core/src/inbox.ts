@@ -99,7 +99,7 @@ export function listInbox(app: Reelix, opts: { status?: string; limit?: number }
 export const answeredByOwner = (by: unknown): boolean => typeof by === "string" && (by.startsWith("owner:") || by.startsWith("channel:"));
 
 /** A job, an approval, an adoption or a plugin's question goes on when this item is answered. */
-const someoneWaits = (it: InboxItem) => (!!it.job_run_id && it.kind !== "notice") || !!it.payload?.approval || !!it.payload?.adoptScan || !!it.payload?.forPlugin;
+const someoneWaits = (it: InboxItem) => (!!it.job_run_id && it.kind !== "notice") || !!it.payload?.approval || !!it.payload?.adoptScan || !!it.payload?.registerScan || !!it.payload?.forPlugin;
 
 /** Record an answer. Parked jobs listen for the `inbox` event and resume (§4.5). What something waits on is the owner's to answer. */
 export function answerInbox(app: Reelix, id: string, answer: string, by: string): InboxItem {

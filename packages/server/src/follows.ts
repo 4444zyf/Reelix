@@ -1,9 +1,9 @@
 import { outsideLine } from "@reelix/plugin";
-import { type Follow, type Reelix, adoptApply, errorMessage, followTick, getScan, getTitle, nowIso, refreshFollow, tr } from "@reelix/core";
+import { type Follow, type Reelix, adoptApply, errorMessage, followTick, getRegisterScan, getScan, getTitle, nowIso, refreshFollow, registerApply, tr } from "@reelix/core";
 import type { AgentHost } from "./agent/host.ts";
 import type { JobRunner } from "./jobs.ts";
 
-/** Follows (§5.7) and adoption review answers (§5.4). Waking is code; deciding is the agent. */
+/** Follows (§5.7) and the answers to adoption and folder registration reviews (§5.4). Waking is code; deciding is the agent. */
 export function startFollows({ app, host, jobs }: { app: Reelix; host: AgentHost; jobs: JobRunner }): void {
 	jobs.schedule("follows", "follow_tick", "every 10m");
 	jobs.schedule("follows-refresh", "follow_refresh", "daily 05:00");
@@ -33,17 +33,26 @@ export function startFollows({ app, host, jobs }: { app: Reelix; host: AgentHost
 		const grabbed = out.filter((x) => x.result === "grabbed").length;
 		return { state: "succeeded", summary: out.length ? `${out.length} due: ${grabbed} grabbed by quick-accept, ${out.filter((x) => x.result === "needs_agent").length} to the agent.` : "Nothing due." };
 	});
-	// Answers to the adoption review item.
+	// Answers to the review items of adopting downloads and registering library folders: approve the confident rows, or review in chat.
 	app.events.on("event", (e: any) => {
-		if (e.type !== "inbox" || e.status !== "answered" || !e.item?.payload?.adoptScan) return;
-		const scanId = e.item.payload.adoptScan as string;
+		if (e.type !== "inbox" || e.status !== "answered") return;
+		const payload = e.item?.payload ?? {};
+		const flow = payload.adoptScan ? { key: "adopt", scan: payload.adoptScan as string } : payload.registerScan ? { key: "register", scan: payload.registerScan as string } : undefined;
+		if (!flow) return;
 		// Options are in the owner's language: the first one is "approve all confident".
 		if (e.item.answer === e.item.options?.[0] || /approve/i.test(e.item.answer ?? "")) {
-			const scan = getScan(app, scanId);
-			void adoptApply(app, scanId, scan.rows.filter((r) => r.confident && r.status === "pending").map((r) => r.n)).catch((err) => console.error("adopt", errorMessage(err)));
+			const confident = (rows: { n: number; confident: boolean; status: string }[]) => rows.filter((r) => r.confident && r.status === "pending").map((r) => r.n);
+			if (flow.key === "adopt") void adoptApply(app, flow.scan, confident(getScan(app, flow.scan).rows)).catch((err) => console.error("adopt", errorMessage(err)));
+			else {
+				try {
+					registerApply(app, flow.scan, confident(getRegisterScan(app, flow.scan).rows));
+				} catch (err) {
+					console.error("register", errorMessage(err));
+				}
+			}
 		} else {
-			const t = host.createThread(tr(app, "adopt.reviewThread", { date: nowIso().slice(0, 10) }), "chat");
-			void host.send(t.id, tr(app, "adopt.reviewPrompt", { scan: scanId }), { from: "inbox" });
+			const t = host.createThread(tr(app, `${flow.key}.reviewThread`, { date: nowIso().slice(0, 10) }), "chat");
+			void host.send(t.id, tr(app, `${flow.key}.reviewPrompt`, { scan: flow.scan }), { from: "inbox" });
 		}
 	});
 }

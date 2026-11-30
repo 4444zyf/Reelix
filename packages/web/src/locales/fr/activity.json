@@ -63,7 +63,29 @@
 		"empty": "Rien ici",
 		"emptyOpenHint": "Quand une tâche en arrière-plan a besoin d’une décision, elle apparaît ici (et sur Telegram, s’il est relié).",
 		"viewOriginal": "Voir la question d'origine",
-		"technicalDetails": "Détails techniques"
+		"technicalDetails": "Détails techniques",
+		"search": "Rechercher dans la boîte",
+		"fromLabel": "Expéditeur",
+		"fromAnyone": "Tous les expéditeurs",
+		"kindLabel": "Type",
+		"clearFilters": "Effacer les filtres",
+		"noMatch": "Rien ne correspond à ces filtres",
+		"listLabel": "Éléments de la boîte",
+		"back": "Retour à la boîte",
+		"kinds": {
+			"question": "Questions",
+			"plan": "Plans",
+			"verification": "Vérifications",
+			"proposal": "Propositions",
+			"summary": "Résumés",
+			"notice": "Avis"
+		},
+		"groups": {
+			"needsYou": "À traiter",
+			"today": "Aujourd’hui",
+			"yesterday": "Hier",
+			"earlier": "Plus tôt"
+		}
 	},
 	"browser": {
 		"title": "Navigateur",

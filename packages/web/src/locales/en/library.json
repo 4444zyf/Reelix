@@ -29,9 +29,7 @@
 		"followed": "followed",
 		"untracked_one": "{{count}} folder in the library that Reelix does not track",
 		"untracked_other": "{{count}} folders in the library that Reelix does not track",
-		"askAdopt": "Ask the agent to adopt them",
-		"askAdoptPrompt_one": "There is {{count}} untracked folder in the library ({{examples}}). Please identify and adopt it.",
-		"askAdoptPrompt_other": "There are {{count}} untracked folders in the library (for example {{examples}}). Please identify and adopt them."
+		"register": "Match and register them"
 	},
 	"title": {
 		"fallbackTitle": "Title",
@@ -113,32 +111,54 @@
 			}
 		}
 	},
-	"adopt": {
-		"title": "Adopt existing downloads",
-		"subtitle": "Torrents already in the downloader, matched and planned. Nothing is linked until you approve.",
+	"review": {
 		"scan": "Scan",
 		"scanAgain": "Scan again",
 		"scanNow": "Scan now",
 		"scanFailed": "Scan failed",
 		"approve": "Approve {{n}}",
-		"adopted": "Adopted",
-		"notAdopted": "Not adopted",
-		"nothing": "Nothing to adopt",
 		"noScan": "No scan yet",
-		"scanHint": "Scan the downloader for torrents Reelix does not track yet. It can take a while for a large client.",
 		"summary": "{{confident}} confident (ticked), {{uncertain}} uncertain, {{applied}} applied. Uncertain rows need a title before they can be ticked.",
-		"rowAria": "Adopt row {{n}}",
 		"titleUnknown": "title unknown",
 		"confident": "confident",
 		"uncertain": "uncertain",
-		"incomplete": "incomplete",
 		"videos_one": "{{count}} video",
 		"videos_other": "{{count}} videos",
-		"showPlan": "Show plan",
-		"hidePlan": "Hide plan",
-		"rowPrompt": "About adoption row #{{n}} “{{name}}” (scan {{scan}}): ",
 		"setTitle": "Set title",
 		"titleIdPlaceholder": "Title id, e.g. tv:1399 or movie:603",
 		"notSet": "Not set"
+	},
+	"adopt": {
+		"title": "Adopt existing downloads",
+		"subtitle": "Torrents already in the downloader, matched and planned. Nothing is linked until you approve.",
+		"done": "Adopted",
+		"notDone": "Not adopted",
+		"nothing": "Nothing to adopt",
+		"scanHint": "Scan the downloader for torrents Reelix does not track yet. It can take a while for a large client.",
+		"rowAria": "Adopt row {{n}}",
+		"incomplete": "incomplete",
+		"showPlan": "Show plan",
+		"hidePlan": "Hide plan",
+		"rowPrompt": "About adoption row #{{n}} “{{name}}” (scan {{scan}}): "
+	},
+	"register": {
+		"title": "Register existing library folders",
+		"subtitle": "Folders already in the library that Reelix does not track, matched to titles. Approving records them where they are: nothing on disk changes.",
+		"done": "Registered",
+		"notDone": "Not registered",
+		"nothing": "No untracked folders",
+		"scanHint": "Match the library's untracked folders to titles, by the media server's ids, .nfo files, folder tags, or name and year.",
+		"rowAria": "Register row {{n}}",
+		"showPlan": "Show files",
+		"hidePlan": "Hide files",
+		"rowPrompt": "About folder registration row #{{n}} “{{name}}” (scan {{scan}}): ",
+		"conflict": "conflict",
+		"how": {
+			"media_server": "found by the media server",
+			"nfo": "found by its .nfo",
+			"tag": "found by the folder's tag",
+			"name_year": "found by name and year",
+			"settled": "title set by hand"
+		}
 	}
 }

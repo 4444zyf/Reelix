@@ -12,6 +12,7 @@ import { FailureNote, FallbackNote } from "../common/ModelFailure";
 import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
+import { Select } from "../ui/select";
 import { modelLabel } from "../../lib/models";
 
 const STATUS_REFRESH_MS = 3000;
@@ -163,14 +164,7 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 						<div className="space-y-2">
 							{chosen && <p className="text-xs text-muted-foreground">{t("setup.current", { model: modelLabel(chosen) })}</p>}
 							<div className="flex flex-wrap items-center gap-2">
-								<select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label={t("setup.choose")} className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">
-									<option value="">{t("setup.choose")}</option>
-									{models.map((m) => (
-										<option key={m} value={m}>
-											{modelLabel(m)}
-										</option>
-									))}
-								</select>
+								<Select value={choice} onValueChange={setChoice} aria-label={t("setup.choose")} placeholder={t("setup.choose")} options={models.map((m) => ({ value: m, label: modelLabel(m) }))} className="flex-1 basis-56" />
 								<Button size="sm" disabled={!choice || choice === chosen || saving} onClick={() => void save()}>
 									{saving && <Spinner />} {t("setup.save")}
 								</Button>

@@ -45,6 +45,15 @@
 		"reviewThread": "Adopt existing downloads ({{date}})",
 		"reviewPrompt": "Let's review adoption scan {{scan}} together. Show me the uncertain rows (reelix adopt show) and help me settle them."
 	},
+	"register": {
+		"title_one": "Register {{count}} existing library folder",
+		"title_other": "Register {{count}} existing library folders",
+		"body": "{{confident}} can be registered now, where they are; {{unsure}} need a decision. Nothing on disk changes. Review the table.",
+		"approveAll": "Approve all confident",
+		"reviewInChat": "Review in chat",
+		"reviewThread": "Register existing library folders ({{date}})",
+		"reviewPrompt": "Let's review folder registration scan {{scan}} together. Show me the uncertain rows and any conflicts (reelix library register show) and help me settle them. Nothing on disk may change."
+	},
 	"nightly": {
 		"title": "Morning summary {{date}}",
 		"backedUp": "Backed up the database and settings.",

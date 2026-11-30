@@ -9,7 +9,7 @@ import { type EnrichResult, enrichTitle } from "../metadata.ts";
 import { type Survey, decidedText, folderLabel, foldersOf, libraryFolderFor, setLibraryChoice, surveyLibraryFolders, whenText } from "../library-folders.ts";
 import { mediaClassOf } from "../naming.ts";
 import { haveInLibrary, libraryOverview, listRemoved, mediaFolders, removeFromLibrary, restoreRemoved, titleFiles } from "../library.ts";
-import { applyPlan, checkWrittenItems, plannedByReelix, planToText, type Plan } from "../organiser.ts";
+import { applyPlan, checkWrittenItems, plannedByReelix, planToText, recordTitleFolder, titleFolderOf, type Plan } from "../organiser.ts";
 import { grabFrame, probe, probeToText } from "../probe.ts";
 import { defineOperation } from "../registry.ts";
 import { describeFiles, fetchRelease, getHandle, searchReleases, searchToText } from "../releases.ts";
@@ -523,15 +523,19 @@ defineOperation({
 		if (!plan.items.length) throw new ReelixError("empty_plan", `Nothing to apply.${problems.length ? ` Problems: ${problems.join("; ")}` : ""}`);
 		const results = applyPlan(app, plan);
 		const ok = results.every((r) => r.status === "linked" || r.status === "already");
+		let folderConflict: string | undefined;
 		if (ok && hash) await markFiled(app, hash, titleId, plan, "download");
 		else if (ok && titleId) {
+			// Filed by hand: the folder filed into is the title's, unless it already has another (docs/library-register.md).
+			const folder = titleFolderOf(plan);
+			if (folder) folderConflict = recordTitleFolder(app, titleId, folder).conflict;
 			await tellMediaServer(app, plan.items.map((x) => x.dest)).catch(() => {});
 			app.pluginEvents.emit("download.filed", { titleId, paths: plan.items.map((x) => x.dest), via: "organise" });
 		}
-		return { mode: "apply", plan, results, ok };
+		return { mode: "apply", plan, results, ok, folder_conflict: folderConflict };
 	},
 	reconcile: async () => ({ status: "succeeded" }), // apply is idempotent: re-running yields "already"
-	toText: (o: any) => (o.mode === "plan" ? `Plan (${o.plan.items.length} items):\n${planToText(o.plan)}${o.problems.length ? `\nProblems:\n- ${o.problems.join("\n- ")}` : "\nNo problems: safe to apply."}` : `${o.ok ? "Applied" : "Applied with failures"}:\n${planToText(o.plan, o.results)}`),
+	toText: (o: any) => (o.mode === "plan" ? `Plan (${o.plan.items.length} items):\n${planToText(o.plan)}${o.problems.length ? `\nProblems:\n- ${o.problems.join("\n- ")}` : "\nNo problems: safe to apply."}` : `${o.ok ? "Applied" : "Applied with failures"}:\n${planToText(o.plan, o.results)}${o.folder_conflict ? `\nFolder not recorded: ${o.folder_conflict} Tell the owner; they decide which folder stays.` : ""}`),
 	titleOf: (i) => i.title_id,
 });
 

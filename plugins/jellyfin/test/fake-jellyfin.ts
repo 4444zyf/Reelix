@@ -8,7 +8,7 @@ import { send, sendJson, startServer } from "../../../packages/core/test/fakes/s
 
 export type FakeWatch = { user: string; type: "Movie" | "Series"; name: string; year: number; tmdb: number; plays?: number; episodes?: number; favourite?: boolean; last?: string };
 
-export type FakeLibraryItem = { type: "Movie" | "Series"; name: string; year: number; tmdb: number; episodes?: [number, number][] };
+export type FakeLibraryItem = { type: "Movie" | "Series"; name: string; year: number; tmdb: number; episodes?: [number, number][]; path?: string };
 
 export type FakeJellyfin = { url: string; apiKey: string; requests: string[]; updates: unknown[]; watch: FakeWatch[]; close(): Promise<void> };
 
@@ -43,7 +43,7 @@ export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name:
 				.filter((w) => w.type === "Series" && w.episodes)
 				.flatMap((w) => Array.from({ length: w.episodes! }, (_, i) => ({ Id: `${idOf(w)}e${i + 1}`, Name: `Episode ${i + 1}`, Type: "Episode", SeriesId: idOf(w), SeriesName: w.name, UserData: { PlayCount: 1, Played: true, LastPlayedDate: w.last } })));
 		}
-		if (!filters) return (opts.library ?? []).filter((x) => types.includes(x.type)).map((x) => ({ Id: `${x.type === "Movie" ? "m" : "s"}${x.tmdb}`, Name: x.name, Type: x.type, ProductionYear: x.year, ProviderIds: { Tmdb: String(x.tmdb) } }));
+		if (!filters) return (opts.library ?? []).filter((x) => types.includes(x.type)).map((x) => ({ Id: `${x.type === "Movie" ? "m" : "s"}${x.tmdb}`, Name: x.name, Type: x.type, ProductionYear: x.year, ProviderIds: { Tmdb: String(x.tmdb) }, ...((sp.get("Fields") ?? "").split(",").includes("Path") && x.path ? { Path: x.path } : {}) }));
 		return mine
 			.filter((w) => types.includes(w.type))
 			.filter((w) => (filters === "IsPlayed" ? !!w.plays : filters === "IsFavorite" ? !!w.favourite : true))

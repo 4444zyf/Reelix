@@ -352,6 +352,8 @@ Checked against Jellyfin's documentation and source: the ID tag is honoured on m
 - The owner gets **one** review screen: a table of title, files and destination, with everything confident pre-ticked, the uncertain ones marked, and a single Approve.
 - Nothing is linked before approval.
 
+**Registering existing library folders (agreed 2026-11-30, [library-register.md](library-register.md)).** Folders already in the library that Reelix does not track are matched to titles the same way (the media server's ids, `.nfo` files, folder tags, then name and year), reviewed in one table, and recorded in place on approval: nothing on disk changes, and a title that already has another folder is reported as a conflict.
+
 ### 5.5 Subtitles
 
 **Sources (agreed):** subhd first, ASSRT (official API) as fallback, behind one interface so more can be added. The subhd address is a setting, because the site moves between domains (it currently names `subhd.me` as its main address).
@@ -492,13 +494,23 @@ On desktop the sidebar carries navigation and the thread list, and the chat is o
 
 **Wide screens (#6, 2026-11-28).** One alignment rule for every screen: the header, its tabs and the body start at the same left edge and the body spans the main pane; no screen body has a fixed maximum width. What fills the width depends on the content:
 
-- **Collections of cards** (Inbox, Downloads) are a grid of columns as many as fit (Inbox cards at least 36rem wide, downloads 30rem), one column on a phone.
+- **Collections of cards** (Downloads) are a grid of columns as many as fit (downloads at least 30rem wide), one column on a phone.
+- **The Inbox** is a mailbox: the list beside the open item from 1024 px, the list alone and the item on its own page below that (see "The Inbox as a mailbox").
 - **Tables and lists** (Activity's ledger and jobs, Adopt existing downloads) span the pane.
-- **Forms** (Settings) span the pane; inside, a form lays its fields out in columns where it has them, and Services' cards go two to a row from 1800 px of main pane.
+- **Forms** (Settings) are one column of at most 64rem (`max-w-5xl`), left-aligned with the header: a form on a 2560 px screen stays readable (#14, 2026-11-30). Connections' cards are one column, never two to a row (uneven cards left voids).
 - **The browser workspace** spans the pane; the live page keeps its shape and is as large as the window's height allows, centred.
 - **Prose and chat** keep a readable line length in a centred column (Chat), and the empty states stay centred.
 - **Posters** (Library, Search) fill the pane with as many columns as fit at a set poster width, instead of growing past six columns; a title's overview keeps a readable line length.
 - **Plugins' own screens** span the pane; their layout inside is the plugin's.
+
+**The screen header (#16, 2026-11-30).** Each screen's title, subtitle and toolbar stick to the top and get smaller once the page is scrolled. Getting smaller makes the page shorter, so on a page only a little taller than the window the browser pulled the scroll back and the header grew again, over and over. The header now gets smaller past 48 px of scroll and grows again only above 12 px, and only on a page with room to stay scrolled after it lost its height (more than about 150 px to scroll); only its padding and colour are animated, not heights (`components/common/Screen.tsx`).
+
+**The Inbox as a mailbox (2026-11-30).** The owner asked for the Inbox to work like a mailbox, with a filter, and chose the layout with a filter bar over a list and a reading pane, with what waits for them first (`packages/web/src/screens/InboxScreen.tsx`).
+
+- **Filter bar.** The status tabs (Open, Answered, Dismissed, All), a search of titles, summaries, bodies, senders and answers, a sender menu (shown when there is more than one sender), and one chip per kind (Questions, Plans, Verification, Proposals, Summaries, Notices) with its count; kinds with nothing in them have no chip. Chips combine with each other and with the sender and search; **Clear filters** shows while any is on.
+- **The list.** One row per item: a dot while it is open, the kind's icon, the sender, the title, its first line (the summary, without Markdown) or its answer, its age, and the state of a handled one. Open questions, plans, verifications and proposals come first, as the group **Needs you**; the rest is grouped Today, Yesterday, Earlier. Group headings stick while the list scrolls.
+- **The open item.** From 1024 px the chosen item is shown beside the list (the first one when none is chosen); below that, choosing an item opens it on its own, with **Back to the inbox**. The item's address is `/inbox?item=<id>`, the same one notifications open; an item already handled opens under All.
+- **The item** is the card described below, without a card around it: its title in the display face, the summary, the answers (the first one as the main button), the folded original, then Continue in chat, Done or Dismiss, and Ask about this.
 
 **An Inbox item leads with a short summary (#7, 2026-11-28).** An item's body can be long: a nightly summary with an indexer's stack trace, a question that quotes an error. The card, and the notice sent to the owner's devices, lead with a short plain summary instead, and keep the original for inspection.
 
