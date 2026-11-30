@@ -1,6 +1,6 @@
 import type { ServerUser } from "@reelix/plugin";
 import type { Reelix } from "./app.ts";
-import { toTheirs } from "./config.ts";
+import { toOurs, toTheirs } from "./config.ts";
 import type { Provider } from "./seams.ts";
 import { errorMessage } from "./util.ts";
 
@@ -31,6 +31,9 @@ export function missingMediaServer(app: Reelix): string {
 }
 
 const maps = (app: Reelix, providerId: string) => app.config.path_maps.media_servers[providerId] ?? [];
+
+/** A path as the media server names it, as Reelix sees it (the path map of that provider). */
+export const ourServerPath = (app: Reelix, providerId: string, theirs: string): string => toOurs(maps(app, providerId), theirs);
 
 /** A path as Reelix sees it, as the media server names it (the path map of that provider). */
 export const serverPath = (app: Reelix, providerId: string, ours: string): string => toTheirs(maps(app, providerId), ours);

@@ -44,6 +44,14 @@
 		"reviewThread": "接管已有下载（{{date}}）",
 		"reviewPrompt": "我们一起看看接管扫描 {{scan}}：把没把握的条目列给我（reelix adopt show），帮我逐个确定。"
 	},
+	"register": {
+		"title_other": "登记 {{count}} 个已有的媒体库文件夹",
+		"body": "{{confident}} 个可以原地登记；{{unsure}} 个需要你决定。磁盘上的文件不会有任何改动。请查看表格。",
+		"approveAll": "全部批准有把握的",
+		"reviewInChat": "在对话中查看",
+		"reviewThread": "登记已有的媒体库文件夹（{{date}}）",
+		"reviewPrompt": "我们一起看看文件夹登记扫描 {{scan}}：把没把握的条目和冲突列给我（reelix library register show），帮我逐个确定。磁盘上的文件不能有任何改动。"
+	},
 	"nightly": {
 		"title": "早间汇总 {{date}}",
 		"backedUp": "已备份数据库和设置。",

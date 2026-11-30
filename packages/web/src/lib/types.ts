@@ -470,22 +470,32 @@ export type PlacedSubtitle = { id: number; title_id: string; video_path: string;
 
 export type FollowRow = { id: string; title_id: string; instruction: string; quick_accept?: string | null; season?: number | null; active: number | boolean; summary?: string };
 
-export type AdoptRow = {
+/** A row of a review table: adopting downloads, or registering library folders (docs/library-register.md). */
+export type ReviewRow = {
 	n: number;
-	hash: string;
 	name: string;
-	content_path?: string;
-	complete?: boolean;
 	title_id?: string;
 	title?: string;
 	confident: boolean;
 	why?: string;
-	plan?: { items: PlanItem[] };
 	problems: string[];
 	status: "pending" | "applied" | "skipped" | "failed" | string;
 	error?: string;
 };
 
-export type AdoptScan = { id: string; created_at: string; rows: AdoptRow[] };
+export type ReviewScan<R extends ReviewRow> = { id: string; created_at: string; rows: R[]; note?: string };
+
+export type AdoptRow = ReviewRow & { hash: string; content_path?: string; complete?: boolean; plan?: { items: PlanItem[] } };
+
+export type AdoptScan = ReviewScan<AdoptRow>;
+
+export type RegisterRow = ReviewRow & {
+	folder: string;
+	how?: "media_server" | "nfo" | "tag" | "name_year" | "settled";
+	files: { path: string; kind: "video" | "disc"; episodes?: Episode[]; version?: string }[];
+	conflict?: string;
+};
+
+export type RegisterScan = ReviewScan<RegisterRow>;
 
 export type Skill = { name: string; description: string; body: string };

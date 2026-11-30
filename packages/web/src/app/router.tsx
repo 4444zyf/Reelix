@@ -1,12 +1,12 @@
 import { Navigate, Route, Routes } from "react-router";
 import { ActivityScreen } from "../screens/ActivityScreen";
-import { AdoptScreen } from "../screens/AdoptScreen";
 import { BrowserScreen } from "../screens/BrowserScreen";
 import { ChatScreen } from "../screens/ChatScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
 import { InboxScreen } from "../screens/InboxScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { PluginScreen } from "../screens/PluginScreen";
+import { AdoptScreen, RegisterScreen } from "../screens/ScanReviewScreen";
 import { TrendsScreen } from "../screens/SearchScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { TitleScreen } from "../screens/TitleScreen";
@@ -23,6 +23,7 @@ export function AppRoutes() {
 				<Route path="inbox" element={<InboxScreen />} />
 				<Route path="library" element={<LibraryScreen />} />
 				<Route path="library/adopt" element={<AdoptScreen />} />
+				<Route path="library/register" element={<RegisterScreen />} />
 				<Route path="library/:titleId" element={<TitleScreen />} />
 				<Route path="trends" element={<TrendsScreen />} />
 				<Route path="search" element={<TrendsScreen />} />

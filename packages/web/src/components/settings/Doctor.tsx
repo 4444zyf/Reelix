@@ -89,7 +89,7 @@ export function CheckRow({ check, onRerun }: { check: DoctorCheck; onRerun: () =
 						<summary className="cursor-pointer text-muted-foreground">{t("ui.details")}</summary>
 						<div className="mt-1 space-y-1 rounded-md bg-well p-2 text-muted-foreground">
 							{check.also?.length ? <p>{t("ui.also", { names: check.also.map(title).join(", ") })}</p> : null}
-							{check.raw && <p className="whitespace-pre-wrap break-words font-mono">{check.raw}</p>}
+							{check.raw && <pre className="max-h-56 min-w-0 overflow-auto whitespace-pre-wrap break-all font-mono">{check.raw}</pre>}
 							{check.cli && (
 								<p className="break-words">
 									{t("ui.command")}: <code className="font-mono">{check.cli}</code>

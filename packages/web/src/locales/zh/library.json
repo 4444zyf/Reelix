@@ -25,8 +25,7 @@
 		"files_other": "{{count}} 个文件",
 		"followed": "追更中",
 		"untracked_other": "媒体库中有 {{count}} 个文件夹未被 Reelix 跟踪",
-		"askAdopt": "让助手接管它们",
-		"askAdoptPrompt_other": "媒体库中有 {{count}} 个未跟踪的文件夹（例如 {{examples}}）。请识别并接管它们。"
+		"register": "匹配并原地登记"
 	},
 	"title": {
 		"fallbackTitle": "作品",
@@ -108,31 +107,53 @@
 			}
 		}
 	},
-	"adopt": {
-		"title": "接管已有下载",
-		"subtitle": "下载器中已有的种子，已匹配并规划好。在你批准之前不会创建任何链接。",
+	"review": {
 		"scan": "扫描",
 		"scanAgain": "重新扫描",
 		"scanNow": "立即扫描",
 		"scanFailed": "扫描失败",
 		"approve": "批准 {{n}} 项",
-		"adopted": "已接管",
-		"notAdopted": "未接管",
-		"nothing": "没有可接管的内容",
 		"noScan": "尚未扫描",
-		"scanHint": "扫描下载器中 Reelix 尚未跟踪的种子。客户端较大时可能需要一段时间。",
 		"summary": "{{confident}} 项确定（已勾选），{{uncertain}} 项不确定，{{applied}} 项已应用。不确定的行需要先指定作品才能勾选。",
-		"rowAria": "接管第 {{n}} 行",
 		"titleUnknown": "作品未知",
 		"confident": "确定",
 		"uncertain": "不确定",
-		"incomplete": "不完整",
 		"videos_other": "{{count}} 个视频",
-		"showPlan": "显示计划",
-		"hidePlan": "隐藏计划",
-		"rowPrompt": "关于接管第 {{n}} 行“{{name}}”（扫描 {{scan}}）：",
 		"setTitle": "指定作品",
 		"titleIdPlaceholder": "作品 ID，例如 tv:1399 或 movie:603",
 		"notSet": "未指定"
+	},
+	"adopt": {
+		"title": "接管已有下载",
+		"subtitle": "下载器中已有的种子，已匹配并规划好。在你批准之前不会创建任何链接。",
+		"done": "已接管",
+		"notDone": "未接管",
+		"nothing": "没有可接管的内容",
+		"scanHint": "扫描下载器中 Reelix 尚未跟踪的种子。客户端较大时可能需要一段时间。",
+		"rowAria": "接管第 {{n}} 行",
+		"incomplete": "不完整",
+		"showPlan": "显示计划",
+		"hidePlan": "隐藏计划",
+		"rowPrompt": "关于接管第 {{n}} 行“{{name}}”（扫描 {{scan}}）："
+	},
+	"register": {
+		"title": "登记已有的媒体库文件夹",
+		"subtitle": "媒体库中 Reelix 尚未跟踪的文件夹，已匹配到作品。批准后原地登记：磁盘上的文件不会有任何改动。",
+		"done": "已登记",
+		"notDone": "未登记",
+		"nothing": "没有未跟踪的文件夹",
+		"scanHint": "根据媒体服务器的 ID、.nfo 文件、文件夹标签或名称和年份，把媒体库中未跟踪的文件夹匹配到作品。",
+		"rowAria": "登记第 {{n}} 行",
+		"showPlan": "显示文件",
+		"hidePlan": "隐藏文件",
+		"rowPrompt": "关于文件夹登记第 {{n}} 行“{{name}}”（扫描 {{scan}}）：",
+		"conflict": "冲突",
+		"how": {
+			"media_server": "由媒体服务器识别",
+			"nfo": "由 .nfo 文件识别",
+			"tag": "由文件夹标签识别",
+			"name_year": "由名称和年份识别",
+			"settled": "手动指定作品"
+		}
 	}
 }

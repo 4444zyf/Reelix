@@ -63,7 +63,29 @@
 		"empty": "Здесь пусто",
 		"emptyOpenHint": "Когда фоновой задаче нужно решение, оно появится здесь (и в Telegram, если он привязан).",
 		"viewOriginal": "Показать исходный вопрос",
-		"technicalDetails": "Технические подробности"
+		"technicalDetails": "Технические подробности",
+		"search": "Поиск во входящих",
+		"fromLabel": "Отправитель",
+		"fromAnyone": "Все отправители",
+		"kindLabel": "Тип",
+		"clearFilters": "Сбросить фильтры",
+		"noMatch": "Ничего не подходит под фильтры",
+		"listLabel": "Входящие",
+		"back": "Назад во входящие",
+		"kinds": {
+			"question": "Вопросы",
+			"plan": "Планы",
+			"verification": "Проверки",
+			"proposal": "Предложения",
+			"summary": "Сводки",
+			"notice": "Уведомления"
+		},
+		"groups": {
+			"needsYou": "Ждёт вас",
+			"today": "Сегодня",
+			"yesterday": "Вчера",
+			"earlier": "Раньше"
+		}
 	},
 	"browser": {
 		"title": "Браузер",

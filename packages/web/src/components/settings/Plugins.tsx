@@ -14,8 +14,9 @@ import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { Disclosure, FormName, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, goTo, useSettingsView } from "./form";
+import { Checkbox, Disclosure, FormName, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, goTo, useSettingsView } from "./form";
 import { InstallBox, InstalledActions, RestartBanner, ReviewDialog } from "./PluginInstall";
 
 const PLUGIN_TONE = { active: "success", waiting: "warning", failed: "danger", disabled: "muted", installed: "warning", incompatible: "danger", changed: "danger" } as const;
@@ -88,20 +89,12 @@ function SettingField({ ctx, path, schema, value, onChange, siblings }: { ctx: F
 		// The options come from the plugin's code: while it cannot answer, the value is named, never shown raw.
 		const named = data.strings[`settings.${key}_${String(value)}`];
 		control = (
-			<select id={id} disabled className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">
-				<option>{options.isLoading ? t("form.loading") : (named ?? t("form.optionsWhenOn"))}</option>
-			</select>
+			<Select id={id} disabled value="" placeholder={options.isLoading ? t("form.loading") : (named ?? t("form.optionsWhenOn"))} onValueChange={() => {}} options={[]} className="flex-1" />
 		);
 	} else if (optionsFrom || listed) {
 		const list = optionsFrom ? options.data! : listed!.map((v) => ({ value: String(v), label: data.strings[`settings.${key}_${String(v)}`] ?? String(v) }));
 		control = (
-			<select id={id} value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)} className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">
-				{list.map((o) => (
-					<option key={o.value} value={o.value}>
-						{o.label}
-					</option>
-				))}
-			</select>
+			<Select id={id} value={value === undefined ? "" : String(value)} onValueChange={onChange} options={list} className="flex-1" />
 		);
 	} else if (schema.type === "boolean") {
 		control = <Switch id={id} aria-label={label} checked={!!value} onCheckedChange={(v) => onChange(v)} />;
@@ -139,7 +132,7 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 				// A saved entry keeps its index as its id until saved again; a new one has no secret yet.
 				const saved = (name: string) => savedRows.find((r) => r.name === name && r.entry === uid);
 				return (
-					<div key={uid} className="space-y-3 rounded-md border border-border p-3">
+					<div key={uid} className="space-y-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
 						<div className="flex items-center justify-between">
 							<span className="text-xs text-muted-foreground">#{i + 1}</span>
 							<Button
@@ -503,8 +496,8 @@ function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ n
 			<div className="flex flex-wrap items-center gap-3 text-xs">
 				<span>{t("plugins.model.roles")}</span>
 				{ROLES.filter((r) => r !== "background").map((r) => (
-					<label key={r} className="flex items-center gap-1">
-						<input type="checkbox" checked={m.roles.includes(r)} onChange={(e) => void set({ roles: e.target.checked ? [...m.roles, r] : m.roles.filter((x) => x !== r) })} />
+					<label key={r} className="flex min-h-11 items-center gap-2 text-sm">
+						<Checkbox checked={m.roles.includes(r)} onChange={(e) => void set({ roles: e.target.checked ? [...m.roles, r] : m.roles.filter((x) => x !== r) })} />
 						{t(`models.role.${r}`)}
 					</label>
 				))}

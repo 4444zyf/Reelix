@@ -63,7 +63,29 @@
 		"empty": "Nothing here",
 		"emptyOpenHint": "When background work needs a decision, it shows up here (and on Telegram, if linked).",
 		"viewOriginal": "View original question",
-		"technicalDetails": "Technical details"
+		"technicalDetails": "Technical details",
+		"search": "Search the inbox",
+		"fromLabel": "From",
+		"fromAnyone": "From anyone",
+		"kindLabel": "Kind",
+		"clearFilters": "Clear filters",
+		"noMatch": "Nothing matches these filters",
+		"listLabel": "Inbox items",
+		"back": "Back to the inbox",
+		"kinds": {
+			"question": "Questions",
+			"plan": "Plans",
+			"verification": "Verification",
+			"proposal": "Proposals",
+			"summary": "Summaries",
+			"notice": "Notices"
+		},
+		"groups": {
+			"needsYou": "Needs you",
+			"today": "Today",
+			"yesterday": "Yesterday",
+			"earlier": "Earlier"
+		}
 	},
 	"browser": {
 		"title": "Browser",

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Send, Bell, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Search, Send, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { ProposalCard } from "../components/cards/ProposalCard";
@@ -13,6 +13,7 @@ import { Empty, ErrorState, Loading, Spinner } from "../components/common/States
 import { toast } from "../components/hooks/use-toast";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Select } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
 import { useChat } from "../lib/chat";
@@ -21,22 +22,48 @@ import { cn, fileUrl, timeAgo } from "../lib/utils";
 
 /** Items whose folded original is the question itself; for the others it is the technical detail. */
 const ORIGINAL = new Set(["question", "verification", "plan"]);
+/** Kinds that wait for the owner while open; the rest (summaries, notices) only tell. */
+const NEEDS = new Set(["question", "plan", "verification", "proposal"]);
+const KINDS = ["question", "plan", "verification", "proposal", "summary", "notice"] as const;
 
 const ICONS: Record<string, React.ElementType> = { question: MessageSquare, plan: ClipboardList, verification: KeyRound, summary: Newspaper, notice: Bell, proposal: ClipboardCheck };
 
-function InboxCard({ item, highlighted }: { item: InboxItem; highlighted?: boolean }) {
+const needsYou = (it: InboxItem) => it.status === "open" && NEEDS.has(it.kind);
+/** The first line of an item's text without Markdown marks, for its row. */
+const snippet = (it: InboxItem) =>
+	(it.answer ? "" : (it.summary ?? it.body ?? ""))
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/[*_`#>|]/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+
+/** Today, yesterday or earlier, by the owner's calendar. */
+function dayOf(iso: string): "today" | "yesterday" | "earlier" {
+	const start = new Date();
+	start.setHours(0, 0, 0, 0);
+	const t = new Date(iso).getTime();
+	if (t >= start.getTime()) return "today";
+	return t >= start.getTime() - 86_400_000 ? "yesterday" : "earlier";
+}
+
+const WIDE = "(min-width: 1024px)";
+const subscribe = (on: () => void) => {
+	const m = window.matchMedia(WIDE);
+	m.addEventListener("change", on);
+	return () => m.removeEventListener("change", on);
+};
+/** Wide enough for the list and the open item side by side. */
+const useWide = () => useSyncExternalStore(subscribe, () => window.matchMedia(WIDE).matches, () => true);
+
+/** One item, opened: what it asks, its answers and actions, the folded original. */
+function InboxItemView({ item }: { item: InboxItem }) {
 	const { t } = useTranslation(["activity", "common"]);
 	const qc = useQueryClient();
 	const navigate = useNavigate();
 	const { setActive } = useChat();
 	const [busy, setBusy] = useState<string>();
 	const [text, setText] = useState("");
-	const Icon = ICONS[item.kind] ?? Bell;
 	const open = item.status === "open";
-	const cardRef = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		if (highlighted) cardRef.current?.scrollIntoView({ block: "center" });
-	}, [highlighted]);
 
 	const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
 		setBusy(key);
@@ -65,104 +92,181 @@ function InboxCard({ item, highlighted }: { item: InboxItem; highlighted?: boole
 	const proposal = typeof proposalId === "string" ? proposalId : undefined;
 	const pluginProposalId = (item.payload as { pluginProposal?: unknown } | undefined)?.pluginProposal;
 	const pluginProposal = typeof pluginProposalId === "string" ? pluginProposalId : undefined;
+	const tells = item.kind === "notice" || item.kind === "summary";
 
 	return (
-		<div ref={cardRef} id={`inbox-${item.id}`} className={cn("surface-card scroll-mt-28 rounded-xl p-4", highlighted && "ring-2 ring-primary")}>
-			<div className="flex items-start gap-3">
-				<div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-					<Icon className="h-4 w-4" />
-				</div>
-				<div className="min-w-0 flex-1 space-y-2">
-					<div className="flex flex-wrap items-center gap-2">
-						<p className="font-semibold leading-tight">{item.title}</p>
-						<StateBadge state={item.status} />
-					</div>
-					<p className="text-xs text-muted-foreground">
-						{t(`inbox.kind.${item.kind}` as "inbox.kind.question", { defaultValue: item.kind })} · {timeAgo(item.created_at)}
-						{item.source ? ` · ${t("inbox.from", { source: item.source })}` : ""}
-					</p>
-					{proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
-					{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
-					{item.image_path && (
-						<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer">
-							<img src={fileUrl(item.image_path)} alt="" className="max-h-80 max-w-full rounded-lg border border-line bg-white" />
-						</a>
+		<article id={`inbox-${item.id}`} aria-labelledby={`inbox-${item.id}-title`} className="space-y-4">
+			<div className="space-y-2">
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+					<StateBadge state={item.status} />
+					<span>{t(`inbox.kind.${item.kind}` as "inbox.kind.question", { defaultValue: item.kind })}</span>
+					<span aria-hidden>·</span>
+					<time dateTime={item.created_at}>{timeAgo(item.created_at)}</time>
+					{item.source && (
+						<>
+							<span aria-hidden>·</span>
+							<span>{t("inbox.from", { source: item.source })}</span>
+						</>
 					)}
-					{item.answer && <p className="text-sm text-success">{t("inbox.answer", { answer: item.answer })}</p>}
-
-					{open && item.options.length > 0 && (
-						<div className="flex flex-wrap gap-2">
-							{item.options.map((o) => (
-								<Button key={o} size="sm" variant="outline" disabled={!!busy} onClick={() => run(o, () => endpoints.answerInbox(item.id, o), t("inbox.answered"))}>
-									{busy === o && <Spinner />}
-									{o}
-								</Button>
-							))}
-						</div>
-					)}
-					{wantsText && (
-						<form
-							className="flex gap-2"
-							onSubmit={(e) => {
-								e.preventDefault();
-								if (text.trim()) void run("text", () => endpoints.answerInbox(item.id, text.trim()), t("inbox.answered"));
-							}}
-						>
-							<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={item.kind === "verification" ? t("inbox.code") : t("inbox.yourAnswer")} className="h-9" />
-							<Button type="submit" size="sm" className="h-9" disabled={!!busy || !text.trim()}>
-								{busy === "text" ? <Spinner /> : <Send />}
-								{t("inbox.send")}
-							</Button>
-						</form>
-					)}
-
-					{/* What to act on stays above; the long original folds below it (#7). */}
-					{!proposal && item.summary && item.body && (
-						<details className="rounded-md border border-line">
-							<summary className="cursor-pointer select-none px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground">{ORIGINAL.has(item.kind) ? t("inbox.viewOriginal") : t("inbox.technicalDetails")}</summary>
-							<div className="max-h-[32rem] overflow-auto border-t border-line px-3 py-2 text-sm">
-								<Markdown text={item.body} />
-							</div>
-						</details>
-					)}
-
-					<div className="flex flex-wrap items-center gap-1 pt-1">
-						{item.job_run_id && (
-							<Button size="sm" variant="secondary" className="h-8" disabled={!!busy} onClick={continueInChat}>
-								{busy === "continue" ? <Spinner /> : <MessageSquare />}
-								{t("inbox.continueInChat")}
-							</Button>
-						)}
-						{open && !proposal && !pluginProposal && (
-							<Button size="sm" variant="ghost" className="h-8 text-muted-foreground" disabled={!!busy} onClick={() => run("dismiss", () => endpoints.dismissInbox(item.id), t("inbox.dismissed"))}>
-								{busy === "dismiss" ? <Spinner /> : item.kind === "notice" || item.kind === "summary" ? <Check /> : <X />}
-								{item.kind === "notice" || item.kind === "summary" ? t("inbox.done") : t("common:actions.dismiss")}
-							</Button>
-						)}
-						<AskAbout className="ml-auto" text={t("inbox.askAbout", { title: item.title, id: item.id, kind: item.kind })} />
-					</div>
-				</div>
+				</p>
+				<h2 id={`inbox-${item.id}-title`} className="display text-balance text-2xl leading-tight md:text-3xl">
+					{item.title}
+				</h2>
 			</div>
-		</div>
+			{proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
+			{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
+			{item.image_path && (
+				<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer" className="block">
+					<img src={fileUrl(item.image_path)} alt="" className="max-h-80 max-w-full rounded-lg border border-line bg-white" />
+				</a>
+			)}
+			{item.answer && (
+				<p className="flex items-center gap-1.5 text-sm text-success">
+					<Check className="size-4" /> {t("inbox.answer", { answer: item.answer })}
+				</p>
+			)}
+
+			{open && item.options.length > 0 && (
+				<div className="flex flex-wrap gap-2">
+					{item.options.map((o, i) => (
+						<Button key={o} variant={i === 0 ? "default" : "outline"} disabled={!!busy} onClick={() => run(o, () => endpoints.answerInbox(item.id, o), t("inbox.answered"))}>
+							{busy === o && <Spinner />}
+							{o}
+						</Button>
+					))}
+				</div>
+			)}
+			{wantsText && (
+				<form
+					className="flex max-w-md gap-2"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (text.trim()) void run("text", () => endpoints.answerInbox(item.id, text.trim()), t("inbox.answered"));
+					}}
+				>
+					<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={item.kind === "verification" ? t("inbox.code") : t("inbox.yourAnswer")} aria-label={item.kind === "verification" ? t("inbox.code") : t("inbox.yourAnswer")} />
+					<Button type="submit" disabled={!!busy || !text.trim()}>
+						{busy === "text" ? <Spinner /> : <Send />}
+						{t("inbox.send")}
+					</Button>
+				</form>
+			)}
+
+			{/* What to act on stays above; the long original folds below it (#7). */}
+			{!proposal && item.summary && item.body && (
+				<details className="rounded-md border border-line">
+					<summary className="min-h-9 select-none px-3 text-xs text-muted-foreground hover:text-foreground">{ORIGINAL.has(item.kind) ? t("inbox.viewOriginal") : t("inbox.technicalDetails")}</summary>
+					<div className="max-h-[32rem] overflow-auto border-t border-line px-3 py-2 text-sm">
+						<Markdown text={item.body} />
+					</div>
+				</details>
+			)}
+
+			<div className="flex flex-wrap items-center gap-1 border-t border-line pt-3">
+				{item.job_run_id && (
+					<Button size="sm" variant="secondary" disabled={!!busy} onClick={continueInChat}>
+						{busy === "continue" ? <Spinner /> : <MessageSquare />}
+						{t("inbox.continueInChat")}
+					</Button>
+				)}
+				{open && !proposal && !pluginProposal && (
+					<Button size="sm" variant="ghost" className="text-muted-foreground" disabled={!!busy} onClick={() => run("dismiss", () => endpoints.dismissInbox(item.id), t("inbox.dismissed"))}>
+						{busy === "dismiss" ? <Spinner /> : tells ? <Check /> : <X />}
+						{tells ? t("inbox.done") : t("common:actions.dismiss")}
+					</Button>
+				)}
+				<AskAbout className="ml-auto" text={t("inbox.askAbout", { title: item.title, id: item.id, kind: item.kind })} />
+			</div>
+		</article>
 	);
 }
 
-/** Things waiting for the owner: questions from jobs, plans, verification, summaries. */
+/** One line of the list: open dot, kind, sender, title, first line, age, and the state of a handled one. What waits for the owner is in the "Needs you" group, so its rows say no more. */
+function InboxRow({ item, selected, onSelect }: { item: InboxItem; selected: boolean; onSelect: () => void }) {
+	const { t } = useTranslation("activity");
+	const Icon = ICONS[item.kind] ?? Bell;
+	const open = item.status === "open";
+	const waits = needsYou(item);
+	const ref = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (selected) ref.current?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
+	return (
+		<li>
+			<button
+				ref={ref}
+				type="button"
+				aria-current={selected ? "true" : undefined}
+				onClick={onSelect}
+				className={cn(
+					"grid w-full grid-cols-[0.5rem_2rem_minmax(0,1fr)_auto] items-start gap-x-3 border-b border-line px-3 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+					selected && "bg-primary/10 hover:bg-primary/15",
+				)}
+			>
+				<span aria-hidden className={cn("mt-3.5 size-2 rounded-full", open && "bg-primary")} />
+				<span aria-hidden className={cn("mt-0.5 flex size-8 items-center justify-center rounded-full", waits ? "bg-primary/15 text-primary" : "bg-surface-hover text-muted-foreground")}>
+					<Icon className="size-4" />
+				</span>
+				<span className="min-w-0">
+					{item.source && <span className="block truncate text-xs text-muted-foreground">{item.source}</span>}
+					<span className={cn("block truncate", open ? "font-semibold" : "font-medium text-muted-foreground")}>{item.title}</span>
+					<span className="block truncate text-sm text-muted-foreground">{item.answer ? t("inbox.answer", { answer: item.answer }) : snippet(item)}</span>
+				</span>
+				<span className="text-right text-xs text-muted-foreground">
+					<time dateTime={item.created_at} className="block whitespace-nowrap tabular-nums">
+						{timeAgo(item.created_at)}
+					</time>
+					{!open && <StateBadge state={item.status} className="mt-1" />}
+				</span>
+			</button>
+		</li>
+	);
+}
+
+/**
+ * The Inbox as a mailbox (docs/web-app.md, "Inbox"): status tabs, search, sender and kind filters; the list, with what
+ * waits for the owner first and the rest by day; the chosen item beside it, or on its own page on a narrow screen.
+ */
 export function InboxScreen() {
 	const { t } = useTranslation("activity");
-	// A notification opens its item; one already handled is found under "all".
-	const [params] = useSearchParams();
+	const [params, setParams] = useSearchParams();
 	const wanted = params.get("item");
+	const wide = useWide();
 	const [status, setStatus] = useState("open");
+	const [query, setQuery] = useState("");
+	const [kinds, setKinds] = useState<Set<string>>(new Set());
+	const [source, setSource] = useState("");
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["inbox", status], queryFn: () => endpoints.inbox(status) });
+	// A notification opens its item; one already handled is found under "all".
 	useEffect(() => {
 		if (wanted && status === "open" && data && !data.some((it) => it.id === wanted)) setStatus("all");
 	}, [wanted, status, data]);
-	return (
-		<Screen
-			title={t("inbox.title")}
-			subtitle={t("inbox.subtitle")}
-			toolbar={
+
+	const items = data ?? [];
+	const sources = useMemo(() => [...new Set(items.map((it) => it.source).filter((s): s is string => !!s))].sort(), [items]);
+	const q = query.trim().toLowerCase();
+	const shown = items.filter((it) => (!kinds.size || kinds.has(it.kind)) && (!source || it.source === source) && (!q || [it.title, it.summary, it.body, it.source, it.answer].some((x) => x?.toLowerCase().includes(q))));
+	const filtering = !!q || kinds.size > 0 || !!source;
+	const groups = [
+		{ id: "needsYou" as const, items: shown.filter(needsYou) },
+		...(["today", "yesterday", "earlier"] as const).map((d) => ({ id: d, items: shown.filter((it) => !needsYou(it) && dayOf(it.created_at) === d) })),
+	].filter((g) => g.items.length);
+	const ordered = groups.flatMap((g) => g.items);
+	// Beside the list the first item is open; on a narrow screen the list shows until one is chosen.
+	const selected = ordered.find((it) => it.id === wanted) ?? (wide ? ordered[0] : undefined);
+	const select = (id?: string) => setParams(id ? { item: id } : {}, { replace: wide });
+	const clear = () => (setQuery(""), setKinds(new Set()), setSource(""));
+	const toggleKind = (k: string) =>
+		setKinds((s) => {
+			const next = new Set(s);
+			if (!next.delete(k)) next.add(k);
+			return next;
+		});
+	const count = (k: string) => items.filter((it) => it.kind === k).length;
+
+	const filters = (
+		<div className="space-y-3">
+			<div className="flex flex-wrap items-center gap-2">
 				<Tabs value={status} onValueChange={setStatus}>
 					<TabsList>
 						<TabsTrigger value="open">{t("inbox.tabs.open")}</TabsTrigger>
@@ -171,22 +275,88 @@ export function InboxScreen() {
 						<TabsTrigger value="all">{t("inbox.tabs.all")}</TabsTrigger>
 					</TabsList>
 				</Tabs>
-			}
-		>
+				<label className="relative min-w-0 flex-1 basis-48 sm:max-w-xs">
+					<Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+					<Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("inbox.search")} aria-label={t("inbox.search")} className="pl-9" />
+				</label>
+				{sources.length > 1 && (
+					<Select value={source} onValueChange={setSource} aria-label={t("inbox.fromLabel")} className="w-auto max-w-56" options={[{ value: "", label: t("inbox.fromAnyone") }, ...sources.map((s) => ({ value: s, label: t("inbox.from", { source: s }) }))]} />
+				)}
+			</div>
+			<div role="group" aria-label={t("inbox.kindLabel")} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6">
+				{KINDS.filter((k) => count(k) || kinds.has(k)).map((k) => {
+					const Icon = ICONS[k]!;
+					return (
+						<button
+							key={k}
+							type="button"
+							aria-pressed={kinds.has(k)}
+							onClick={() => toggleKind(k)}
+							className={cn("inline-flex h-9 shrink-0 items-center gap-1.5 rounded-control border px-3 text-sm transition-colors", kinds.has(k) ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:bg-surface-hover hover:text-foreground")}
+						>
+							<Icon className="size-4" />
+							{t(`inbox.kinds.${k}`)}
+							<span className="text-xs tabular-nums opacity-70">{count(k)}</span>
+						</button>
+					);
+				})}
+				{filtering && (
+					<Button type="button" variant="link" size="sm" className="shrink-0" onClick={clear}>
+						{t("inbox.clearFilters")}
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+
+	const list = (
+		<nav aria-label={t("inbox.listLabel")} className="surface-card overflow-hidden rounded-xl lg:sticky lg:top-44 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto">
+			{groups.map((g) => (
+				<section key={g.id} aria-labelledby={`inbox-group-${g.id}`}>
+					<h2 id={`inbox-group-${g.id}`} className={cn("sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-card px-3 py-2 text-xs font-semibold", g.id === "needsYou" ? "text-primary" : "text-muted-foreground")}>
+						{t(`inbox.groups.${g.id}`)}
+						<span className="tabular-nums opacity-70">{g.items.length}</span>
+					</h2>
+					<ul>
+						{g.items.map((it) => (
+							<InboxRow key={it.id} item={it} selected={it.id === selected?.id} onSelect={() => select(it.id)} />
+						))}
+					</ul>
+				</section>
+			))}
+		</nav>
+	);
+
+	return (
+		<Screen title={t("inbox.title")} subtitle={t("inbox.subtitle")} toolbar={filters}>
 			{isLoading ? (
 				<Loading />
 			) : error ? (
 				<ErrorState error={error} onRetry={() => refetch()} />
-			) : !data?.length ? (
+			) : !items.length ? (
 				<Empty icon={<Inbox />} title={status === "open" ? t("inbox.emptyOpen") : t("inbox.empty")}>
 					{status === "open" ? t("inbox.emptyOpenHint") : null}
 				</Empty>
-			) : (
-				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,36rem),1fr))] items-start gap-3">
-					{data.map((it) => (
-						<InboxCard key={it.id} item={it} highlighted={it.id === wanted} />
-					))}
+			) : !shown.length ? (
+				<Empty icon={<Search />} title={t("inbox.noMatch")}>
+					<Button variant="outline" onClick={clear}>
+						{t("inbox.clearFilters")}
+					</Button>
+				</Empty>
+			) : wide ? (
+				<div className="grid grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)] items-start gap-6">
+					{list}
+					<div className="surface-card min-w-0 rounded-xl p-6 xl:p-8">{selected && <InboxItemView key={selected.id} item={selected} />}</div>
 				</div>
+			) : selected ? (
+				<div className="space-y-4">
+					<Button variant="ghost" size="sm" className="-ml-2" onClick={() => select()}>
+						<ArrowLeft /> {t("inbox.back")}
+					</Button>
+					<InboxItemView key={selected.id} item={selected} />
+				</div>
+			) : (
+				list
 			)}
 		</Screen>
 	);

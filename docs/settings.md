@@ -63,7 +63,7 @@ Fields stop printing the config path under the label. The page has one **Technic
 
 A live audit of `388e531` found the one long page (15 sections, 17 Save bars, about 11,600 px on a desktop, 15,000 px on a phone) hard to use. Its section bar was clipped, search missed providers and models, the model roles were five 21-row checklists, and several controls had no name or a tiny target. The owner chose groups with their own address, the floating Chat button hidden on Settings, and the Fraunces screen title kept (it is the look of every screen).
 
-**Six groups**, each at its own address, picked from a list on the left on a desktop and a row of tabs on a phone (the current one scrolled into view):
+**Six groups**, each at its own address, picked from a row of tabs under the title, on every screen size (the current one scrolled into view where the row scrolls). Until 2026-11-30 a desktop had a list of groups on the left; beside the app's own sidebar that made two navigation columns, so the owner chose the tabs (the same day). The content is one column of at most 64rem (#14).
 
 | Group | Address | Sections |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 
 - Each group's entry shows how many of its things need attention.
 - Every section stays mounted, so an unsaved draft survives a change of group, and a link to any part of Settings works: `/settings#service-jellyfin`, `#plugin-<id>`, `#field-<setting>` open the group that holds it and scroll there. Doctor's and Status's actions do the same.
-- **Search and "Needs attention" look through every group.** While either is on, the page shows the matches of all groups, each under its group's name, and the group list shows each group's number of matches. The section bar of 15 links is gone.
+- **Search and "Needs attention" look through every group.** While either is on, the page shows the matches of all groups, each under its group's name, and the tabs show each group's number of matches. The section bar of 15 links is gone.
 - **What search finds**, besides labels and help: a provider by its name (Providers), a model by its name (in the roles that list it, and in "Add model"), a plugin by its readable name, a proxy service by its name.
 - **Nothing found** says "No setting matches". It mentions "Needs attention" only while that filter is on.
 
@@ -87,7 +87,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - **Providers**: once one is signed in, the others are folded behind "Connect another provider". Signing in to a provider happens in the provider's row, not in a dialog, as a service's key is entered in its card.
 - No capability, speed or cost hints: Reelix does not know them for pi's models, and a guess would mislead.
 
-**Saving.** A form with unsaved changes keeps its Save bar stuck to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers.
+**Saving.** A form's Save bar shows only once something in it changed (or saving failed): no idle bar under every form (#15, 2026-11-30). With unsaved changes it sticks to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers.
 
 **Plugins (#9).**
 - A plugin shows its readable name (its locale's `name`; the id is a Technical detail).
@@ -105,6 +105,12 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - No text uses a faded muted colour (the sidebar's "Conversations" heading and times were 4.1:1); muted text is the theme's `--muted-fg` (7:1 on Marquee).
 - The phone's Inbox count is 11 px.
 - The floating Chat button is hidden on Settings; Chat is first in the sidebar, and "Ask about this" still opens the chat.
+
+**Controls that follow the theme (#11, #13, 2026-11-30).**
+- **Choices** (a role, the reasoning effort, the translator, a per-service proxy, a plugin's options, and the same elsewhere in the app) are one shared control (`components/ui/select.tsx`). With a mouse its open list is drawn in the theme: surface, text, the highlighted and the chosen row (with a check); keyboard, type-ahead and Escape work and focus returns to the field. On a touch screen it is the phone's own picker. Its chevron sits inside the field.
+- **Folded parts** (`<details>`) all show the same chevron, pointing right when shut and down when open, and the whole heading is the target, with a focus ring. A folded part inside a card is a line and a heading, not another box.
+- **Check boxes and radio buttons** take the theme's colour and a focus ring; Settings' check boxes are the shared one (20 px, in a row of at least 44 px).
+- **The hand cursor** is on everything that can be clicked (buttons, tabs, menu items, chips, rows, switches, folded headings, choices, labelled check boxes), never on a disabled control; text fields keep the I-beam.
 
 ## Credentials
 
@@ -167,6 +173,15 @@ The rules:
 - "Run in a process of its own" moves under Advanced (below, Plugin cards) and is not shown open on every card.
 
 ## Services: one card per connection
+
+**Connections: summary first (#14, #15, 2026-11-30).** A live audit of `276a1ae` found Connections 7,145 px tall on a desktop: every card open with its whole form, an idle Save bar under each, "How it runs" and Technical details on every plugin, and four or five boxes inside each other. Now:
+- **Each card is one line** until opened: the connection's name, its state badge and the effect of that state, with a chevron. A card that needs attention, one holding what a search found, and one a link or Doctor's action points at, opens by itself; the owner can open or fold any card. A folded card keeps its unsaved changes.
+- **The cards are the boxes.** The Services section draws no card around them, and inside a card a folded part is a line, a list's entries are separated by lines, not boxes.
+- **One column**, at any width: the cards were two to a row from 1800 px, and short cards beside tall ones left holes of up to 775 px.
+- **A field inside a list's entry** (a Jackett server's address and key) puts its label above the field: a second label column left the field about 127 px and pushed Remove out of the card. A stored secret's Replace and Remove wrap instead of overflowing. On a phone a path map's Remove sits beside its row's first label.
+- **How it runs and Technical details** of a connection's plugin show only with "Technical details" on.
+- **Doctor's details** (a raw .NET stack trace from Jackett) scroll in a box at most 14rem tall instead of widening the page.
+- **Badges** are 12 px. A subtitle site without its key says "no key added yet" (muted), not "needs an account" in warning colours above an "optional" key field: the site needs a key to be used; the connection works without it.
 
 **Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, tracker accounts (docs/sites.md), magpie. A card holds:
 - the address and credentials (the plugin's settings form and secrets, which today live under Plugins);

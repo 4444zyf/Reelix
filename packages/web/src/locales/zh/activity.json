@@ -63,7 +63,29 @@
 		"empty": "这里什么都没有",
 		"emptyOpenHint": "后台任务需要你做决定时会显示在这里（如已绑定，也会发到 Telegram）。",
 		"viewOriginal": "查看原问题",
-		"technicalDetails": "技术详情"
+		"technicalDetails": "技术详情",
+		"search": "搜索收件箱",
+		"fromLabel": "来源",
+		"fromAnyone": "所有来源",
+		"kindLabel": "类型",
+		"clearFilters": "清除筛选",
+		"noMatch": "没有符合筛选的条目",
+		"listLabel": "收件箱条目",
+		"back": "返回收件箱",
+		"kinds": {
+			"question": "问题",
+			"plan": "计划",
+			"verification": "验证",
+			"proposal": "提议",
+			"summary": "摘要",
+			"notice": "通知"
+		},
+		"groups": {
+			"needsYou": "待你处理",
+			"today": "今天",
+			"yesterday": "昨天",
+			"earlier": "更早"
+		}
 	},
 	"browser": {
 		"title": "浏览器",

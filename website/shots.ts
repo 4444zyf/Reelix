@@ -160,7 +160,7 @@ const shots: Record<string, () => Promise<void>> = {
 	async library() {
 		for (let i = 0; i < 40; i++) {
 			await go("/library");
-			if (await page.locator('a[href^="/library/"]:not([href="/library/adopt"])').count()) break;
+			if (await page.locator('a[href^="/library/"]:not([href="/library/adopt"]):not([href="/library/register"])').count()) break;
 			await page.waitForTimeout(5_000);
 		}
 		await save("library");
@@ -168,7 +168,7 @@ const shots: Record<string, () => Promise<void>> = {
 	async title() {
 		await go("/library");
 		// Opened by its address: a poster can be covered while the wall settles, which makes a click wait forever.
-		const href = await page.locator('a[href^="/library/"]:not([href="/library/adopt"])').first().getAttribute("href");
+		const href = await page.locator('a[href^="/library/"]:not([href="/library/adopt"]):not([href="/library/register"])').first().getAttribute("href");
 		await go(href ?? "/library");
 		await save("title");
 	},

@@ -33,10 +33,7 @@
 		"untracked_one": "{{count}} dossier de la bibliothèque n’est pas suivi par Reelix",
 		"untracked_many": "{{count}} de dossiers de la bibliothèque ne sont pas suivis par Reelix",
 		"untracked_other": "{{count}} dossiers de la bibliothèque ne sont pas suivis par Reelix",
-		"askAdopt": "Demander à l’agent de les adopter",
-		"askAdoptPrompt_one": "Il y a {{count}} dossier non suivi dans la bibliothèque ({{examples}}). Merci de l’identifier et de l’adopter.",
-		"askAdoptPrompt_many": "Il y a {{count}} de dossiers non suivis dans la bibliothèque (par exemple {{examples}}). Merci de les identifier et de les adopter.",
-		"askAdoptPrompt_other": "Il y a {{count}} dossiers non suivis dans la bibliothèque (par exemple {{examples}}). Merci de les identifier et de les adopter."
+		"register": "Les associer et les enregistrer"
 	},
 	"title": {
 		"fallbackTitle": "Titre",
@@ -118,33 +115,55 @@
 			}
 		}
 	},
-	"adopt": {
-		"title": "Adopter les téléchargements existants",
-		"subtitle": "Torrents déjà présents dans le client de téléchargement, identifiés et planifiés. Rien n’est lié avant votre approbation.",
+	"review": {
 		"scan": "Analyser",
 		"scanAgain": "Analyser à nouveau",
 		"scanNow": "Analyser maintenant",
 		"scanFailed": "Échec de l’analyse",
 		"approve": "Approuver ({{n}})",
-		"adopted": "Adoptés",
-		"notAdopted": "Non adoptés",
-		"nothing": "Rien à adopter",
 		"noScan": "Aucune analyse pour l’instant",
-		"scanHint": "Recherchez dans le client de téléchargement les torrents que Reelix ne suit pas encore. Cela peut prendre du temps pour un gros client.",
 		"summary": "Sûrs (cochés) : {{confident}}, incertains : {{uncertain}}, appliqués : {{applied}}. Les lignes incertaines doivent recevoir un titre avant de pouvoir être cochées.",
-		"rowAria": "Adopter la ligne {{n}}",
 		"titleUnknown": "titre inconnu",
 		"confident": "sûr",
 		"uncertain": "incertain",
-		"incomplete": "incomplet",
 		"videos_one": "{{count}} vidéo",
 		"videos_many": "{{count}} de vidéos",
 		"videos_other": "{{count}} vidéos",
-		"showPlan": "Afficher le plan",
-		"hidePlan": "Masquer le plan",
-		"rowPrompt": "À propos de la ligne d’adoption n° {{n}} « {{name}} » (analyse {{scan}}) : ",
 		"setTitle": "Définir le titre",
 		"titleIdPlaceholder": "Identifiant du titre, par ex. tv:1399 ou movie:603",
 		"notSet": "Non défini"
+	},
+	"adopt": {
+		"title": "Adopter les téléchargements existants",
+		"subtitle": "Torrents déjà présents dans le client de téléchargement, identifiés et planifiés. Rien n’est lié avant votre approbation.",
+		"done": "Adoptés",
+		"notDone": "Non adoptés",
+		"nothing": "Rien à adopter",
+		"scanHint": "Recherchez dans le client de téléchargement les torrents que Reelix ne suit pas encore. Cela peut prendre du temps pour un gros client.",
+		"rowAria": "Adopter la ligne {{n}}",
+		"incomplete": "incomplet",
+		"showPlan": "Afficher le plan",
+		"hidePlan": "Masquer le plan",
+		"rowPrompt": "À propos de la ligne d’adoption n° {{n}} « {{name}} » (analyse {{scan}}) : "
+	},
+	"register": {
+		"title": "Enregistrer les dossiers existants de la bibliothèque",
+		"subtitle": "Dossiers déjà dans la bibliothèque que Reelix ne suit pas, associés à des titres. Approuver les enregistre là où ils sont : rien ne change sur le disque.",
+		"done": "Enregistrés",
+		"notDone": "Non enregistrés",
+		"nothing": "Aucun dossier non suivi",
+		"scanHint": "Associez les dossiers non suivis de la bibliothèque à des titres, par les identifiants du serveur multimédia, les fichiers .nfo, les balises des dossiers, ou le nom et l’année.",
+		"rowAria": "Enregistrer la ligne {{n}}",
+		"showPlan": "Afficher les fichiers",
+		"hidePlan": "Masquer les fichiers",
+		"rowPrompt": "À propos de la ligne d’enregistrement n° {{n}} « {{name}} » (analyse {{scan}}) : ",
+		"conflict": "conflit",
+		"how": {
+			"media_server": "identifié par le serveur multimédia",
+			"nfo": "identifié par son .nfo",
+			"tag": "identifié par la balise du dossier",
+			"name_year": "identifié par le nom et l’année",
+			"settled": "titre défini à la main"
+		}
 	}
 }

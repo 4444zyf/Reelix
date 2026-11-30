@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type {
 	AdoptScan,
+	RegisterScan,
 	ChatChannelInfo,
 	PlayTarget,
 	PluginActionResult,
@@ -181,6 +182,7 @@ export const endpoints = {
 	subtitleList: (title_id: string) => op<PlacedSubtitle[]>("subtitle.list", { title_id }),
 	follows: (all = true) => op<FollowRow[]>("follow.list", { all }),
 	adoptShow: () => op<AdoptScan>("adopt.show"),
+	registerShow: () => op<RegisterScan>("library.register.show"),
 	skills: () => op<Skill[]>("skills.list"),
 
 	browserTabs: () => api<BrowserTab[]>("/api/plugins/browser/tabs"),

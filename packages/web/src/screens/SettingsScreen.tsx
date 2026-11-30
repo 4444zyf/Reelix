@@ -21,6 +21,7 @@ import { Services } from "../components/settings/Services";
 import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Select } from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
 import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
@@ -236,35 +237,21 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 				})}
 				<Row label={t("models.testRole")} htmlFor="test-role" help={t("models.testRoleHelp")}>
 					<div className="flex flex-wrap items-start gap-2">
-						<select id="test-role" value={testRole} onChange={(e) => setTestRole(e.target.value as (typeof ROLES)[number])} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
-							{ROLES.map((r) => (
-								<option key={r} value={r}>
-									{t(`models.role.${r}`)}
-								</option>
-							))}
-						</select>
+						<Select id="test-role" value={testRole} onValueChange={(v) => setTestRole(v as (typeof ROLES)[number])} className="w-auto max-w-full sm:w-56" options={ROLES.map((r) => ({ value: r, label: t(`models.role.${r}`) }))} />
 						<ModelTest key={testRole} role={testRole} disabled={!available.length} className="min-w-0 flex-1" />
 					</div>
 				</Row>
 				<Row label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
-					<select id="models.thinking" value={(draft.get("models.thinking") as string | undefined) ?? ""} onChange={(e) => draft.set("models.thinking", e.target.value || undefined)} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
-						<option value="">{t("field.notSet")}</option>
-						{(["off", "minimal", "low", "medium", "high"] as const).map((v) => (
-							<option key={v} value={v}>
-								{t(`models.thinkingLevel.${v}`)}
-							</option>
-						))}
-					</select>
+					<Select
+						id="models.thinking"
+						value={(draft.get("models.thinking") as string | undefined) ?? ""}
+						onValueChange={(v) => draft.set("models.thinking", v || undefined)}
+						options={[{ value: "", label: t("field.notSet") }, ...(["off", "minimal", "low", "medium", "high"] as const).map((v) => ({ value: v, label: t(`models.thinkingLevel.${v}`) }))]}
+					/>
 				</Row>
 				<Row label={t("models.translator")} htmlFor="translator" help={t("models.translatorHelpShort")} technical="translator" error={draft.errors.translator}>
 					{translators.data ? (
-						<select id="translator" value={(draft.get("translator") as string | undefined) ?? translators.data.active} onChange={(e) => draft.set("translator", e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
-							{translators.data.providers.map((p) => (
-								<option key={p.id} value={p.id}>
-									{p.label}
-								</option>
-							))}
-						</select>
+						<Select id="translator" value={(draft.get("translator") as string | undefined) ?? translators.data.active} onValueChange={(v) => draft.set("translator", v)} options={translators.data.providers.map((p) => ({ value: p.id, label: p.label }))} />
 					) : (
 						<Spinner />
 					)}
@@ -458,14 +445,13 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 							<div className="space-y-2">
 								{rows.map((r, i) => (
 									<div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-										<select aria-label={t("advanced.service")} value={r.service} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, service: e.target.value } : x)))} className="h-10 rounded-md border border-input bg-background px-2 text-sm">
-											<option value="">{t("advanced.chooseService")}</option>
-											{[...known, ...(r.service && !known.some((s) => s.id === r.service) ? [{ id: r.service, label: r.service }] : [])].map((s) => (
-												<option key={s.id} value={s.id}>
-													{s.label}
-												</option>
-											))}
-										</select>
+										<Select
+											aria-label={t("advanced.service")}
+											value={r.service}
+											placeholder={t("advanced.chooseService")}
+											onValueChange={(v) => setRows(rows.map((x, n) => (n === i ? { ...x, service: v } : x)))}
+											options={[...known, ...(r.service && !known.some((s) => s.id === r.service) ? [{ id: r.service, label: r.service }] : [])].map((s) => ({ value: s.id, label: s.label }))}
+										/>
 										<Input aria-label={t("proxy.url")} value={r.proxy} placeholder={t("advanced.noProxy")} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, proxy: e.target.value } : x)))} />
 										<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("pathMap.remove")} onClick={() => setRows(rows.filter((_, n) => n !== i))}>
 											<Trash2 />
@@ -863,15 +849,16 @@ function useGroupCounts(body: React.RefObject<HTMLDivElement | null>, filtering:
 	return counts;
 }
 
-function GroupLinks({ active, counts, filtering, onPick, className, tabs }: { active: GroupId; counts: Record<string, number>; filtering: boolean; onPick: (g: GroupId) => void; className?: string; tabs?: boolean }) {
+/** The six groups as one row of tabs under the title (docs/settings.md): no second column beside the app's sidebar. */
+function GroupTabs({ active, counts, filtering, onPick }: { active: GroupId; counts: Record<string, number>; filtering: boolean; onPick: (g: GroupId) => void }) {
 	const { t } = useTranslation("settings");
 	const ref = useRef<HTMLElement>(null);
-	// On a phone the current tab is scrolled into view.
+	// Where the row scrolls (a phone), the current tab is kept in view.
 	useEffect(() => {
-		if (tabs) ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
-	}, [active, tabs]);
+		ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+	}, [active]);
 	return (
-		<nav ref={ref} aria-label={t("groups.label")} className={className}>
+		<nav ref={ref} aria-label={t("groups.label")} className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6">
 			{GROUPS.map(({ id, icon: Icon }) => {
 				const n = counts[id] ?? 0;
 				const current = !filtering && id === active;
@@ -901,7 +888,7 @@ function GroupLinks({ active, counts, filtering, onPick, className, tabs }: { ac
 				);
 			})}
 			{/* A scrolled row of tabs keeps room after its last one. */}
-			{tabs && <span aria-hidden className="w-2 shrink-0" />}
+			<span aria-hidden className="w-2 shrink-0" />
 		</nav>
 	);
 }
@@ -910,7 +897,7 @@ function Toolbar({ view, setView, groups }: { view: SettingsView; setView: (v: S
 	const { t } = useTranslation("settings");
 	return (
 		<div className="space-y-2">
-			<div className="flex flex-wrap items-center gap-2">
+			<div className="flex max-w-5xl flex-wrap items-center gap-2">
 				<label className="relative min-w-0 flex-1 basis-56">
 					<Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 					<Input type="search" value={view.query} onChange={(e) => setView({ ...view, query: e.target.value })} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="h-10 pl-9" />
@@ -958,12 +945,22 @@ export function SettingsScreen() {
 		window.addEventListener(GO_TO, on);
 		return () => window.removeEventListener(GO_TO, on);
 	});
+	// What it goes to may be folded (a Connections card opens itself on the same event): wait a few frames for it.
 	useEffect(() => {
-		const el = pending ? document.getElementById(pending) : null;
-		if (!el || el.closest("[hidden]")) return;
-		setPending(undefined);
-		el.scrollIntoView({ behavior: "smooth", block: "start" });
-		el.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
+		if (!pending) return;
+		let frame = 0;
+		let tries = 0;
+		const go = () => {
+			const el = document.getElementById(pending);
+			if (el && !el.closest("[hidden]")) {
+				setPending(undefined);
+				el.scrollIntoView({ behavior: "smooth", block: "start" });
+				el.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
+			} else if (++tries < 30) frame = requestAnimationFrame(go);
+			else setPending(undefined);
+		};
+		go();
+		return () => cancelAnimationFrame(frame);
 	}, [pending, active, filtering]);
 	// A link to a part of the page (/settings#service-qbittorrent) lands there once it has loaded (cards load their own data).
 	useEffect(() => {
@@ -997,7 +994,7 @@ export function SettingsScreen() {
 		),
 		connections: (
 			<>
-				<Section id="services" icon={<Plug />} title={t("services.title")} description={t("services.descriptionCards")}>
+				<Section bare id="services" icon={<Plug />} title={t("services.title")} description={t("services.descriptionCards")}>
 					<Services config={c} />
 				</Section>
 				<ProxySection config={c} />
@@ -1038,7 +1035,7 @@ export function SettingsScreen() {
 		<Screen
 			title={t("title")}
 			subtitle={t("subtitle")}
-			toolbar={<Toolbar view={view} setView={setView} groups={<GroupLinks tabs active={active} counts={counts} filtering={filtering} onPick={pick} className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:hidden" />} />}
+			toolbar={<Toolbar view={view} setView={setView} groups={<GroupTabs active={active} counts={counts} filtering={filtering} onPick={pick} />} />}
 		>
 			{config.isLoading ? (
 				<Loading />
@@ -1046,8 +1043,8 @@ export function SettingsScreen() {
 				<ErrorState error={config.error} onRetry={() => config.refetch()} />
 			) : (
 				<SettingsViewProvider value={view}>
-					<div className="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:items-start md:gap-6">
-						<GroupLinks active={active} counts={counts} filtering={filtering} onPick={pick} className="hidden gap-0.5 md:sticky md:top-36 md:grid" />
+					{/* One readable column, however wide the screen (#14). */}
+					<div className="max-w-5xl">
 						<div ref={body} className="min-w-0 space-y-8">
 							{GROUPS.map((g) => (
 								<div key={g.id} data-group={g.id} hidden={!filtering && g.id !== active} className="scroll-mt-40 space-y-4">

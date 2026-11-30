@@ -85,7 +85,7 @@
 			"what": "Where subtitles come from. Sites without an account work as they are; an account adds more downloads a day.",
 			"off": "Subtitles are not searched until it is on.",
 			"ready": "ready",
-			"needsKey": "needs an account",
+			"noKey": "no key added yet",
 			"notUsed": "not in your list",
 			"limit": "Daily limit reached until {{until}}",
 			"site": {

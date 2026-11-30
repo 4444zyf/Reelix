@@ -46,6 +46,16 @@
 		"reviewThread": "Adopter des téléchargements existants ({{date}})",
 		"reviewPrompt": "Passons en revue ensemble l’analyse d’adoption {{scan}} : montrez-moi les lignes incertaines (reelix adopt show) et aidez-moi à trancher."
 	},
+	"register": {
+		"title_one": "Enregistrer {{count}} dossier existant de la bibliothèque",
+		"title_many": "Enregistrer {{count}} de dossiers existants de la bibliothèque",
+		"title_other": "Enregistrer {{count}} dossiers existants de la bibliothèque",
+		"body": "{{confident}} peuvent être enregistrés maintenant, là où ils sont ; {{unsure}} demandent une décision. Rien ne change sur le disque. Consultez le tableau.",
+		"approveAll": "Approuver tous les cas sûrs",
+		"reviewInChat": "Voir dans la discussion",
+		"reviewThread": "Enregistrer les dossiers existants de la bibliothèque ({{date}})",
+		"reviewPrompt": "Passons en revue ensemble l’analyse d’enregistrement {{scan}} : montrez-moi les lignes incertaines et les conflits (reelix library register show) et aidez-moi à trancher. Rien ne doit changer sur le disque."
+	},
 	"nightly": {
 		"title": "Résumé du matin {{date}}",
 		"backedUp": "Base de données et réglages sauvegardés.",

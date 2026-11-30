@@ -8,6 +8,7 @@ import "../subtitles/pipeline.ts";
 import "../anime.ts";
 import "../follows.ts";
 import "../adopt.ts";
+import "../library-register.ts";
 import "../themes.ts";
 import "../plugins.ts";
 import "../proposals.ts";

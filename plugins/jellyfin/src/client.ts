@@ -7,6 +7,8 @@ export type JellyfinItem = {
 	Type: string;
 	ProductionYear?: number;
 	ProviderIds?: Record<string, string>;
+	/** A film's file or a show's folder, asked for with `Fields=Path`. */
+	Path?: string;
 	SeriesId?: string;
 	SeriesName?: string;
 	ParentIndexNumber?: number;
