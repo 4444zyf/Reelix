@@ -1,3 +1,4 @@
+import i18n from "../../lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, FolderOpen, Plus, Trash2, Undo2 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
@@ -419,3 +420,6 @@ export function FolderCheck({ path }: { path: string }) {
 	if (!state || state.kind === "ok") return null;
 	return <p className="text-xs text-warning">{t(`pathMap.check.${state.kind}`, { path: state.hint })}</p>;
 }
+
+/** A daily cap in dollars for a sentence: "$5", or "no limit" for 0 (#23). */
+export const usdCap = (cap: number | undefined) => (cap ? i18n.t("settings:limits.usd", { n: cap }) : i18n.t("settings:limits.noCap"));

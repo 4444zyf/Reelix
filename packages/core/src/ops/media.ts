@@ -378,15 +378,21 @@ defineOperation({
 
 defineOperation({
 	name: "download.status",
-	summary: "Progress and state of Reelix's downloads (or one by hash)",
+	summary: "Progress and state of Reelix's downloads: one by hash, one title's, or every title's",
+	description: "In a conversation about one title, without hash or title_id, only that title's downloads are listed; pass all_titles=true when the owner asks about downloads in general.",
 	effect: "read",
 	tool: "download_status",
-	input: Type.Object({ hash: Type.Optional(Type.String()), all: Type.Optional(Type.Boolean()) }),
+	input: Type.Object({
+		hash: Type.Optional(Type.String()),
+		title_id: Type.Optional(Type.String({ description: "only this title's downloads" })),
+		all_titles: Type.Optional(Type.Boolean({ description: "every title's downloads, also in a conversation about one title" })),
+		all: Type.Optional(Type.Boolean({ description: "include removed and gone downloads older than three days" })),
+	}),
 	positional: ["hash"],
 	async run(ctx, i) {
 		let hash = i.hash;
 		if (hash && hash.length < 40) hash = (ctx.app.db.prepare("SELECT hash FROM downloads WHERE hash LIKE ?").get(hash.toLowerCase() + "%") as { hash: string } | undefined)?.hash ?? hash;
-		return listDownloads(ctx.app, { hash, all: i.all });
+		return listDownloads(ctx.app, { hash, all: i.all, title_id: hash || i.all_titles ? undefined : i.title_id?.trim() || undefined });
 	},
 	toText: (o: any[]) => (o.length ? `hash | state | progress | title | name\n${o.map(downloadLine).join("\n")}` : "No downloads."),
 });

@@ -126,7 +126,7 @@ test("B2: in a conversation Reelix asks the owner, once, for exactly that change
 		assert.equal(asked.length, 2, "ordinary settings are not asked about");
 		answer = "no";
 		assert.match((await setting(tc, "limits.background_daily_usd", 50, "c4")).content[0].text, /declined/, "the agent's own limits are asked about");
-		assert.equal(app.config.limits.background_daily_usd, 1);
+		assert.equal(app.config.limits.background_daily_usd, 0, "the default (no limit) stands");
 	}));
 
 test("B2: a job asks through the Inbox and goes on after the owner's yes", () =>

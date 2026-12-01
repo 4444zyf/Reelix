@@ -13,7 +13,7 @@
 		"backgroundModel": "Modèle d’arrière-plan :",
 		"sameAsMain": "identique au principal",
 		"spendToday": "Dépenses en arrière-plan aujourd’hui :",
-		"spendValue": "{{usd}} $ / {{capUsd}} $ · {{tokens}} / {{capTokens}} jetons",
+		"spendValue": "{{usd}} $ / {{capUsd}} · {{tokens}} / {{capTokens}} jetons",
 		"jobs": "Tâches :",
 		"jobsValue": "{{running}} en cours · {{queued}} en file · {{parked}} en attente de vous",
 		"summary": "Résumé tel que l’agent le voit"
@@ -241,13 +241,16 @@
 		"nightlyAt": "Rangement nocturne à",
 		"timezone": "Fuseau horaire",
 		"pluginDailyUsd": "Budget quotidien de modèle par extension (USD)",
-		"pluginDailyUsdHelp": "Pour chaque extension qui utilise vos modèles, sauf si vous lui en fixez un sur sa page. Repart à minuit.",
+		"pluginDailyUsdHelp": "Pour chaque extension qui utilise vos modèles, sauf si vous lui en fixez un sur sa page. Repart à minuit. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
 		"suggestionsDailyUsd": "Budget quotidien de modèle de « Pour vous » (USD)",
-		"dailyHelp": "Une fois atteint, les tâches de fond s'arrêtent et reprennent le lendemain. Le chat n'est pas limité.",
-		"suggestionsHelp": "Pour les suggestions « Pour vous », dans la limite de fond.",
+		"dailyHelp": "Une fois atteint, les tâches de fond s'arrêtent et reprennent le lendemain. Le chat n'est pas limité. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
+		"suggestionsHelp": "Pour les suggestions « Pour vous », dans la limite de fond. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
 		"stalledHelp": "Un téléchargement sans progrès pendant cette durée est signalé comme bloqué.",
 		"trashHelp": "Les fichiers supprimés attendent ce délai dans la corbeille avant d'être effacés.",
-		"nightlyHelp": "Quand le rangement et le résumé nocturnes ont lieu."
+		"nightlyHelp": "Quand le rangement et le résumé nocturnes ont lieu.",
+		"unlimited": "Illimité",
+		"usd": "{{n}} $",
+		"noCap": "sans limite"
 	},
 	"agent": {
 		"editPrefsPrompt": "Montre-moi ma note de préférences, puis modifions-la : "
@@ -450,13 +453,14 @@
 		"setupStart": "Le configurer avec l'assistant",
 		"model": {
 			"title": "Vos modèles",
-			"spent": "Aujourd'hui : {{usd}} $ sur {{budget}} $ ({{tokens}} jetons). Repart à minuit.",
-			"spentUnmetered": "Aujourd'hui : {{usd}} $ ({{tokens}} jetons). Pas de limite propre ; la limite de fond ({{background}} $ par jour) s'applique toujours.",
+			"spent": "Aujourd'hui : {{usd}} $ sur {{budget}} ({{tokens}} jetons). Repart à minuit.",
+			"spentUnmetered": "Aujourd'hui : {{usd}} $ ({{tokens}} jetons). Pas de limite propre ; la limite de fond ({{background}} par jour) s'applique toujours.",
 			"reached": "Le budget est épuisé : ses appels de modèle attendent minuit.",
 			"unmetered": "Sans budget quotidien",
 			"budget": "Budget quotidien (USD)",
 			"save": "Enregistrer",
-			"roles": "Peut aussi utiliser les rôles :"
+			"roles": "Peut aussi utiliser les rôles :",
+			"unlimited": "Illimité"
 		},
 		"requirementMissing": "pas installé",
 		"requirementHas": "version {{version}} présente",

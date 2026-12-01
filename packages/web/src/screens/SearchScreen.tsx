@@ -25,13 +25,17 @@ const SORTS = [
 	{ value: "date", label: "search.sortDate" },
 ] as const;
 
-function Releases({ title }: { title: Title }) {
+/** `start`: the season and episode to search first, from the address (an episode's "Find releases" on the title page). */
+/** A whole number from the address, or nothing. */
+const whole = (v: string | null) => (v !== null && /^\d+$/.test(v) ? Number(v) : undefined);
+
+function Releases({ title, start }: { title: Title; start: { season?: number; episode?: number } }) {
 	const { t } = useTranslation(["media", "common"]);
 	const isShow = title.kind === "tv";
-	const [season, setSeason] = useState("");
-	const [episode, setEpisode] = useState("");
+	const [season, setSeason] = useState(isShow && start.season !== undefined ? String(start.season) : "");
+	const [episode, setEpisode] = useState(isShow && start.season !== undefined && start.episode !== undefined ? String(start.episode) : "");
 	const [sort, setSort] = useState("");
-	const [submitted, setSubmitted] = useState<{ season?: number; episode?: number; sort?: string }>({});
+	const [submitted, setSubmitted] = useState<{ season?: number; episode?: number; sort?: string }>(isShow && start.season !== undefined ? { season: start.season, episode: start.episode } : {});
 	const q = useQuery({
 		queryKey: ["releases", title.id, submitted],
 		queryFn: () => endpoints.releaseSearch({ title_id: title.id, ...submitted, limit: 50 }),
@@ -328,7 +332,7 @@ export function TrendsScreen() {
 				<div className="space-y-4">
 					<TitleCard title={resolved} />
 					{find.data?.how && <p className="text-xs text-muted-foreground">{t("search.matchedBy", { how: find.data.how })}</p>}
-					<Releases key={resolved.id} title={resolved} />
+					<Releases key={resolved.id} title={resolved} start={{ season: whole(params.get("season")), episode: whole(params.get("episode")) }} />
 				</div>
 			) : (
 				<div className="space-y-3">

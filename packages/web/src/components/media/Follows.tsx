@@ -33,10 +33,13 @@ function markOf(e: FollowEpisode): Mark {
 	return e.air_date && Date.parse(e.air_date) <= Date.now() ? "wanted" : "upcoming";
 }
 
-/** Where a follow stands: paused and finished are both "not active" in the record (design §5.7). */
+/**
+ * Where a follow stands: paused and finished are both "not active" in the record (design §5.7). Only a one-season
+ * follow finishes (a whole-show one waits for the next season), so a whole-show follow that is not active is paused.
+ */
 export function followState(f: FollowRow): "active" | "paused" | "finished" {
 	if (Number(f.active)) return "active";
-	return f.episodes.length > 0 && f.episodes.every((e) => e.state === "filed") ? "finished" : "paused";
+	return f.season != null && f.episodes.length > 0 && f.episodes.every((e) => e.state === "filed") ? "finished" : "paused";
 }
 
 function NextLine({ f }: { f: FollowRow }) {

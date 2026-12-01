@@ -1,4 +1,4 @@
-import { type Reelix, ReelixError, type Suggestions, makeSuggestions, readSuggestions, spentToday, suggestionsStale } from "@reelix/core";
+import { type Reelix, ReelixError, type Suggestions, makeSuggestions, overCap, readSuggestions, spentToday, suggestionsStale } from "@reelix/core";
 import type { ModelRouter } from "./models.ts";
 
 /*
@@ -9,7 +9,7 @@ import type { ModelRouter } from "./models.ts";
 
 let making: Promise<Suggestions> | undefined;
 
-const budgetUsed = (app: Reelix) => spentToday(app, "suggestions").usd >= app.config.limits.suggestions_daily_usd;
+const budgetUsed = (app: Reelix) => overCap(spentToday(app, "suggestions").usd, app.config.limits.suggestions_daily_usd);
 
 export function refreshSuggestions(app: Reelix, router: ModelRouter): Promise<Suggestions> {
 	// The day's budget is used up: the kept list stays until midnight.

@@ -61,5 +61,9 @@
 		"disabled": "disabled",
 		"applied": "applied",
 		"skipped": "skipped"
+	},
+	"number": {
+		"increase": "Increase",
+		"decrease": "Decrease"
 	}
 }

@@ -165,7 +165,8 @@
 		"checked": "已检查",
 		"checkedDetail": "已开始下载：{{grabbed}}。交给智能体：{{agent}}。暂未找到：{{nothing}}。",
 		"nothingDue": "没有到期的剧集。",
-		"notChecked": "检查失败"
+		"notChecked": "检查失败",
+		"refreshFailed_other": "{{count}} 个剧集列表无法从 TMDB 刷新；已检查已知的集。"
 	},
 	"downloads": {
 		"title": "下载",

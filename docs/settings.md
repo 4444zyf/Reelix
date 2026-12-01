@@ -317,7 +317,9 @@ The chat and the job record say which applied. When the next model in the owner'
 - **Per plugin, per day**: a plugin's own model use, inside the background limit.
 - **"For you" suggestions, per day.**
 
-A plugin page that says "no daily budget" now says "no limit of its own; the background limit (\$1/day) still applies". Shell time limits move to Advanced.
+Every one of them is **0 by default, shown as "Unlimited" beside the field**: 0 means no limit, and a positive value is a cap the owner opts into; dollars and tokens are checked separately (#23). Numbers use the theme's own stepper (− and +, ↑/↓, typing stays free), not the browser's spinner (#22).
+
+A plugin page that says "no daily budget" now says "no limit of its own; the background limit still applies", with that limit as set ("$5 a day", or "no limit"). Shell time limits move to Advanced.
 
 **Assistant.** Two sections that sound alike today become:
 - **Your preferences**: shows the preferences note (`/data/notes/preferences.md`) itself, editable in place, with "Edit in chat" as a second option. When no model is usable, the in-place editor is the only option.

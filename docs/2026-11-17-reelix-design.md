@@ -245,7 +245,7 @@ Notes are capped in size and loaded when a session starts.
 
 **Restarts.** Running turns, parked questions and job runs are all recorded in the database. On start-up Reelix marks interrupted turns as interrupted (and offers to continue them), reconciles unsettled ledger entries (§6.2), and re-queues interrupted job runs.
 
-**Spending cap (agreed in principle; details proposed).** pi reports the cost and token count of every model call. Reelix sums them per day for background work. Because subscription and token plans can report zero cost, the cap is set in both money and tokens. At the cap:
+**Spending cap (agreed in principle; details proposed).** pi reports the cost and token count of every model call. Reelix sums them per day for background work. Because subscription and token plans can report zero cost, the cap is set in both money and tokens, each checked on its own. **0 means no cap, and both are 0 by default** (#23, 2026-12-01): a cap is something the owner opts into. (Before, $1 and 2,000,000 tokens were the defaults and 0 stopped all background model use; every saved config.yaml holds them, so they cannot be told from a choice: the first start after the change sets limits still at those old defaults to 0, keeps any other value, and one Inbox notice names each limit it changed, to be set again if it was chosen, and explains a 0 the owner wrote.) At a cap:
 - no new background run that needs the model starts;
 - work that needs no model carries on (watching downloads, filing routine ones);
 - waiting jobs queue for the next day;
@@ -414,7 +414,7 @@ Optional. **(agreed)** The library folder is the truth. With a Jellyfin address 
 - **Episodes** unfold under the row into one inset block, by season, one mark per episode with its state in words in a legend: filed, grabbed, wanted (aired and being searched for), not aired yet.
 - **Actions** on a row: edit the instruction and the quick-accept pattern in place (one Save), pause or resume, stop following, ask about this. The same row, without the poster, is what a title's own page shows.
 - **The page** has tabs (Active, Paused and finished, All, each with its count), a search by show name, **Check now** (refresh the episode lists from TMDB and run what is due) and **Follow a show**, which opens the chat with the request started: following starts in the owner's words, and the agent is the one that finds the title.
-- A finished follow is one that is no longer active and has every episode filed; a paused one still has episodes to fetch.
+- A finished follow is a one-season follow that is no longer active and has every episode filed (Reelix ends those itself). Any other follow that is not active is paused, a whole-show follow between seasons too, so it can always be resumed.
 
 **After downtime.** A run is held on a lease that expires, so a run that crashed midway is taken up again and one that finished is never repeated. Missed checks run on the next start. (MoviePilot needed a fix for exactly this.)
 
@@ -651,7 +651,7 @@ plugins:                                       # services that are plugins; thei
   jackett:     { servers: [{ url: http://nas:9117 }] }
   telegram:    { api_url: … }                  # optional; the linked owner lives in the database
 models:      { main: …, background: … }
-limits:      { background_daily_usd: 1, background_daily_tokens: 2000000,
+limits:      { background_daily_usd: 0, background_daily_tokens: 0,     # 0: no cap
                shell_timeout_s: 120, stalled_after_h: 12 }
 ```
 

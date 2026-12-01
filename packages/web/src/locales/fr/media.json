@@ -181,7 +181,10 @@
 		"checked": "Vérifié",
 		"checkedDetail": "Lancés : {{grabbed}}. Laissés à l’agent : {{agent}}. Rien trouvé pour l’instant : {{nothing}}.",
 		"nothingDue": "Aucun épisode n’était attendu.",
-		"notChecked": "Non vérifié"
+		"notChecked": "Non vérifié",
+		"refreshFailed_one": "{{count}} liste d’épisodes n’a pas pu être actualisée depuis TMDB ; ses épisodes connus ont été vérifiés.",
+		"refreshFailed_many": "{{count}} listes d’épisodes n’ont pas pu être actualisées depuis TMDB ; leurs épisodes connus ont été vérifiés.",
+		"refreshFailed_other": "{{count}} listes d’épisodes n’ont pas pu être actualisées depuis TMDB ; leurs épisodes connus ont été vérifiés."
 	},
 	"downloads": {
 		"title": "Téléchargements",

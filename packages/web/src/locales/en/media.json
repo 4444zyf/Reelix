@@ -173,7 +173,9 @@
 		"checked": "Checked",
 		"checkedDetail": "Started: {{grabbed}}. Left to the agent: {{agent}}. Nothing found yet: {{nothing}}.",
 		"nothingDue": "No episode was due.",
-		"notChecked": "Not checked"
+		"notChecked": "Not checked",
+		"refreshFailed_one": "{{count}} episode list could not be refreshed from TMDB; its known episodes were checked.",
+		"refreshFailed_other": "{{count}} episode lists could not be refreshed from TMDB; their known episodes were checked."
 	},
 	"downloads": {
 		"title": "Downloads",

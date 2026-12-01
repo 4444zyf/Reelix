@@ -25,6 +25,9 @@ function freshFor(s: TmdbSeason, now: number): number {
 	return settled ? 30 * DAY : 12 * HOUR;
 }
 
+/** A season answer worth keeping: TMDB sometimes answers 200 with an error body, which must not replace a good copy. */
+const usable = (s: unknown): s is TmdbSeason => Array.isArray((s as TmdbSeason | null)?.episodes) && (s as TmdbSeason).episodes.every((e) => typeof e?.episode_number === "number");
+
 function toInfo(s: TmdbSeason, season: number): SeasonInfo {
 	return {
 		season,
@@ -43,11 +46,13 @@ export async function titleSeason(app: Reelix, t: Title, season: number): Promis
 	const tmdb = app.tmdb();
 	const key = [t.tmdb_id, season, tmdb.language] as const;
 	const row = app.db.prepare("SELECT json, fetched_at FROM tmdb_seasons WHERE tmdb_id = ? AND season = ? AND language = ?").get(...key) as { json: string; fetched_at: string } | undefined;
-	const cached = row ? json<TmdbSeason | null>(row.json, null) : null;
+	const kept = row ? json<unknown>(row.json, null) : null;
+	const cached = usable(kept) ? kept : null;
 	const now = Date.now();
 	if (cached && row && now - Date.parse(row.fetched_at) < freshFor(cached, now)) return toInfo(cached, season);
 	try {
 		const fresh = await tmdb.season(t.tmdb_id, season);
+		if (!usable(fresh)) throw new ReelixError("tmdb_bad_answer", `TMDB's answer for ${t.id} season ${season} has no episode list.`);
 		app.db
 			.prepare("INSERT INTO tmdb_seasons (tmdb_id, season, language, json, fetched_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tmdb_id, season, language) DO UPDATE SET json = excluded.json, fetched_at = excluded.fetched_at")
 			.run(...key, JSON.stringify(fresh), nowIso());

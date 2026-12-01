@@ -63,5 +63,9 @@
 		"disabled": "отключено",
 		"applied": "выполнено",
 		"skipped": "пропущено"
+	},
+	"number": {
+		"increase": "Увеличить",
+		"decrease": "Уменьшить"
 	}
 }

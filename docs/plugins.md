@@ -739,7 +739,7 @@ Reserved, with no code until a listener exists: `inbox.answered`, `download.adde
 
 **[new]** `ctx.model.complete` lets a plugin use the owner's models through the existing role routing. In MoviePilot fifteen plugins import the host's model helper from internals, with no accounting.
 
-- Each plugin has a daily budget in US dollars, set in Settings, with a small default. It resets at local midnight. When it is reached the call returns the outcome `unavailable` and the plugin's page says why.
+- Each plugin has a daily budget in US dollars, set in Settings; 0, the default, is no limit (#23). It resets at local midnight. When it is reached the call returns the outcome `unavailable` and the plugin's page says why.
 - Spend is recorded per plugin, including the agent turns its jobs run. (No core operation calls a model, so the operations a plugin runs spend none.)
 - A call has a size limit, and the role is `background` unless the owner allows another.
 - First user: `model-translator` (phase 6), which keeps translation's deliberate exemption from the cap as a setting on that plugin.

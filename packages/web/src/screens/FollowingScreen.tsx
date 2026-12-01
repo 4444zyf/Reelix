@@ -16,6 +16,7 @@ import { useChat } from "../lib/chat";
 import { titleLabel } from "../lib/utils";
 
 type Outcome = { result: "grabbed" | "needs_agent" | "nothing" | "error" };
+type CheckResult = { due: Outcome[]; refresh_errors: { follow: string; error: string }[] };
 
 /** Every followed show in one list (design §5.7): what was asked, where each episode stands, what comes next. */
 export function FollowingScreen() {
@@ -37,9 +38,10 @@ export function FollowingScreen() {
 	const check = async () => {
 		setChecking(true);
 		try {
-			const out = (await runOp<Outcome[]>("follow.check", { refresh: true })).output;
-			const n = (r: Outcome["result"]) => out.filter((o) => o.result === r).length;
-			toast({ title: t("following.checked"), description: out.length ? t("following.checkedDetail", { grabbed: n("grabbed"), agent: n("needs_agent"), nothing: n("nothing") + n("error") }) : t("following.nothingDue") });
+			const { due, refresh_errors } = (await runOp<CheckResult>("follow.check", { refresh: true })).output;
+			const n = (r: Outcome["result"]) => due.filter((o) => o.result === r).length;
+			const said = due.length ? t("following.checkedDetail", { grabbed: n("grabbed"), agent: n("needs_agent"), nothing: n("nothing") + n("error") }) : t("following.nothingDue");
+			toast({ title: t("following.checked"), description: refresh_errors.length ? `${said} ${t("following.refreshFailed", { count: refresh_errors.length })}` : said, variant: refresh_errors.length ? "destructive" : undefined });
 			await qc.invalidateQueries({ queryKey: ["follows"] });
 		} catch (e) {
 			toast({ title: t("following.notChecked"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });

@@ -162,7 +162,7 @@
 		"specials": "特别篇",
 		"have": "{{have}} / {{total}}",
 		"haveOnly_other": "库中 {{count}} 集",
-		"haveEpisodes": "已有 {{have}} / {{total}} 集",
+		"haveEpisodes_other": "已有 {{have}} / {{count}} 集",
 		"complete": "已齐",
 		"episode": "第 {{n}} 集",
 		"minutes": "{{n}} 分钟",

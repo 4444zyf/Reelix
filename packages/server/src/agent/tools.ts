@@ -70,11 +70,29 @@ async function ownerApproves(tc: ToolContext, signal: AbortSignal | undefined, a
 	return textResult(`Asked the owner to approve in the Inbox (${inboxId}). ${a.againLater}`, { inboxId });
 }
 
+/** The title a conversation is about: set on the thread, or the title of the job that runs it. */
+function threadTitle(app: Reelix, threadId: string): string | undefined {
+	const t = app.db.prepare("SELECT t.title_id, r.payload_json FROM threads t LEFT JOIN job_runs r ON r.id = t.job_run_id WHERE t.id = ?").get(threadId) as { title_id: string | null; payload_json: string | null } | undefined;
+	if (!t) return undefined;
+	if (t.title_id) return t.title_id;
+	const id = t.payload_json ? (JSON.parse(t.payload_json) as { title_id?: unknown }).title_id : undefined;
+	return typeof id === "string" ? id : undefined;
+}
+
 /** Run a registry operation as a tool call; the tool call ID is the ledger's request ID (§6.2). */
 async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolCallId: string, signal?: AbortSignal) {
 	try {
 		// A translation reports back in the conversation that started it.
 		if (opName === "subtitle.translate" && params && typeof params === "object") params = { ...(params as object), thread_id: tc.kind === "job" ? undefined : tc.threadId };
+		// In a conversation about one title, a status lookup is that title's unless the agent asks for every title (#21).
+		let scope: { id: string; name: string } | undefined;
+		if (opName === "download.status" && params && typeof params === "object") {
+			// One order for the list and its card: a hash, then every title on request, then the title asked for or the conversation's.
+			const { title_id, ...p } = params as { hash?: string; title_id?: string; all_titles?: boolean };
+			const id = p.hash || p.all_titles ? undefined : title_id?.trim() || threadTitle(tc.app, tc.threadId);
+			params = id ? { ...p, title_id: id } : p;
+			if (id) scope = { id, name: getTitle(tc.app, id)?.name ?? id };
+		}
 		// A magpie change that needs approval asks the owner first (docs/magpie.md).
 		if (opName === "magpie.apply") {
 			const planId = String((params as any)?.plan ?? "");
@@ -130,7 +148,8 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 		const out = r.output as any;
 		const images = out && typeof out === "object" && typeof out.frame === "string" ? [imageOf(out.frame)].filter((x): x is { data: string; mimeType: string } => !!x) : [];
 		// A plugin's card is built now, so the conversation keeps it after the plugin is gone (§12.3).
-		const card = pluginCard(tc.app, opName, out);
+		// The downloads card says whose downloads it lists, live and in the reloaded history (it is kept with the result).
+		const card = opName === "download.status" ? { kind: "downloads", downloads: out, title: scope, one: !!(params as { hash?: string }).hash } : pluginCard(tc.app, opName, out);
 		return textResult(r.text + (r.repeated ? "\n(This exact request already ran; this is its recorded result.)" : ""), { op: opName, output: out, actionId: r.actionId, card }, images);
 	} catch (e) {
 		throw new Error(tc.app.redact(errorMessage(e)));

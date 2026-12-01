@@ -7,7 +7,7 @@ import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Type } from "typebox";
-import { Reelix, applyEnvDefaults, errorMessage, reconcileOnStartup } from "@reelix/core";
+import { Reelix, applyEnvDefaults, errorMessage, pluginsWithZeroBudget, reconcileOnStartup, upgradeDailyLimits } from "@reelix/core";
 import { acquireLock } from "@reelix/core/lock.ts";
 import { AgentHost, REPO_ROOT } from "./agent/host.ts";
 import { postToInbox } from "./agent/tools.ts";
@@ -43,6 +43,8 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	if (ISOLATION) isolateData(app.paths, ISOLATION);
 	app.watchConfig();
 	if (app.configWarning) console.warn(app.configWarning);
+	// Before anything saves config.yaml, which is how the upgrade tells an older data folder from a new one.
+	upgradeDailyLimits(app, pluginsWithZeroBudget(app).map((id) => `plugin ${id}`));
 	// Addresses docker-compose.yml passes for the services it started (only into empty settings).
 	for (const a of applyEnvDefaults(app)) console.log(`Setting from the environment: ${a}`);
 

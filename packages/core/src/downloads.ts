@@ -203,10 +203,13 @@ export async function reconcileAdd(app: Reelix, requestId: string): Promise<{ st
 
 export type DownloadView = DownloadRow & { live?: Transfer; title_name?: string };
 
-export async function listDownloads(app: Reelix, opts: { all?: boolean; hash?: string } = {}): Promise<DownloadView[]> {
+export async function listDownloads(app: Reelix, opts: { all?: boolean; hash?: string; title_id?: string } = {}): Promise<DownloadView[]> {
+	const recent = opts.all ? "1" : "(state NOT IN ('removed','gone') OR added_at > datetime('now','-3 days'))";
 	const rows = (opts.hash
 		? app.db.prepare("SELECT * FROM downloads WHERE hash = ?").all(opts.hash.toLowerCase())
-		: app.db.prepare(`SELECT * FROM downloads ${opts.all ? "" : "WHERE state NOT IN ('removed','gone') OR added_at > datetime('now','-3 days')"} ORDER BY added_at DESC LIMIT 200`).all()) as DownloadRow[];
+		: opts.title_id
+			? app.db.prepare(`SELECT * FROM downloads WHERE title_id = ? AND ${recent} ORDER BY added_at DESC LIMIT 200`).all(opts.title_id)
+			: app.db.prepare(`SELECT * FROM downloads WHERE ${recent} ORDER BY added_at DESC LIMIT 200`).all()) as DownloadRow[];
 	let live: Transfer[] = [];
 	const d = activeDownloader(app);
 	try {

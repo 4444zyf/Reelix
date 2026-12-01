@@ -7,7 +7,7 @@ import { json, kvGet, kvSet } from "./db.ts";
 import { HOOK_DECLARATIONS, type TrialSummary, setHookOrder, setTrial, trialPlugins } from "./hooks.ts";
 import { tr } from "./i18n.ts";
 import { type Effect, defineOperation, runOperation } from "./registry.ts";
-import { spentToday } from "./spend.ts";
+import { overCap, spentToday } from "./spend.ts";
 import { ReelixError } from "./util.ts";
 
 /** `installed`: not approved yet; `incompatible`: this Reelix cannot run it; `changed`: its files differ from what the owner approved (docs/plugins.md §5.3, §13.3). */
@@ -315,6 +315,12 @@ const MODEL_KEY = "plugins.model";
 
 const modelSettings = (app: Reelix): Record<string, PluginModelSettings> => json(kvGet(app.db, MODEL_KEY), {});
 
+/** Plugins whose own daily budget the owner set to 0, which stopped their model use before 0 meant unlimited (#23). */
+export const pluginsWithZeroBudget = (app: Reelix): string[] =>
+	Object.entries(modelSettings(app))
+		.filter(([, s]) => s.daily_usd === 0)
+		.map(([id]) => id);
+
 /**
  * A plugin's budget, roles and spend today. `asked`: what its manifest asks for, which is what it gets until the
  * owner decides otherwise; `background` is always allowed.
@@ -325,7 +331,7 @@ export function pluginModelState(app: Reelix, id: string, asked: { roles: ModelR
 	const unmetered = own.unmetered ?? asked.unmetered;
 	const roles = [...new Set<ModelRole>(["background", ...(own.roles ?? asked.roles)])];
 	const { usd, tokens } = spentToday(app, `plugin:${id}`);
-	return { budgetUsd, unmetered, roles, spentUsd: usd, tokens, reached: !unmetered && usd >= budgetUsd };
+	return { budgetUsd, unmetered, roles, spentUsd: usd, tokens, reached: !unmetered && overCap(usd, budgetUsd) };
 }
 
 /**

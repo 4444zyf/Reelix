@@ -433,7 +433,7 @@ export type Card =
 	| { kind: "releases"; releases: Release[]; pick?: string; reason?: string; total?: number; indexers?: IndexerOutcome[] }
 	| { kind: "plan"; items: PlanItem[]; results?: unknown; problems?: string[]; mode?: string; reason?: string }
 	| { kind: "progress"; hash: string; name?: string }
-	| { kind: "downloads"; downloads: Download[] }
+	| { kind: "downloads"; downloads: Download[]; title?: { id: string; name: string }; one?: boolean }
 	| { kind: "image"; image: string; text?: string; path?: string }
 	| { kind: "verification"; image: string; text?: string; path?: string }
 	| { kind: "text"; text: string }
