@@ -124,7 +124,6 @@
   .panel {
     background: var(--panel-bg);
     backdrop-filter: blur(var(--panel-blur)) saturate(150%);
-    -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(150%);
     border: 1px solid var(--panel-border);
   }
 
@@ -176,6 +175,19 @@
     color: var(--primary);
   }
 
+  /* The owner's words outside the chat (a follow's instruction): the message's voice and quotation marks, no bubble. */
+  .owner-words {
+    font-family: var(--user-font);
+    font-style: var(--user-style);
+  }
+  .owner-words::before {
+    content: var(--user-quote-open);
+    color: var(--primary);
+  }
+  .owner-words::after {
+    content: var(--user-quote-close);
+    color: var(--primary);
+  }
   /* The title the conversation is about: a big card in Marquee, a piece between rules in Paper. */
   .feature {
     background: var(--feature-bg);

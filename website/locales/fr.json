@@ -151,7 +151,12 @@
 			{
 				"id": "title",
 				"name": "Titre",
-				"caption": "Un titre et ses versions, venues de tous les indexeurs."
+				"caption": "Une série avec ses saisons et ses épisodes ; les fichiers sont à un clic."
+			},
+			{
+				"id": "following",
+				"name": "Suivis",
+				"caption": "Chaque série suivie, ce que vous avez demandé et où en est chaque épisode."
 			},
 			{
 				"id": "downloads",

@@ -65,6 +65,18 @@
 			"note": "Note de {{plugin}} : {{reason}}",
 			"none": "Aucun plugin n'a masqué, déplacé ou annoté cette version. L'ordre est celui du plus grand nombre de sources.",
 			"search": "Réponse de chaque indexeur lors de la dernière recherche"
+		},
+		"someFailed_one": "{{count}} indexeur est injoignable ; les résultats ci-dessous viennent des autres.",
+		"someFailed_many": "{{count}} indexeurs sont injoignables ; les résultats ci-dessous viennent des autres.",
+		"someFailed_other": "{{count}} indexeurs sont injoignables ; les résultats ci-dessous viennent des autres.",
+		"allFailed": "Aucun indexeur n’a répondu. Vérifiez-les dans Réglages → Connexions.",
+		"problems": {
+			"timeout": "délai dépassé",
+			"auth": "connexion refusée",
+			"rate_limited": "limite atteinte",
+			"verification": "vérification humaine requise",
+			"unreachable": "injoignable",
+			"failed": "échec"
 		}
 	},
 	"subtitles": {
@@ -123,7 +135,53 @@
 		"notFollowed": "Non suivi",
 		"instructionPlaceholder": "p. ex. 1080p chaque semaine, même groupe que la saison 1",
 		"quickPlaceholder": "Acceptation rapide (facultatif) : groupe X, 1080p, WEB",
-		"follow": "Suivre"
+		"follow": "Suivre",
+		"finished": "terminé",
+		"filedOf": "{{filed}} épisodes rangés sur {{total}}",
+		"allFiled": "Tous les épisodes sont rangés.",
+		"nextGrabbed": "{{episode}} est en cours de téléchargement.",
+		"nextAirs": "Prochain : {{episode}}, diffusé le {{date}}.",
+		"nextNoDate": "Prochain : {{episode}}, pas encore de date de diffusion.",
+		"nextWanted": "Recherche de {{episode}}. Prochaine vérification : {{when}}.",
+		"episodes_one": "{{count}} épisode",
+		"episodes_many": "{{count}} épisodes",
+		"episodes_other": "{{count}} épisodes",
+		"marks": {
+			"filed": "rangé",
+			"grabbed": "en téléchargement",
+			"wanted": "recherché",
+			"upcoming": "pas encore diffusé"
+		},
+		"instruction": "Ce que vous avez demandé",
+		"quickLabel": "Acceptation rapide (facultatif)",
+		"quickExample": "groupe X, 2160p, WEB",
+		"quickHelp": "Une version dont le nom contient tous les termes, séparés par des virgules, est prise sans interroger le modèle. Vide : l’agent choisit chaque épisode.",
+		"askAbout": "À propos du suivi {{id}} de {{name}} (« {{instruction}} ») : ",
+		"pausedNote": "En pause : aucun épisode n’est recherché avant la reprise.",
+		"nextDue": "Recherche de {{episode}}. Il sera traité à la prochaine vérification."
+	},
+	"following": {
+		"title": "Suivis",
+		"subtitle_one": "{{count}} série suivie",
+		"subtitle_many": "{{count}} séries suivies",
+		"subtitle_other": "{{count}} séries suivies",
+		"subtitleEmpty": "Les séries dont Reelix récupère les nouveaux épisodes",
+		"check": "Vérifier maintenant",
+		"add": "Suivre une série",
+		"askFollow": "Suis ",
+		"tabs": {
+			"active": "Actifs",
+			"done": "En pause et terminés",
+			"all": "Tous"
+		},
+		"search": "Rechercher une série",
+		"empty": "Aucune série suivie pour l’instant",
+		"emptyHint": "Dites-le à Reelix dans la discussion, avec vos mots : « Suis Frieren saison 2, en 4K, HDR ou Dolby Vision. »",
+		"noMatch": "Aucun suivi ne correspond",
+		"checked": "Vérifié",
+		"checkedDetail": "Lancés : {{grabbed}}. Laissés à l’agent : {{agent}}. Rien trouvé pour l’instant : {{nothing}}.",
+		"nothingDue": "Aucun épisode n’était attendu.",
+		"notChecked": "Non vérifié"
 	},
 	"downloads": {
 		"title": "Téléchargements",

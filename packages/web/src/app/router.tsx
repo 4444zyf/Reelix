@@ -3,6 +3,7 @@ import { ActivityScreen } from "../screens/ActivityScreen";
 import { BrowserScreen } from "../screens/BrowserScreen";
 import { ChatScreen } from "../screens/ChatScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
+import { FollowingScreen } from "../screens/FollowingScreen";
 import { InboxScreen } from "../screens/InboxScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { PluginScreen } from "../screens/PluginScreen";
@@ -25,6 +26,7 @@ export function AppRoutes() {
 				<Route path="library/adopt" element={<AdoptScreen />} />
 				<Route path="library/register" element={<RegisterScreen />} />
 				<Route path="library/:titleId" element={<TitleScreen />} />
+				<Route path="following" element={<FollowingScreen />} />
 				<Route path="trends" element={<TrendsScreen />} />
 				<Route path="search" element={<TrendsScreen />} />
 				<Route path="downloads" element={<DownloadsScreen />} />

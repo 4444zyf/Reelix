@@ -37,6 +37,7 @@ import type {
 	ThreadDetail,
 	TitleFind,
 	TitleShow,
+	SeasonInfo,
 } from "./types";
 import { newRequestId } from "./utils";
 
@@ -143,6 +144,7 @@ export const endpoints = {
 	playLinks: () => op<{ targets: Record<string, PlayTarget>; media_server_error?: string }>("library.play_links"),
 	titlePlay: (id: string) => op<PlayTarget>("title.play", { id }),
 	titleShow: (id: string) => op<TitleShow>("title.show", { id }),
+	titleSeason: (id: string, season: number) => op<SeasonInfo>("title.season", { id, season }),
 	titleFind: (input: { query?: string; id?: string; kind?: string; year?: number }) => op<TitleFind>("title.find", input),
 	releaseSearch: (input: { title_id?: string; query?: string; season?: number; episode?: number; sort?: string; limit?: number }) => op<ReleaseSearch>("release.search", input),
 	downloads: (all = false) => op<Download[]>("download.status", all ? { all: true } : {}),

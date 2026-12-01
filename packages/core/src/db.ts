@@ -385,6 +385,15 @@ const MIGRATIONS: string[] = [
 	`ALTER TABLE job_runs ADD COLUMN models_json TEXT;`,
 	// 14: an Inbox item's short summary, when its maker wrote one (docs/2026-11-17-reelix-design.md §7.1, #7)
 	`ALTER TABLE inbox ADD COLUMN summary TEXT;`,
+	// 15: a season's episodes as TMDB gave them, for the title page (docs/title-page.md)
+	`CREATE TABLE tmdb_seasons (
+		tmdb_id INTEGER NOT NULL,
+		season INTEGER NOT NULL,
+		language TEXT NOT NULL,
+		json TEXT NOT NULL,
+		fetched_at TEXT NOT NULL,
+		PRIMARY KEY (tmdb_id, season, language)
+	);`,
 ];
 
 export function openDb(path: string): Db {

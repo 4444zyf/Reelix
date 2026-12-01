@@ -134,7 +134,11 @@ defineOperation({
 	input: Type.Object({ all: Type.Optional(Type.Boolean()) }),
 	async run(ctx, i) {
 		const rows = ctx.app.db.prepare(`SELECT * FROM follows ${i.all ? "" : "WHERE active = 1"} ORDER BY created_at DESC`).all() as Follow[];
-		return rows.map((f) => ({ ...f, summary: followSummary(ctx.app, f) }));
+		return rows.map((f) => {
+			const t = requireTitle(ctx.app, f.title_id);
+			const episodes = ctx.app.db.prepare("SELECT season, episode, air_date, state, next_check_at, misses FROM follow_episodes WHERE follow_id = ? ORDER BY season, episode").all(f.id) as Omit<FollowEpisode, "follow_id" | "download_hash">[];
+			return { ...f, summary: followSummary(ctx.app, f), title: { id: t.id, name: t.name, year: t.year, poster_path: t.poster_path }, episodes };
+		});
 	},
 	toText: (o: any[]) => o.map((f) => f.summary).join("\n") || "Nothing followed.",
 });

@@ -76,8 +76,10 @@ export function Layout() {
 		if (onChat) setDockOpen(false);
 	}, [onChat, setDockOpen]);
 
+	// Relative, like each scroller inside: an absolute element (a screen reader's label) must not lengthen the document,
+	// or jumping to a part of a page scrolls the whole shell off the window (#17).
 	return (
-		<div className="ambient flex h-dvh w-full overflow-hidden">
+		<div className="ambient relative flex h-dvh w-full overflow-hidden">
 			<div className="hidden shrink-0 md:block">
 				<Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
 			</div>

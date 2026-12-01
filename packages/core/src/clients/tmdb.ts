@@ -52,11 +52,21 @@ export type TmdbDetails = {
 	names: string[];
 	/** The Simplified Chinese title, if TMDB has one (for Chinese subtitle sites). */
 	zh_title?: string;
-	seasons?: { season_number: number; episode_count: number; air_date?: string | null; name?: string }[];
+	seasons?: { season_number: number; episode_count: number; air_date?: string | null; name?: string; poster_path?: string; overview?: string }[];
 	status?: string;
 	next_episode_to_air?: { season_number: number; episode_number: number; air_date: string } | null;
 	episode_groups?: { id: string; name: string; type: number; group_count: number; episode_count: number }[];
 	raw: Record<string, unknown>;
+};
+
+/** One season of a show as TMDB gives it (the fields Reelix reads). */
+export type TmdbSeason = {
+	season_number: number;
+	name?: string;
+	overview?: string;
+	poster_path?: string | null;
+	air_date?: string | null;
+	episodes: { episode_number: number; air_date: string | null; name: string; overview?: string; runtime?: number | null; still_path?: string | null }[];
 };
 
 export class TmdbClient {
@@ -158,7 +168,7 @@ export class TmdbClient {
 			imdb_id: raw.external_ids?.imdb_id ?? raw.imdb_id ?? undefined,
 			names: [...new Set([...ordered, ...names])],
 			zh_title: zhTitle,
-			seasons: raw.seasons?.map((s: any) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date, name: s.name })),
+			seasons: raw.seasons?.map((s: any) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date, name: s.name, poster_path: s.poster_path ?? undefined, overview: s.overview || undefined })),
 			status: raw.status,
 			next_episode_to_air: raw.next_episode_to_air,
 			episode_groups: raw.episode_groups?.results,
@@ -166,7 +176,7 @@ export class TmdbClient {
 		};
 	}
 
-	async season(tvId: number, season: number): Promise<{ episodes: { episode_number: number; air_date: string | null; name: string; runtime?: number | null }[] }> {
+	async season(tvId: number, season: number): Promise<TmdbSeason> {
 		return this.get(`/tv/${tvId}/season/${season}`, { language: this.language });
 	}
 

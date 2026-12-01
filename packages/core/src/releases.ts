@@ -1,5 +1,5 @@
 import type { Reelix } from "./app.ts";
-import { type HookRelease, type HookTitle, type IndexerQuery, type Kind, type ParsedFacts, type ReleaseHit, type Site, isOutcome, outsideLine } from "@reelix/plugin";
+import { type HookRelease, type HookTitle, type IndexerQuery, type Kind, type Outcome, type ParsedFacts, type ReleaseHit, type Site, isOutcome, outsideLine } from "@reelix/plugin";
 import { json } from "./db.ts";
 import { type ParsedName, parseReleaseName, titleVariants } from "./parser.ts";
 import { type ReasonInput, releaseSubject, replaceReasons, searchSubject } from "./reasons.ts";
@@ -46,7 +46,27 @@ export type HandlePayload = {
 
 export type Release = Omit<HandlePayload, "ref" | "magnet"> & { handle: string; hasMagnet: boolean };
 
-export type IndexerOutcome = { indexer: string; name: string; ok: boolean; count: number; ms: number; error?: string; plugin: string };
+/** Why a site gave nothing, in one word the UI translates (#19). The upstream text goes to the log, never to a card. */
+export type IndexerProblem = "timeout" | "auth" | "rate_limited" | "verification" | "unreachable" | "failed";
+/** `error` is a short, redacted line for the agent; `problem` is what the owner is shown. */
+export type IndexerOutcome = { indexer: string; name: string; ok: boolean; count: number; ms: number; problem?: IndexerProblem; error?: string; plugin: string };
+
+/** Sort an upstream failure into an IndexerProblem by the words services and Node use for it. */
+export function indexerProblem(o: Outcome | undefined): IndexerProblem {
+	if (!o) return "failed";
+	if (o.outcome === "needs_auth") return "auth";
+	if (o.outcome === "rate_limited") return "rate_limited";
+	if (o.outcome === "needs_verification") return "verification";
+	const m = o.message;
+	if (/time[sd]?[ -]?out|ETIMEDOUT|no time left|aborted|deadline/i.test(m)) return "timeout";
+	if (/\b40[13]\b|unauthori[sz]ed|forbidden|log ?in|cookie|api ?key|passkey|credential|authenticat/i.test(m)) return "auth";
+	if (/\b429\b|too many requests|rate ?limit/i.test(m)) return "rate_limited";
+	if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|getaddrinfo|name or service|DNS|could not resolve|unreachable|socket hang up|certificate|\b50[234]\b/i.test(m)) return "unreachable";
+	return "failed";
+}
+
+/** Upstream errors can carry endpoints (with keys in their query) and whole stack traces: one short line without them. */
+const shortError = (app: Reelix, text: string) => outsideLine(app.redact(text.split("\n")[0]!.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>")), 160);
 
 /** `keepMarks`: what the plugins said about this release stays until they have looked at it again. */
 function saveHandle(app: Reelix, payload: HandlePayload, o: { keepMarks?: boolean } = {}): string {
@@ -120,7 +140,12 @@ async function searchProvider(p: Provider<typeof SEAM>, q: IndexerQuery, only: s
 	return {
 		sites: sites.length,
 		hits: r.hits.map((h) => ({ ...h, provider: p.id, siteName: names.get(h.site) ?? h.site })),
-		outcomes: r.sites.map((s) => ({ plugin: p.plugin, indexer: s.site, name: names.get(s.site) ?? s.site, ok: s.ok, count: s.count, ms: s.ms, error: s.outcome?.outcome === "unavailable" ? s.outcome.message : s.outcome && outcomeText(names.get(s.site) ?? s.site, s.outcome) })),
+		outcomes: r.sites.map((s) => {
+			const name = names.get(s.site) ?? s.site;
+			const base = { plugin: p.plugin, indexer: s.site, name, ok: s.ok, count: s.count, ms: s.ms };
+			if (s.ok) return base;
+			return { ...base, problem: indexerProblem(s.outcome), error: s.outcome?.outcome === "unavailable" ? s.outcome.message : s.outcome ? outcomeText(name, s.outcome) : undefined };
+		}),
 	};
 }
 
@@ -133,7 +158,13 @@ async function searchIndexers(app: Reelix, q: IndexerQuery, only?: string[]): Pr
 		if (problems.length) throw new ReelixError("indexers_unavailable", problems.join(" "));
 		throw new ReelixError("no_indexers", "The indexers have no sites configured (or none match). Add some in Jackett first.");
 	}
-	return { hits: all.flatMap((r) => r.hits), outcomes: all.flatMap((r) => r.outcomes) };
+	const outcomes = all.flatMap((r) => r.outcomes);
+	for (const o of outcomes) {
+		if (!o.error) continue;
+		console.warn(`Indexer ${o.name} (${o.plugin}): ${app.redact(o.error)}`);
+		o.error = shortError(app, o.error);
+	}
+	return { hits: all.flatMap((r) => r.hits), outcomes };
 }
 
 /** Every provider's sites, tested with one query, for the nightly check. */

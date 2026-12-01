@@ -78,6 +78,10 @@ test("follow: due episodes are searched by code; quick-accept takes a match, oth
 	const f = (await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "Weekly 1080p WEB-DL", quick_accept: "1080p, WEB-DL" })).output as any;
 	const list = (await w.run("follow.list", {})).output as any[];
 	assert.match(list[0].summary, /wanted 9/);
+	// what the Following page shows: the show, and every episode with its state
+	assert.equal(list[0].title.id, "tv:95396");
+	assert.equal(list[0].episodes.length, 9);
+	assert.deepEqual(Object.keys(list[0].episodes[0]).sort(), ["air_date", "episode", "misses", "next_check_at", "season", "state"]);
 
 	const out = (await w.run("follow.check", {})).output as any[];
 	const e1 = out.find((o) => o.episode === 1);

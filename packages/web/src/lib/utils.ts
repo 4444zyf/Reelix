@@ -51,6 +51,11 @@ export function formatNumber(n: number, options?: Intl.NumberFormatOptions): str
 	return new Intl.NumberFormat(intlLocale(), options).format(n);
 }
 
+/** An air date has no time zone: it is shown as the day it names. */
+export function formatAirDate(date: string): string {
+	return new Date(`${date}T00:00:00Z`).toLocaleDateString(intlLocale(), { dateStyle: "medium", timeZone: "UTC" });
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
 	if (!iso) return "";
 	const d = new Date(iso);

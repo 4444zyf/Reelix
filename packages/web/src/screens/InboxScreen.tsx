@@ -310,7 +310,7 @@ export function InboxScreen() {
 	);
 
 	const list = (
-		<nav aria-label={t("inbox.listLabel")} className="surface-card overflow-hidden rounded-xl lg:sticky lg:top-44 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto">
+		<nav aria-label={t("inbox.listLabel")} className="surface-card overflow-hidden rounded-xl lg:sticky lg:top-[calc(var(--screen-header,11rem)+0.5rem)] lg:max-h-[calc(100dvh-var(--screen-header,11rem)-1.5rem)] lg:overflow-y-auto">
 			{groups.map((g) => (
 				<section key={g.id} aria-labelledby={`inbox-group-${g.id}`}>
 					<h2 id={`inbox-group-${g.id}`} className={cn("sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-card px-3 py-2 text-xs font-semibold", g.id === "needsYou" ? "text-primary" : "text-muted-foreground")}>

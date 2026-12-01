@@ -43,7 +43,7 @@ export type Title = Omit<TitleRow, "names_json" | "bangumi_ids_json" | "seasons_
 	bangumi_ids: number[];
 	/** Ratings at the metadata sources, by provider id (docs/plugins.md §7.6). */
 	ratings: Record<string, SourceRating>;
-	seasons: { season_number: number; episode_count: number; air_date?: string | null }[];
+	seasons: { season_number: number; episode_count: number; air_date?: string | null; name?: string; poster_path?: string; overview?: string }[];
 };
 
 export function rowToTitle(r: TitleRow): Title {
@@ -83,7 +83,7 @@ export function upsertFromTmdb(app: Reelix, d: TmdbDetails): Title {
 	const id = `${d.kind}:${d.id}`;
 	const existing = getTitle(app, id);
 	const folder = isLatin(d.original_title) ? d.original_title : (d.english_title ?? d.original_title);
-	const seasons = d.seasons?.map((s) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date }));
+	const seasons = d.seasons?.map((s) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date, name: s.name, poster_path: s.poster_path, overview: s.overview }));
 	app.db
 		.prepare(
 			`INSERT INTO titles (id, kind, tmdb_id, media_class, name, original_name, folder_name, year, names_json, imdb_id, runtime_min, seasons_json, poster_path, rating, overview, original_language, origin_country_json, genres_json, updated_at)

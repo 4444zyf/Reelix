@@ -151,7 +151,12 @@
 			{
 				"id": "title",
 				"name": "Title",
-				"caption": "A title with its releases, from every indexer."
+				"caption": "A show with its seasons and episodes; the files are one click away."
+			},
+			{
+				"id": "following",
+				"name": "Following",
+				"caption": "Every show you follow, what you asked for, and where each episode stands."
 			},
 			{
 				"id": "downloads",

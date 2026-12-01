@@ -151,7 +151,12 @@
 			{
 				"id": "title",
 				"name": "影片",
-				"caption": "一部影片，以及来自所有索引站的资源。"
+				"caption": "一部剧的季与集；文件一键可查。"
+			},
+			{
+				"id": "following",
+				"name": "追更",
+				"caption": "所有追更的剧：你的要求，以及每一集的进度。"
 			},
 			{
 				"id": "downloads",
