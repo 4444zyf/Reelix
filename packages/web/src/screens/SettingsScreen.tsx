@@ -18,9 +18,10 @@ import { ModelPicker } from "../components/settings/ModelPicker";
 import { ModelSetup, ModelTest } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
-import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
+import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft, usdCap } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { NumberField } from "../components/ui/number-field";
 import { Select } from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
 import { ApiError, endpoints, op, runOp } from "../lib/api";
@@ -56,18 +57,22 @@ function DraftForm({ draft, children }: { draft: ConfigDraft; children: React.Re
 	);
 }
 
-/** A text or number field of a config draft. */
-function TextField({ draft, path, label, help, number, placeholder }: { draft: ConfigDraft; path: string; label: string; help?: string; number?: boolean; placeholder?: string }) {
+/** A text field of a config draft. */
+function TextField({ draft, path, label, help, placeholder }: { draft: ConfigDraft; path: string; label: string; help?: string; placeholder?: string }) {
 	const v = draft.get(path);
 	return (
 		<Row label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]}>
-			<Input
-				id={path}
-				type={number ? "number" : "text"}
-				value={v === undefined || v === null ? "" : String(v)}
-				placeholder={placeholder}
-				onChange={(e) => draft.set(path, e.target.value === "" ? undefined : number ? Number(e.target.value) : e.target.value)}
-			/>
+			<Input id={path} type="text" value={v === undefined || v === null ? "" : String(v)} placeholder={placeholder} onChange={(e) => draft.set(path, e.target.value === "" ? undefined : e.target.value)} />
+		</Row>
+	);
+}
+
+/** A number of a config draft, with the theme's stepper (#22); `zeroLabel` says what 0 means. */
+function NumberRow({ draft, path, label, help, min = 0, max, step = 1, integer, zeroLabel }: { draft: ConfigDraft; path: string; label: string; help?: string; min?: number; max?: number; step?: number; integer?: boolean; zeroLabel?: string }) {
+	const v = draft.get(path);
+	return (
+		<Row label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]}>
+			<NumberField id={path} value={typeof v === "number" || typeof v === "string" ? v : undefined} onChange={(n) => draft.set(path, n)} min={min} max={max} step={step} integer={integer} zeroLabel={zeroLabel} />
 		</Row>
 	);
 }
@@ -139,7 +144,7 @@ function StatusSection({ warning }: { warning?: string }) {
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.spendToday")} </span>
-						{t("status.spendValue", { usd: formatNumber(status?.spend.usd ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), capUsd: status?.spend.capUsd ?? "?", tokens: (status?.spend.tokens ?? 0).toLocaleString(intlLocale()), capTokens: (status?.spend.capTokens ?? 0).toLocaleString(intlLocale()) })}
+						{t("status.spendValue", { usd: formatNumber(status?.spend.usd ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), capUsd: usdCap(status?.spend.capUsd), tokens: (status?.spend.tokens ?? 0).toLocaleString(intlLocale()), capTokens: status?.spend.capTokens ? status.spend.capTokens.toLocaleString(intlLocale()) : t("limits.noCap") })}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.jobs")} </span>
@@ -484,12 +489,12 @@ function LimitsSection({ config }: { config: Record<string, unknown> }) {
 				</p>
 			)}
 			<DraftForm draft={draft}>
-				<TextField draft={draft} path="limits.background_daily_usd" number label={t("limits.dailyUsd")} help={t("limits.dailyHelp")} />
-				<TextField draft={draft} path="limits.background_daily_tokens" number label={t("limits.dailyTokens")} help={t("limits.dailyHelp")} />
-				<TextField draft={draft} path="limits.plugin_daily_usd" number label={t("limits.pluginDailyUsd")} help={t("limits.pluginDailyUsdHelp")} />
-				<TextField draft={draft} path="limits.suggestions_daily_usd" number label={t("limits.suggestionsDailyUsd")} help={t("limits.suggestionsHelp")} />
-				<TextField draft={draft} path="limits.stalled_after_h" number label={t("limits.stalledAfter")} help={t("limits.stalledHelp")} />
-				<TextField draft={draft} path="limits.trash_days" number label={t("limits.trashDays")} help={t("limits.trashHelp")} />
+				<NumberRow draft={draft} path="limits.background_daily_usd" step={0.5} zeroLabel={t("limits.unlimited")} label={t("limits.dailyUsd")} help={t("limits.dailyHelp")} />
+				<NumberRow draft={draft} path="limits.background_daily_tokens" step={100_000} integer zeroLabel={t("limits.unlimited")} label={t("limits.dailyTokens")} help={t("limits.dailyHelp")} />
+				<NumberRow draft={draft} path="limits.plugin_daily_usd" step={0.05} zeroLabel={t("limits.unlimited")} label={t("limits.pluginDailyUsd")} help={t("limits.pluginDailyUsdHelp")} />
+				<NumberRow draft={draft} path="limits.suggestions_daily_usd" step={0.05} zeroLabel={t("limits.unlimited")} label={t("limits.suggestionsDailyUsd")} help={t("limits.suggestionsHelp")} />
+				<NumberRow draft={draft} path="limits.stalled_after_h" min={1} label={t("limits.stalledAfter")} help={t("limits.stalledHelp")} />
+				<NumberRow draft={draft} path="limits.trash_days" integer label={t("limits.trashDays")} help={t("limits.trashHelp")} />
 				<TextField draft={draft} path="schedule.nightly_at" label={t("limits.nightlyAt")} placeholder="03:30" help={t("limits.nightlyHelp")} />
 				<TextField draft={draft} path="schedule.timezone" label={t("limits.timezone")} placeholder="Asia/Shanghai" />
 			</DraftForm>
@@ -503,8 +508,8 @@ function AdvancedSection({ config, summary }: { config: Record<string, unknown>;
 	return (
 		<Section id="advanced" icon={<SlidersHorizontal />} title={t("advanced.title")} description={t("advanced.description")}>
 			<DraftForm draft={draft}>
-				<TextField draft={draft} path="limits.shell_timeout_s" number label={t("limits.shellTimeout")} help={t("advanced.shellHelp")} />
-				<TextField draft={draft} path="limits.shell_timeout_max_s" number label={t("limits.shellTimeoutMax")} />
+				<NumberRow draft={draft} path="limits.shell_timeout_s" min={1} step={30} integer label={t("limits.shellTimeout")} help={t("advanced.shellHelp")} />
+				<NumberRow draft={draft} path="limits.shell_timeout_max_s" min={1} step={60} integer label={t("limits.shellTimeoutMax")} />
 			</DraftForm>
 			{summary && (
 				<Searchable text={[t("status.summary")]}>

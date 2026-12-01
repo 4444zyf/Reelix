@@ -99,7 +99,11 @@
 			"use": "Use this"
 		},
 		"downloads": {
-			"none": "No downloads."
+			"none": "No downloads.",
+			"all": "All downloads",
+			"ofTitle": "Downloads of {{name}}",
+			"noneForTitle": "No downloads for {{name}}.",
+			"one": "Download"
 		},
 		"image": {
 			"alt": "image from the agent"

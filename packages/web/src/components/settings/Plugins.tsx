@@ -14,9 +14,10 @@ import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { NumberField } from "../ui/number-field";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { Checkbox, Disclosure, FormName, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, goTo, useSettingsView } from "./form";
+import { Checkbox, Disclosure, FormName, Row, SaveBar, Searchable, SecretBadge, SecretInput, Technical, goTo, usdCap, useSettingsView } from "./form";
 import { InstallBox, InstalledActions, RestartBanner, ReviewDialog } from "./PluginInstall";
 
 const PLUGIN_TONE = { active: "success", waiting: "warning", failed: "danger", disabled: "muted", installed: "warning", incompatible: "danger", changed: "danger" } as const;
@@ -99,7 +100,7 @@ function SettingField({ ctx, path, schema, value, onChange, siblings }: { ctx: F
 	} else if (schema.type === "boolean") {
 		control = <Switch id={id} aria-label={label} checked={!!value} onCheckedChange={(v) => onChange(v)} />;
 	} else if (schema.type === "number" || schema.type === "integer") {
-		control = <Input id={id} type="number" value={value === undefined ? "" : String(value)} min={schema.minimum} max={schema.maximum} onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))} />;
+		control = <NumberField id={id} value={typeof value === "number" || typeof value === "string" ? value : undefined} min={schema.minimum} max={schema.maximum} integer={schema.type === "integer"} onChange={onChange} />;
 	} else if (schema.type === "array" && schema.items?.type === "object") {
 		control = <EntryList ctx={ctx} path={path} schema={schema} value={value} onChange={onChange} />;
 	} else if (schema.type === "array") {
@@ -461,13 +462,13 @@ function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ n
 	const { t } = useTranslation("settings");
 	const m = p.model!;
 	const { data: status } = useStatus();
-	const [budget, setBudget] = useState(String(m.budgetUsd));
+	const [budget, setBudget] = useState<number | string | undefined>(m.budgetUsd);
 	const set = (input: Record<string, unknown>) => change(() => op<{ next: string }>("plugin.model", { id: p.id, ...input }));
 	return (
 		<div className="space-y-2 text-sm">
 			<p className="font-medium">{t("plugins.model.title")}</p>
 			<p className={`text-xs ${m.reached ? "text-warning" : "text-muted-foreground"}`}>
-				{m.unmetered ? t("plugins.model.spentUnmetered", { usd: m.spentUsd.toFixed(2), tokens: m.tokens, background: status?.spend.capUsd ?? "?" }) : t("plugins.model.spent", { usd: m.spentUsd.toFixed(2), budget: m.budgetUsd, tokens: m.tokens })}
+				{m.unmetered ? t("plugins.model.spentUnmetered", { usd: m.spentUsd.toFixed(2), tokens: m.tokens, background: usdCap(status?.spend.capUsd) }) : t("plugins.model.spent", { usd: m.spentUsd.toFixed(2), budget: usdCap(m.budgetUsd), tokens: m.tokens })}
 				{m.reached && ` ${t("plugins.model.reached")}`}
 			</p>
 			<div className="flex items-center gap-3">
@@ -481,14 +482,14 @@ function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ n
 					className="flex items-center gap-2"
 					onSubmit={(e) => {
 						e.preventDefault();
-						void set({ daily_usd: Number(budget) });
+						if (typeof budget === "number") void set({ daily_usd: budget });
 					}}
 				>
 					<label htmlFor={`budget-${p.id}`} className="text-xs">
 						{t("plugins.model.budget")}
 					</label>
-					<Input id={`budget-${p.id}`} className="h-8 w-24" type="number" min={0} step="0.05" value={budget} onChange={(e) => setBudget(e.target.value)} />
-					<Button type="submit" size="sm" variant="outline" disabled={!budget || Number(budget) === m.budgetUsd}>
+					<NumberField id={`budget-${p.id}`} className="w-40" min={0} step={0.05} zeroLabel={t("plugins.model.unlimited")} value={budget} onChange={setBudget} />
+					<Button type="submit" size="sm" variant="outline" disabled={typeof budget !== "number" || budget === m.budgetUsd}>
 						{t("plugins.model.save")}
 					</Button>
 				</form>

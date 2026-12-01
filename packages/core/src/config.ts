@@ -172,12 +172,13 @@ export const ConfigSchema = Type.Object({
 	),
 	limits: Type.Object(
 		{
-			background_daily_usd: Type.Number({ default: 1 }),
-			background_daily_tokens: Type.Number({ default: 2_000_000 }),
-			/** A plugin's daily model budget unless the owner set its own (docs/plugins.md §10.2). */
-			plugin_daily_usd: Type.Number({ default: 0.25, minimum: 0 }),
-			/** What making "For you" may spend on the model in a day (docs/trends.md §2). */
-			suggestions_daily_usd: Type.Number({ default: 0.25, minimum: 0 }),
+			/** Daily caps on background model use (§4.5); 0 is no cap, and each positive one is checked on its own (#23). */
+			background_daily_usd: Type.Number({ default: 0 }),
+			background_daily_tokens: Type.Number({ default: 0 }),
+			/** A plugin's daily model budget unless the owner set its own (docs/plugins.md §10.2); 0 is no cap. */
+			plugin_daily_usd: Type.Number({ default: 0, minimum: 0 }),
+			/** What making "For you" may spend on the model in a day (docs/trends.md §2); 0 is no cap. */
+			suggestions_daily_usd: Type.Number({ default: 0, minimum: 0 }),
 			shell_timeout_s: Type.Number({ default: 120 }),
 			shell_timeout_max_s: Type.Number({ default: 1800 }),
 			stalled_after_h: Type.Number({ default: 12 }),

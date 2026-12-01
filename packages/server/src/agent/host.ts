@@ -19,7 +19,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
-import { type Reelix, channelMayApprove, channelOfThread, errorMessage, markOutside, newId, nowIso, recordSpend, spentToday, toolResultForModel, unmarkOutside, watchApprovals } from "@reelix/core";
+import { type Reelix, channelMayApprove, channelOfThread, errorMessage, getTitle, markOutside, newId, nowIso, overCap, recordSpend, spentToday, toolResultForModel, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
@@ -405,12 +405,23 @@ export class AgentHost {
 			this.push(rt, { type: "ask_answered", id: p.req.id });
 			return { answered: true };
 		}
+		if (!rt.running && !(rt.session.messages as unknown[]).length) this.noteTitle(threadId, text);
 		if (rt.running) {
 			this.push(rt, { type: "user_message", text, from: opts.from, queued: true });
 			await rt.session.steer(text, opts.images as any);
 			return { queued: true };
 		}
 		return { runId: this.startRun(rt, text, opts) };
+	}
+
+	/**
+	 * A conversation that starts about one known title ("Ask about this" writes its id, `[tv:213375]`) is about that
+	 * title: what it lists by default is scoped to it (#21).
+	 */
+	private noteTitle(threadId: string, text: string): void {
+		const ids = [...new Set([...text.matchAll(/\b(?:movie|tv):\d+\b/g)].map((m) => m[0]))];
+		if (ids.length !== 1 || !getTitle(this.app, ids[0]!)) return;
+		this.app.db.prepare("UPDATE threads SET title_id = ? WHERE id = ? AND title_id IS NULL AND kind = 'chat'").run(ids[0], threadId);
 	}
 
 	private startRun(rt: ThreadRuntime, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string } = {}): string {
@@ -636,7 +647,7 @@ export class AgentHost {
 	spendToday(): { usd: number; tokens: number; capUsd: number; capTokens: number; reached: boolean } {
 		const { usd, tokens } = spentToday(this.app, "background");
 		const l = this.app.config.limits;
-		return { usd, tokens, capUsd: l.background_daily_usd, capTokens: l.background_daily_tokens, reached: usd >= l.background_daily_usd || tokens >= l.background_daily_tokens };
+		return { usd, tokens, capUsd: l.background_daily_usd, capTokens: l.background_daily_tokens, reached: overCap(usd, l.background_daily_usd) || overCap(tokens, l.background_daily_tokens) };
 	}
 
 	// ------------------------------------------------------------------ history

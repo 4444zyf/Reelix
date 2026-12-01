@@ -83,7 +83,7 @@ test("follow: due episodes are searched by code; quick-accept takes a match, oth
 	assert.equal(list[0].episodes.length, 9);
 	assert.deepEqual(Object.keys(list[0].episodes[0]).sort(), ["air_date", "episode", "misses", "next_check_at", "season", "state"]);
 
-	const out = (await w.run("follow.check", {})).output as any[];
+	const out = ((await w.run("follow.check", {})).output as any).due as any[];
 	const e1 = out.find((o) => o.episode === 1);
 	const e2 = out.find((o) => o.episode === 2);
 	const e3 = out.find((o) => o.episode === 3);
@@ -95,7 +95,7 @@ test("follow: due episodes are searched by code; quick-accept takes a match, oth
 	assert.match(d[0].reason, /quick-accept/);
 
 	// a miss widens the next check; nothing is searched again before then
-	const again = (await w.run("follow.check", {})).output as any[];
+	const again = ((await w.run("follow.check", {})).output as any).due as any[];
 	assert.ok(!again.some((o) => o.episode === 1 || o.episode === 3), "grabbed and missed episodes not due again");
 	await w.run("follow.remove", { id: f.id });
 	await w.close();

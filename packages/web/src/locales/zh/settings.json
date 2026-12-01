@@ -13,7 +13,7 @@
 		"backgroundModel": "后台模型：",
 		"sameAsMain": "与主模型相同",
 		"spendToday": "今日后台花费：",
-		"spendValue": "${{usd}} / ${{capUsd}} · {{tokens}} / {{capTokens}} tokens",
+		"spendValue": "${{usd}} / {{capUsd}} · {{tokens}} / {{capTokens}} tokens",
 		"jobs": "任务：",
 		"jobsValue": "{{running}} 个运行中 · {{queued}} 个排队中 · {{parked}} 个等你处理",
 		"summary": "助手看到的配置摘要"
@@ -234,13 +234,16 @@
 		"nightlyAt": "每晚整理时间",
 		"timezone": "时区",
 		"pluginDailyUsd": "单个插件每日模型预算（美元）",
-		"pluginDailyUsdHelp": "适用于每个使用你模型的插件，除非你在插件页面单独设置。午夜重置。",
+		"pluginDailyUsdHelp": "适用于每个使用你模型的插件，除非你在插件页面单独设置。午夜重置。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
 		"suggestionsDailyUsd": "“为你推荐”每日模型预算（美元）",
-		"dailyHelp": "达到后后台任务暂停，第二天继续。聊天不受限制。",
-		"suggestionsHelp": "用于“为你推荐”，包含在后台限额内。",
+		"dailyHelp": "达到后后台任务暂停，第二天继续。聊天不受限制。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
+		"suggestionsHelp": "用于“为你推荐”，包含在后台限额内。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
 		"stalledHelp": "下载在这段时间内没有进度就报告为停滞。",
 		"trashHelp": "删除的文件在回收站中保留这么久，然后才真正删除。",
-		"nightlyHelp": "每晚整理和总结的时间。"
+		"nightlyHelp": "每晚整理和总结的时间。",
+		"unlimited": "不限",
+		"usd": "${{n}}",
+		"noCap": "不限"
 	},
 	"agent": {
 		"editPrefsPrompt": "给我看看我的偏好笔记，然后我们来修改："
@@ -433,13 +436,14 @@
 		"setupStart": "让助手帮我设置",
 		"model": {
 			"title": "你的模型",
-			"spent": "今天：${{usd}} / ${{budget}}（{{tokens}} 个 token）。午夜重置。",
-			"spentUnmetered": "今天：${{usd}}（{{tokens}} 个 token）。它没有自己的限额；后台限额（每天 ${{background}}）仍然适用。",
+			"spent": "今天：${{usd}} / {{budget}}（{{tokens}} 个 token）。午夜重置。",
+			"spentUnmetered": "今天：${{usd}}（{{tokens}} 个 token）。它没有自己的限额；后台限额（每天 {{background}}）仍然适用。",
 			"reached": "预算已用完：它的模型调用会等到午夜。",
 			"unmetered": "不设每日预算",
 			"budget": "每日预算（美元）",
 			"save": "保存",
-			"roles": "还可以使用的角色："
+			"roles": "还可以使用的角色：",
+			"unlimited": "不限"
 		},
 		"requirementMissing": "未安装",
 		"requirementHas": "已有 {{version}}",

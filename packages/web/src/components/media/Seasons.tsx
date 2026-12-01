@@ -30,8 +30,11 @@ function seasonsOf(data: TitleShow): SeasonRow[] {
 	return rows.sort((a, b) => Number(a.number === 0) - Number(b.number === 0) || a.number - b.number);
 }
 
-/** Episodes of one season in the library: those with a video file that is on disk. */
-const haveIn = (data: TitleShow, season: number) => new Set(data.files.filter((f) => f.kind === "video" && f.exists).flatMap((f) => f.episodes.filter((e) => e.season === season).map((e) => e.episode))).size;
+/** What can be watched, as playback counts it: a video file or a disc folder. */
+const PLAYABLE = new Set(["video", "disc"]);
+
+/** Episodes of one season in the library: those with a playable file that is on disk. */
+const haveIn = (data: TitleShow, season: number) => new Set(data.files.filter((f) => PLAYABLE.has(f.kind) && f.exists).flatMap((f) => f.episodes.filter((e) => e.season === season).map((e) => e.episode))).size;
 
 /** The season's episodes from TMDB, with any only the files know, each with where it stands. */
 function episodesOf(data: TitleShow, season: number, info: SeasonInfo | undefined, grabbed: Set<number>, play: PlayTarget | undefined): Ep[] {
@@ -43,10 +46,11 @@ function episodesOf(data: TitleShow, season: number, info: SeasonInfo | undefine
 		.sort((a, b) => a.episode - b.episode)
 		.map((e) => {
 			const mine = files.filter((f) => f.episodes.some((x) => x.season === season && x.episode === e.episode));
-			const videos = mine.filter((f) => f.kind === "video");
+			const videos = mine.filter((f) => PLAYABLE.has(f.kind));
 			const state: State = videos.some((f) => f.exists) ? "have" : videos.length ? "fileMissing" : grabbed.has(e.episode) ? "downloading" : !e.air_date || e.air_date > today ? "upcoming" : "missing";
 			const links = play?.episodes?.find((x) => x.season === season && x.episode === e.episode);
-			return { ...e, state, subtitles: mine.some((f) => f.kind === "subtitle"), play: links && play ? { ...play, season, episode: e.episode, links: links.links } : undefined };
+			// Play and CC only for files that are on disk: a link to a file that is gone would not play.
+			return { ...e, state, subtitles: mine.some((f) => f.kind === "subtitle" && f.exists), play: state === "have" && links && play ? { ...play, season, episode: e.episode, links: links.links } : undefined };
 		});
 }
 
@@ -101,7 +105,7 @@ function Still({ e, poster }: { e: Ep; poster?: string | null }) {
 	);
 }
 
-function EpisodeCard({ e, titleId, poster }: { e: Ep; titleId: string; poster?: string | null }) {
+function EpisodeCard({ e, season, titleId, poster }: { e: Ep; season: number; titleId: string; poster?: string | null }) {
 	const { t } = useTranslation("library");
 	const [open, setOpen] = useState(false);
 	const meta = [e.air_date ? formatAirDate(e.air_date) : null, e.runtime ? t("seasons.minutes", { n: e.runtime }) : null].filter(Boolean).join(" · ");
@@ -139,7 +143,7 @@ function EpisodeCard({ e, titleId, poster }: { e: Ep; titleId: string; poster?: 
 						{e.state === "missing" && (
 							<>
 								<Badge tone="warning">{t("seasons.state.missing")}</Badge>
-								<Link to={`/trends?title=${encodeURIComponent(titleId)}`} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+								<Link to={`/trends?title=${encodeURIComponent(titleId)}&season=${season}&episode=${e.episode}`} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
 									<Search className="size-3.5" /> {t("seasons.findReleases")}
 								</Link>
 							</>
@@ -160,7 +164,9 @@ export function SeasonsAndEpisodes({ data, play }: { data: TitleShow; play?: Pla
 	const follows = useFollows();
 	const seasons = seasonsOf(data);
 	const asked = params.get("season");
-	const fallback = [...seasons].reverse().find((s) => s.number > 0 && haveIn(data, s.number) > 0) ?? seasons.find((s) => s.number > 0) ?? seasons[0];
+	// The latest season with something in the library (specials only when nothing else has), else the first season.
+	const withFiles = seasons.filter((s) => haveIn(data, s.number) > 0);
+	const fallback = [...withFiles].reverse().find((s) => s.number > 0) ?? withFiles[0] ?? seasons.find((s) => s.number > 0) ?? seasons[0];
 	const current = seasons.find((s) => String(s.number) === asked) ?? fallback;
 	const n = current?.number;
 	const info = useQuery({ queryKey: ["season", title.id, n], queryFn: () => endpoints.titleSeason(title.id, n!), enabled: !!title.tmdb_id && n !== undefined, staleTime: 10 * 60_000, retry: false });
@@ -194,7 +200,7 @@ export function SeasonsAndEpisodes({ data, play }: { data: TitleShow; play?: Pla
 					{seasons.length === 1 && <Poster path={current.poster ?? title.poster_path} alt="" size="w185" className="hidden w-12 shrink-0 rounded-md sm:block" />}
 					<p className="min-w-0">
 						<span className="display text-lg">{name}</span>
-						<span className="ml-2 text-sm tabular-nums text-muted-foreground">{[year(info.data?.air_date ?? current.air), current.total ? t("seasons.haveEpisodes", { have, total: current.total }) : null].filter(Boolean).join(" · ")}</span>
+						<span className="ml-2 text-sm tabular-nums text-muted-foreground">{[year(info.data?.air_date ?? current.air), current.total ? t("seasons.haveEpisodes", { have, count: current.total }) : null].filter(Boolean).join(" · ")}</span>
 					</p>
 				</div>
 				<div role="group" aria-label={t("seasons.filterLabel")} className="flex flex-wrap gap-1.5">
@@ -219,7 +225,7 @@ export function SeasonsAndEpisodes({ data, play }: { data: TitleShow; play?: Pla
 			) : (
 				<ul className="grid gap-5 2xl:grid-cols-2 2xl:gap-x-8">
 					{shown.map((e) => (
-						<EpisodeCard key={e.episode} e={e} titleId={title.id} poster={current.poster ?? title.poster_path} />
+						<EpisodeCard key={`${n}:${e.episode}`} e={e} season={n} titleId={title.id} poster={current.poster ?? title.poster_path} />
 					))}
 				</ul>
 			)}

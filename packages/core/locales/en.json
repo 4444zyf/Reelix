@@ -34,7 +34,7 @@
 	},
 	"jobs": {
 		"capTitle": "Background spending cap reached",
-		"capBody": "Today's background model budget is used up (${{usd}} / {{tokens}} tokens). Waiting jobs continue tomorrow; downloads are still watched and routine ones filed."
+		"capBody": "Today's background model budget is used up ({{limit}}). Waiting jobs continue tomorrow; downloads are still watched and routine ones filed."
 	},
 	"adopt": {
 		"title_one": "Adopt {{count}} existing download",
@@ -197,5 +197,11 @@
 		"approved_one": "Approved: {{done}} of {{count}} step done",
 		"approved_other": "Approved: {{done}} of {{count}} steps done",
 		"changed": "Skipped: this changed after the proposal was made. Now: {{now}}"
+	},
+	"limits": {
+		"tokens": "{{n}} tokens",
+		"zeroBody": "Before this version a daily limit of 0 stopped model use; now 0 means unlimited. These were set to 0: {{which}}. If you meant to stop them, set a small positive limit in Settings → Limits and schedule, or on the plugin's page.",
+		"upgradeTitle": "Daily model limits: 0 now means no limit",
+		"changedBody": "These limits were at their old defaults and are now unlimited: {{which}}. If you chose one of them, set it again in Settings → Limits and schedule."
 	}
 }

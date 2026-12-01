@@ -60,7 +60,7 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 		case "progress":
 			return <ProgressCard hash={String(c.hash ?? "")} name={c.name as string | undefined} />;
 		case "downloads":
-			return <DownloadsCard downloads={(c.downloads ?? []) as Download[]} />;
+			return <DownloadsCard downloads={(c.downloads ?? []) as Download[]} title={c.title as { id: string; name: string } | undefined} one={!!c.one} />;
 		case "image":
 			return <ImageCard image={String(c.image)} text={c.text as string | undefined} />;
 		case "verification":

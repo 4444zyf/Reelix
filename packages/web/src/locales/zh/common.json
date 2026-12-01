@@ -60,5 +60,9 @@
 		"disabled": "已停用",
 		"applied": "已执行",
 		"skipped": "已跳过"
+	},
+	"number": {
+		"increase": "增加",
+		"decrease": "减少"
 	}
 }

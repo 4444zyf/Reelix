@@ -65,8 +65,10 @@ export function indexerProblem(o: Outcome | undefined): IndexerProblem {
 	return "failed";
 }
 
-/** Upstream errors can carry endpoints (with keys in their query) and whole stack traces: one short line without them. */
-const shortError = (app: Reelix, text: string) => outsideLine(app.redact(text.split("\n")[0]!.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>")), 160);
+/** Upstream errors can carry endpoints, with keys in their path or query: never kept, logged or shown with them. */
+const scrubbed = (app: Reelix, text: string) => app.redact(text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>"));
+/** And whole stack traces: one short line for the agent. */
+const shortError = (app: Reelix, text: string) => outsideLine(scrubbed(app, text.split("\n")[0]!), 160);
 
 /** `keepMarks`: what the plugins said about this release stays until they have looked at it again. */
 function saveHandle(app: Reelix, payload: HandlePayload, o: { keepMarks?: boolean } = {}): string {
@@ -155,13 +157,13 @@ async function searchIndexers(app: Reelix, q: IndexerQuery, only?: string[]): Pr
 	const all = await Promise.all(providers.map((p) => searchProvider(p, q, only).catch((e) => ({ hits: [], outcomes: [], sites: 0, problem: errorMessage(e) }))));
 	if (!all.some((r) => r.sites)) {
 		const problems = all.flatMap((r) => r.problem ?? []);
-		if (problems.length) throw new ReelixError("indexers_unavailable", problems.join(" "));
+		if (problems.length) throw new ReelixError("indexers_unavailable", problems.map((p) => shortError(app, p)).join(" "));
 		throw new ReelixError("no_indexers", "The indexers have no sites configured (or none match). Add some in Jackett first.");
 	}
 	const outcomes = all.flatMap((r) => r.outcomes);
 	for (const o of outcomes) {
 		if (!o.error) continue;
-		console.warn(`Indexer ${o.name} (${o.plugin}): ${app.redact(o.error)}`);
+		console.warn(`Indexer ${o.name} (${o.plugin}): ${scrubbed(app, o.error)}`);
 		o.error = shortError(app, o.error);
 	}
 	return { hits: all.flatMap((r) => r.hits), outcomes };

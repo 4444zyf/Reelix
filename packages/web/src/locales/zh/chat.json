@@ -96,7 +96,11 @@
 			"use": "用这个"
 		},
 		"downloads": {
-			"none": "没有下载。"
+			"none": "没有下载。",
+			"all": "全部下载",
+			"ofTitle": "{{name}} 的下载",
+			"noneForTitle": "{{name}} 没有下载。",
+			"one": "下载"
 		},
 		"image": {
 			"alt": "来自助手的图片"

@@ -13,7 +13,7 @@
 		"backgroundModel": "Background model:",
 		"sameAsMain": "same as main",
 		"spendToday": "Background spend today:",
-		"spendValue": "${{usd}} / ${{capUsd}} · {{tokens}} / {{capTokens}} tokens",
+		"spendValue": "${{usd}} / {{capUsd}} · {{tokens}} / {{capTokens}} tokens",
 		"jobs": "Jobs:",
 		"jobsValue": "{{running}} running · {{queued}} queued · {{parked}} waiting for you",
 		"summary": "Summary as the agent sees it"
@@ -254,13 +254,16 @@
 		"nightlyAt": "Nightly tidy-up at",
 		"timezone": "Time zone",
 		"pluginDailyUsd": "A plugin's daily model budget (USD)",
-		"pluginDailyUsdHelp": "For each plugin that uses your models, unless you set its own on its page. Resets at midnight.",
+		"pluginDailyUsdHelp": "For each plugin that uses your models, unless you set its own on its page. Resets at midnight. 0 means unlimited; set a positive daily limit to control model use and cost.",
 		"suggestionsDailyUsd": "\"For you\" daily model budget (USD)",
-		"dailyHelp": "Background jobs pause when it is reached and go on the next day. Chat is not limited.",
-		"suggestionsHelp": "For the \"For you\" suggestions, inside the background limit.",
+		"dailyHelp": "Background jobs pause when it is reached and go on the next day. Chat is not limited. 0 means unlimited; set a positive daily limit to control model use and cost.",
+		"suggestionsHelp": "For the \"For you\" suggestions, inside the background limit. 0 means unlimited; set a positive daily limit to control model use and cost.",
 		"stalledHelp": "A download with no progress for this long is reported as stalled.",
 		"trashHelp": "Removed files wait this long in the trash before they are deleted.",
-		"nightlyHelp": "When the nightly tidy-up and summary run."
+		"nightlyHelp": "When the nightly tidy-up and summary run.",
+		"unlimited": "Unlimited",
+		"usd": "${{n}}",
+		"noCap": "no limit"
 	},
 	"agent": {
 		"editPrefsPrompt": "Show me my preferences note, then let's change it: "
@@ -458,13 +461,14 @@
 		"setupStart": "Set it up with the assistant",
 		"model": {
 			"title": "Your models",
-			"spent": "Today: ${{usd}} of ${{budget}} ({{tokens}} tokens). Resets at midnight.",
-			"spentUnmetered": "Today: ${{usd}} ({{tokens}} tokens). No limit of its own; the background limit (${{background}} a day) still applies.",
+			"spent": "Today: ${{usd}} of {{budget}} ({{tokens}} tokens). Resets at midnight.",
+			"spentUnmetered": "Today: ${{usd}} ({{tokens}} tokens). No limit of its own; the background limit ({{background}} a day) still applies.",
 			"reached": "The budget is used up: its model calls wait until midnight.",
 			"unmetered": "No daily budget",
 			"budget": "Daily budget (USD)",
 			"save": "Save",
-			"roles": "May also use the roles:"
+			"roles": "May also use the roles:",
+			"unlimited": "Unlimited"
 		},
 		"requirementMissing": "not installed",
 		"requirementHas": "has {{version}}",

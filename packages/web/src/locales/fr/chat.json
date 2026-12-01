@@ -102,7 +102,11 @@
 			"use": "Utiliser celui-ci"
 		},
 		"downloads": {
-			"none": "Aucun téléchargement."
+			"none": "Aucun téléchargement.",
+			"all": "Tous les téléchargements",
+			"ofTitle": "Téléchargements de {{name}}",
+			"noneForTitle": "Aucun téléchargement pour {{name}}.",
+			"one": "Téléchargement"
 		},
 		"image": {
 			"alt": "image envoyée par l’agent"

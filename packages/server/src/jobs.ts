@@ -1,4 +1,4 @@
-import { type Reelix, addInbox, answeredByOwner, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
+import { type Reelix, addInbox, answeredByOwner, capText, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
 import type { AgentHost, ThreadRow } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
 import type { BrowserGrant } from "@reelix/plugin";
@@ -183,7 +183,7 @@ export class JobRunner {
 				const tomorrow = new Date(nextMidnight().getTime() + 5 * 60_000);
 				this.app.db.prepare("UPDATE job_runs SET state = 'queued', lease_until = ?, attempts = attempts - 1 WHERE id = ?").run(tomorrow.toISOString(), r.id);
 				this.recordModels(r.id, { failures: [{ class: "budget", action: "wait", until: tomorrow.toISOString(), message: "Reelix's daily limit for background work is reached" }] });
-				addInbox(this.app, { kind: "notice", title: tr(this.app, "jobs.capTitle"), body: tr(this.app, "jobs.capBody", { usd: this.app.config.limits.background_daily_usd, tokens: this.app.config.limits.background_daily_tokens }), dedupeKey: `cap:${spendDay()}` });
+				addInbox(this.app, { kind: "notice", title: tr(this.app, "jobs.capTitle"), body: tr(this.app, "jobs.capBody", { limit: capText(this.app) }), dedupeKey: `cap:${spendDay()}` });
 				clearInterval(renew);
 				this.active.delete(r.id);
 				this.activeUnmetered.delete(r.id);

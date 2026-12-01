@@ -131,7 +131,7 @@ test("a follow left with no candidates because of filters tells the owner which 
 	try {
 		await w.run("title.find", { id: "tv:95396" }, "owner:test");
 		await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "1080p", quick_accept: "1080p" }, "owner:test");
-		const out = (await w.run("follow.check", {}, "owner:test")).output as any[];
+		const out = ((await w.run("follow.check", {}, "owner:test")).output as any).due as any[];
 		assert.equal(out.find((o) => o.episode === 1).result, "nothing", "a hidden release is no candidate");
 		assert.equal(w.qb.torrents.size, 0);
 		const notice = fromHideAll(w).find((n) => /plugins hid every candidate/.test(n.title));

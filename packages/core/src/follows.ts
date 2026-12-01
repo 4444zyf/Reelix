@@ -55,6 +55,9 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 	const due = app.db.prepare("SELECT fe.*, f.title_id, f.quick_accept, f.instruction FROM follow_episodes fe JOIN follows f ON f.id = fe.follow_id WHERE f.active = 1 AND fe.state = 'wanted' AND fe.next_check_at IS NOT NULL AND fe.next_check_at <= ? ORDER BY fe.next_check_at LIMIT 20").all(now) as (FollowEpisode & { title_id: string; quick_accept: string | null; instruction: string })[];
 	const out: DueOutcome[] = [];
 	for (const e of due) {
+		// Claimed before the search, so a second check running at the same time (the schedule and "Check now") skips it.
+		const claimed = app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ? AND next_check_at = ?").run(new Date(Date.now() + 15 * 60_000).toISOString(), e.follow_id, e.season, e.episode, e.next_check_at);
+		if (!Number(claimed.changes)) continue;
 		const title = requireTitle(app, e.title_id);
 		try {
 			const s = await searchReleases(app, { title, season: e.season, episode: e.episode, limit: 30 });
@@ -68,8 +71,8 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 				app.db.prepare("UPDATE follow_episodes SET state = 'grabbed', download_hash = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(hash, e.follow_id, e.season, e.episode);
 				out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "grabbed", detail: quick.title });
 			} else if (hits.length) {
-				// Hold off re-checking while the agent decides.
-				app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(new Date(Date.now() + 6 * 3600_000).toISOString(), e.follow_id, e.season, e.episode);
+				// Hold off re-checking while the agent decides. It counts as a miss, so a refresh of the air dates keeps the hold.
+				app.db.prepare("UPDATE follow_episodes SET misses = misses + 1, next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(new Date(Date.now() + 6 * 3600_000).toISOString(), e.follow_id, e.season, e.episode);
 				out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "needs_agent", detail: `${hits.length} candidates`, candidates: hits.slice(0, 8).map((h) => h.handle) });
 			} else {
 				// Candidates existed and plugins hid every one: the owner should know who did it.
@@ -95,8 +98,14 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 		const total = app.db.prepare("SELECT COUNT(*) n FROM follow_episodes WHERE follow_id = ?").get(f.id) as { n: number };
 		if (total.n > 0 && left.n === 0) app.db.prepare("UPDATE follows SET active = 0 WHERE id = ?").run(f.id);
 	}
+	// The server gives these to the agent, whether the check was the schedule's or the owner's "Check now".
+	const toAgent = out.filter((o) => o.result === "needs_agent");
+	if (toAgent.length) app.emit({ type: FOLLOWS_TO_AGENT, outcomes: toAgent });
 	return out;
 }
+
+/** The event that hands due episodes with candidates but no quick-accept match to the agent. */
+export const FOLLOWS_TO_AGENT = "follows.to_agent";
 
 function followSummary(app: Reelix, f: Follow): string {
 	const eps = app.db.prepare("SELECT season, episode, state, next_check_at, air_date FROM follow_episodes WHERE follow_id = ? ORDER BY season, episode").all(f.id) as FollowEpisode[];
@@ -178,8 +187,18 @@ defineOperation({
 	effect: "write",
 	input: Type.Object({ refresh: Type.Optional(Type.Boolean({ description: "also refresh episode lists from TMDB" })) }),
 	async run(ctx, i) {
-		if (i.refresh) for (const f of ctx.app.db.prepare("SELECT * FROM follows WHERE active = 1").all() as Follow[]) await refreshFollow(ctx.app, f);
-		return followTick(ctx.app, ctx.actor);
+		// A refresh that fails (TMDB down) is reported and the episodes already known are still checked.
+		const refresh_errors: { follow: string; error: string }[] = [];
+		if (i.refresh)
+			for (const f of ctx.app.db.prepare("SELECT * FROM follows WHERE active = 1").all() as Follow[]) {
+				try {
+					await refreshFollow(ctx.app, f);
+				} catch (e) {
+					refresh_errors.push({ follow: f.id, error: errorMessage(e) });
+				}
+			}
+		return { due: await followTick(ctx.app, ctx.actor), refresh_errors };
 	},
-	toText: (o: DueOutcome[]) => o.map((x) => `${x.follow} S${x.season}E${x.episode}: ${x.result} — ${x.detail}`).join("\n") || "Nothing due.",
+	toText: (o: { due: DueOutcome[]; refresh_errors: { follow: string; error: string }[] }) =>
+		[...o.refresh_errors.map((r) => `${r.follow}: episode list not refreshed — ${r.error}`), ...o.due.map((x) => `${x.follow} S${x.season}E${x.episode}: ${x.result} — ${x.detail}`)].join("\n") || "Nothing due.",
 });

@@ -37,3 +37,27 @@ test("title.season: episodes from TMDB, cached in the database, the last copy wh
 		await tmdb.close().catch(() => {});
 	}
 });
+
+test("title.season: an answer without episodes never replaces the kept copy, and a broken kept copy is not used", async () => {
+	const { app } = tempApp();
+	const tmdb = await startFakeTmdb();
+	app.setConfig("tmdb.base_url", tmdb.url);
+	app.setSecret("tmdb.api_key", tmdb.apiKey);
+	try {
+		const t = await fetchTitle(app, "tv", 95396);
+		await titleSeason(app, t, 1);
+		const tm = app.tmdb() as unknown as { season: (id: number, s: number) => Promise<unknown> };
+		const real = tm.season.bind(tm);
+		tm.season = async () => ({ success: false, status_message: "odd" });
+		app.db.prepare("UPDATE tmdb_seasons SET fetched_at = '2000-01-01T00:00:00.000Z'").run();
+		assert.equal((await titleSeason(app, t, 1)).episodes.length, 9, "the old copy stands in");
+		assert.equal((JSON.parse((app.db.prepare("SELECT json FROM tmdb_seasons").get() as { json: string }).json) as { episodes: unknown[] }).episodes.length, 9, "and is still the one kept");
+
+		app.db.prepare("UPDATE tmdb_seasons SET json = '{}'").run();
+		tm.season = real;
+		assert.equal((await titleSeason(app, t, 1)).episodes.length, 9, "a broken kept copy is a miss: TMDB is asked again");
+	} finally {
+		app.close();
+		await tmdb.close();
+	}
+});

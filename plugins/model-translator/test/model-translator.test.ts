@@ -29,7 +29,7 @@ test("the daily budget: unmetered as it asks, until the owner sets one; then the
 	const t = await startPlugins([DIR], { model: [{ role: "translate", text: ANSWER }] });
 	try {
 		const info = () => t.info("model-translator").model!;
-		assert.deepEqual([info().unmetered, info().roles, info().budgetUsd], [true, ["background", "translate"], 0.25], "what the manifest asks for, and the default budget");
+		assert.deepEqual([info().unmetered, info().roles, info().budgetUsd], [true, ["background", "translate"], 0], "what the manifest asks for, and the default budget (no limit)");
 		recordSpend(t.app, "plugin:model-translator", { cost: { total: 0.3 }, totalTokens: 900 });
 		assert.equal(info().reached, false, "no limit while it is unmetered");
 		const first = await translator(t).call("translate", [JOB]);

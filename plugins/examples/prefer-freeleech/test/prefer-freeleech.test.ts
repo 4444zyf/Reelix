@@ -45,7 +45,7 @@ test("a follow's quick accept takes the first match in ranked order", async () =
 	try {
 		await w.run("title.find", { id: "tv:95396" }, "owner:test");
 		await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "1080p", quick_accept: "1080p, WEB-DL" }, "owner:test");
-		const out = (await w.run("follow.check", {}, "owner:test")).output as any[];
+		const out = ((await w.run("follow.check", {}, "owner:test")).output as any).due as any[];
 		assert.deepEqual(out.find((o) => o.episode === 1), { follow: out[0].follow, season: 1, episode: 1, result: "grabbed", detail: FREE_E1 });
 	} finally {
 		await w.close();
