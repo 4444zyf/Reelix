@@ -455,7 +455,7 @@ export type UiEvent = { seq: number; threadId: string; type: string; [k: string]
 export type AppEvent =
 	| { type: "download"; hash: string; state: string; progress?: number }
 	| { type: "inbox"; id: string; status: string }
-	| { type: "action"; action: unknown }
+	| { type: "action"; action: { id?: number; op?: string; actor?: string; status?: string } }
 	| { type: "job"; id: string; state: string; kind: string }
 	| { type: "config" }
 	| { type: "notice"; level: string; text: string }

@@ -7,7 +7,7 @@ import { ChatProvider } from "../lib/chat";
 import "../lib/theme";
 import i18n, { isLang, setLanguage } from "../lib/i18n";
 import { useTranslation } from "react-i18next";
-import { AppEvents } from "../lib/events";
+import { AppEvents, refreshForLanguage } from "../lib/events";
 import { AppSync } from "../lib/push";
 import { Loading } from "../components/common/States";
 import { LoginScreen } from "../screens/LoginScreen";
@@ -28,6 +28,12 @@ function Gate() {
 	useEffect(() => {
 		if (isLang(serverLang) && serverLang !== i18n.language) setLanguage(serverLang);
 	}, [serverLang]);
+	// What the server sent is in the language asked for then (title names, Trends, notices): ask again in the new one.
+	useEffect(() => {
+		const on = () => void refreshForLanguage(qc);
+		i18n.on("languageChanged", on);
+		return () => i18n.off("languageChanged", on);
+	}, [qc]);
 
 	if (session.isLoading) return <Loading label={t("connecting")} />;
 	if (session.error)

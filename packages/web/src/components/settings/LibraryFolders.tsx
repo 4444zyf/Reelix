@@ -38,7 +38,7 @@ export function LibraryFolders({ kind, label, value, onChange, showsFolders, lea
 	const several = list.length > 1;
 
 	return (
-		<Row label={label} technical={`library.${kind}`} error={error} help={several ? t("libraryFolders.help") : undefined} search={list.map((f) => f.name ?? f.path)}>
+		<Row width="wide" label={label} technical={`library.${kind}`} error={error} help={several ? t("libraryFolders.help") : undefined} search={list.map((f) => f.name ?? f.path)}>
 			<div className="space-y-2">
 				{!list.length && <p className="text-xs text-muted-foreground">{kind === "anime" && showsFolders ? t("libraryFolders.animeUsesShows") : t("libraryFolders.none")}</p>}
 				{list.map((f, i) => (

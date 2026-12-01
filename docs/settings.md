@@ -172,6 +172,15 @@ The rules:
 - The media folder has the same Browse button as the downloads folder.
 - "Run in a process of its own" moves under Advanced (below, Plugin cards) and is not shown open on every card.
 
+## Rows (the owner's review of 2026-12-01, option B)
+
+A row was a label column with only the label in it and a field stretched to the full width beside it, its help line under the field: below a short label sat an empty column as tall as the field, and "admin" filled a 1,400-pixel box.
+
+- **The help goes under the label**, in the left column (about 18rem). The right column holds the controls and any error.
+- **Controls are sized to what they hold**: at most 42rem by default (an address, a path); `medium` (about 28rem) for a name, a password or a choice; `short` (about 20rem) for a number or a switch; `wide` for what needs the room (path maps, entry lists).
+- **The help describes its field** (`aria-describedby`), so a screen reader reads it when the field is reached; it is one element, placed beside the label or under the field.
+- **Below 768 pixels**, and for a row inside another row (a list's entries), label, help and field stack as before.
+
 ## Services: one card per connection
 
 **Connections: summary first (#14, #15, 2026-11-30).** A live audit of `276a1ae` found Connections 7,145 px tall on a desktop: every card open with its whole form, an idle Save bar under each, "How it runs" and Technical details on every plugin, and four or five boxes inside each other. Now:
