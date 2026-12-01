@@ -55,15 +55,20 @@ export function ReleaseBadges({ r }: { r: Release }) {
 export function IndexerLine({ indexers, total }: { indexers?: IndexerOutcome[]; total?: number }) {
 	const { t } = useTranslation(["media", "common"]);
 	if (!indexers?.length) return null;
+	const failed = indexers.filter((i) => !i.ok).length;
 	return (
-		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-			{total != null && <span>{t("releases.results", { count: total })}</span>}
-			{indexers.map((i) => (
-				<span key={i.indexer} title={i.error} className={cn("inline-flex items-center gap-1", !i.ok && "text-destructive-foreground")}>
-					<span className={cn("h-1.5 w-1.5 rounded-full", i.ok ? "bg-success" : "bg-destructive-foreground")} />
-					{i.name || i.indexer}: {i.ok ? t("releases.indexerOk", { count: i.count, seconds: formatNumber(i.ms / 1000, { maximumFractionDigits: 1 }) }) : (i.error ?? t("common:state.failed"))}
-				</span>
-			))}
+		<div className="min-w-0 space-y-1 text-xs text-muted-foreground">
+			{failed > 0 && <p className="text-warning">{failed === indexers.length ? t("releases.allFailed") : t("releases.someFailed", { count: failed })}</p>}
+			<ul className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+				{total != null && <li>{t("releases.results", { count: total })}</li>}
+				{indexers.map((i) => (
+					<li key={i.indexer} className={cn("inline-flex min-w-0 max-w-full items-center gap-1", !i.ok && "text-warning")}>
+						<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", i.ok ? "bg-success" : "bg-warning")} />
+						<span className="min-w-0 truncate" title={i.name || i.indexer}>{i.name || i.indexer}</span>
+						<span className="shrink-0">· {i.ok ? t("releases.indexerOk", { count: i.count, seconds: formatNumber(i.ms / 1000, { maximumFractionDigits: 1 }) }) : t(`releases.problems.${i.problem ?? "failed"}`)}</span>
+					</li>
+				))}
+			</ul>
 		</div>
 	);
 }

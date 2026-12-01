@@ -92,7 +92,7 @@ A theme is just its folder: zip it, publish it, and the receiver unpacks it into
 | --- | --- | --- |
 | Values | `themes/<id>/theme.css`, `/data/themes/<id>/theme.css` | Raw custom properties per theme. Built-ins are also selected by `[data-base="<id>"]` so installed themes can inherit; Marquee is also `:root`. |
 | Names | `packages/web/src/styles/global.css` `@theme inline` | Tailwind names for the tokens: `bg-background`, `text-primary`, `bg-surface`, `border-line`, `bg-well`, `text-rating`, `bg-nav-active`, `rounded-control`, `font-display`, `font-prose`… |
-| Recipes | `global.css` `@layer components` | `.panel`, `.surface-card`, `.raised`, `.feature`, `.user-msg`, `.display`, `.ambient`, plus the `glow` utility. |
+| Recipes | `global.css` `@layer components` | `.panel`, `.surface-card`, `.raised`, `.feature`, `.user-msg`, `.owner-words`, `.display`, `.ambient`, plus the `glow` utility. `.owner-words` sets the owner's own words outside the chat (a follow's instruction) with the message font, style and quotation marks, but no bubble. |
 | Registry | `packages/web/src/lib/theme.ts` | Built-in manifests and installed ones (from `GET /api/themes`). Injects installed stylesheets; provides `useTheme()`, `setTheme()` and `themeAttrs(id)`. |
 | Server | `packages/core/src/themes.ts`, `packages/server/src/http.ts` | `theme.list/new/check`; `GET /api/themes` and `GET /api/themes/:id/:file`. |
 

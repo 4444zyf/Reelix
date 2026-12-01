@@ -57,8 +57,11 @@
 		"refreshDouban": "Обновить рейтинг Douban",
 		"mapBangumi": "Сопоставить Bangumi с сезонами",
 		"opFailed": "{{label}}: ошибка",
-		"seasonBadge": "S{{season}}: {{have}}/{{total}}",
-		"files": "Файлы ({{n}})",
+		"filesOnDisk": "Файлы на диске ({{n}})",
+		"fileProblems_one": "{{count}} требует проверки",
+		"fileProblems_few": "{{count}} требуют проверки",
+		"fileProblems_many": "{{count}} требуют проверки",
+		"fileProblems_other": "{{count}} требуют проверки",
 		"folder": "Папка: {{folder}}",
 		"noFiles": "В библиотеке пока ничего нет.",
 		"missing": "отсутствует",
@@ -170,5 +173,37 @@
 			"name_year": "найдено по названию и году",
 			"settled": "тайтл указан вручную"
 		}
+	},
+	"seasons": {
+		"heading": "Сезоны и серии",
+		"season": "Сезон {{n}}",
+		"specials": "Спецвыпуски",
+		"have": "{{have}} / {{total}}",
+		"haveOnly_one": "{{count}} в библиотеке",
+		"haveOnly_few": "{{count}} в библиотеке",
+		"haveOnly_many": "{{count}} в библиотеке",
+		"haveOnly_other": "{{count}} в библиотеке",
+		"haveEpisodes": "{{have}} из {{total}} серий",
+		"complete": "Полностью",
+		"episode": "Серия {{n}}",
+		"minutes": "{{n}} мин",
+		"subtitles": "Субтитры в библиотеке",
+		"findReleases": "Найти релизы",
+		"filterLabel": "Показать серии",
+		"filters": {
+			"all": "Все",
+			"have": "В библиотеке",
+			"missing": "Нет в библиотеке"
+		},
+		"state": {
+			"downloading": "Загружается",
+			"airs": "Выйдет {{date}}",
+			"notAired": "Ещё не вышла",
+			"fileMissing": "Файл пропал",
+			"missing": "Нет в библиотеке"
+		},
+		"none": "Сезоны пока неизвестны.",
+		"noEpisodes": "В TMDB пока нет серий этого сезона.",
+		"noneInFilter": "Ни одна серия не подходит под фильтр."
 	}
 }

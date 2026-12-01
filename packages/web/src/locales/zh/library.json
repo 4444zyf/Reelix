@@ -45,8 +45,8 @@
 		"refreshDouban": "刷新豆瓣评分",
 		"mapBangumi": "将 Bangumi 映射到各季",
 		"opFailed": "{{label}}：失败",
-		"seasonBadge": "第 {{season}} 季：{{have}}/{{total}}",
-		"files": "文件（{{n}}）",
+		"filesOnDisk": "磁盘上的文件（{{n}}）",
+		"fileProblems_other": "{{count}} 个需要检查",
 		"folder": "文件夹：{{folder}}",
 		"noFiles": "媒体库中还没有内容。",
 		"missing": "缺失",
@@ -155,5 +155,34 @@
 			"name_year": "由名称和年份识别",
 			"settled": "手动指定作品"
 		}
+	},
+	"seasons": {
+		"heading": "季与集",
+		"season": "第 {{n}} 季",
+		"specials": "特别篇",
+		"have": "{{have}} / {{total}}",
+		"haveOnly_other": "库中 {{count}} 集",
+		"haveEpisodes": "已有 {{have}} / {{total}} 集",
+		"complete": "已齐",
+		"episode": "第 {{n}} 集",
+		"minutes": "{{n}} 分钟",
+		"subtitles": "库中有字幕",
+		"findReleases": "查找资源",
+		"filterLabel": "显示的集",
+		"filters": {
+			"all": "全部",
+			"have": "已入库",
+			"missing": "缺失"
+		},
+		"state": {
+			"downloading": "下载中",
+			"airs": "{{date}} 播出",
+			"notAired": "尚未播出",
+			"fileMissing": "文件丢失",
+			"missing": "缺失"
+		},
+		"none": "还不知道有哪些季。",
+		"noEpisodes": "TMDB 还没有列出这一季的集。",
+		"noneInFilter": "没有符合筛选的集。"
 	}
 }

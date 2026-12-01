@@ -1,4 +1,4 @@
-import { Activity, Download, Inbox, LayoutPanelLeft, Library, MessageSquare, MonitorPlay, MoreHorizontal, Settings, TrendingUp } from "lucide-react";
+import { Activity, Download, Inbox, LayoutPanelLeft, Library, MessageSquare, MonitorPlay, MoreHorizontal, Rss, Settings, TrendingUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
@@ -14,6 +14,7 @@ const MAIN = [
 ];
 
 const MORE = [
+	{ key: "following" as const, href: "/following", icon: Rss },
 	{ key: "trends" as const, href: "/trends", icon: TrendingUp },
 	{ key: "activity" as const, href: "/activity", icon: Activity },
 	{ key: "browser" as const, href: "/browser", icon: MonitorPlay },

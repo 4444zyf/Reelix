@@ -17,8 +17,9 @@ import { Progress } from "../components/ui/progress";
 import { endpoints, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { FollowsPanel } from "../components/media/Follows";
+import { SeasonsAndEpisodes } from "../components/media/Seasons";
 import { SubtitlesPanel } from "../components/media/Subtitles";
-import type { Title, TitleShow } from "../lib/types";
+import type { PlayTarget, Title, TitleShow } from "../lib/types";
 import { cn, episodeLabel, formatDateTime, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
 import { PlayButton } from "../components/media/PlayButton";
 import { useShortPath } from "../lib/paths";
@@ -180,6 +181,51 @@ function Section({ title, icon, children, actions }: { title: string; icon: Reac
 	);
 }
 
+/** The files behind the title, folded: for troubleshooting, with a warning on the fold when one is missing or unplaced (docs/title-page.md). */
+function FilesOnDisk({ data, play }: { data: TitleShow; play?: PlayTarget }) {
+	const { t: tr } = useTranslation("library");
+	const short = useShortPath();
+	const tv = data.title.kind === "tv";
+	const problems = data.files.filter((f) => !f.exists || (tv && f.kind === "video" && f.episodes.length === 0)).length;
+	return (
+		<details className="surface-card rounded-xl p-4">
+			<summary className="text-sm font-semibold">
+				<FileVideo className="size-4 text-primary" aria-hidden />
+				{tr("title.filesOnDisk", { n: data.files.length })}
+				{problems > 0 && (
+					<Badge tone="warning" className="ml-1">
+						<TriangleAlert className="size-3" /> {tr("title.fileProblems", { count: problems })}
+					</Badge>
+				)}
+			</summary>
+			<div className="mt-3">
+				{data.have.folder && <p className="mb-2 break-all text-xs text-muted-foreground">{tr("title.folder", { folder: short(data.have.folder) })}</p>}
+				{data.files.length === 0 ? (
+					<p className="text-sm text-muted-foreground">{tr("title.noFiles")}</p>
+				) : (
+					<div className="space-y-1">
+						{data.files.map((f) => {
+							const e = f.kind === "video" && f.episodes[0] ? play?.episodes?.find((x) => x.season === f.episodes[0]!.season && x.episode === f.episodes[0]!.episode) : undefined;
+							return (
+								<div key={f.id} className="flex items-start gap-2 rounded-md bg-surface px-2.5 py-1.5 text-xs">
+									{f.exists ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" /> : <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />}
+									<span className="min-w-0 flex-1 break-all">{short(f.dest, data.have.folder)}</span>
+									<span className="flex shrink-0 gap-1">
+										{e && play ? <PlayButton target={{ ...play, season: e.season, episode: e.episode, links: e.links }} compact /> : null}
+										{f.episodes.length > 0 && <Badge tone="info">{episodeLabel(f.episodes)}</Badge>}
+										<Badge tone="muted">{f.kind}</Badge>
+										{!f.exists && <Badge tone="warning">{tr("title.missing")}</Badge>}
+									</span>
+								</div>
+							);
+						})}
+					</div>
+				)}
+			</div>
+		</details>
+	);
+}
+
 function NoteEditor({ t }: { t: Title }) {
 	const { t: tr } = useTranslation("library");
 	const qc = useQueryClient();
@@ -242,10 +288,9 @@ function MediaClassPicker({ t }: { t: Title }) {
 	);
 }
 
-/** A title: files, downloads with "why?", notes, follows, history and remove at three levels. */
+/** A title: for a show its seasons and episodes first (docs/title-page.md); files folded; downloads with "why?", notes, follows, history and remove at three levels. */
 export function TitleScreen() {
 	const { t: tr } = useTranslation("library");
-	const short = useShortPath();
 	const { titleId = "" } = useParams();
 	const id = decodeURIComponent(titleId);
 	const { askAbout } = useChat();
@@ -338,44 +383,9 @@ export function TitleScreen() {
 
 				<div className="min-w-0 space-y-4">
 					{t.overview && <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{t.overview}</p>}
-					{t.seasons && t.seasons.length > 0 && (
-						<div className="flex flex-wrap gap-1">
-							{t.seasons.map((s) => {
-								const have = data.have.episodes.filter((e) => e.season === s.season_number).length;
-								return (
-									<Badge key={s.season_number} tone={have >= s.episode_count && s.episode_count > 0 ? "success" : have ? "primary" : "muted"}>
-										{tr("title.seasonBadge", { season: s.season_number, have, total: s.episode_count })}
-									</Badge>
-								);
-							})}
-						</div>
-					)}
-
-					<Section title={tr("title.files", { n: data.files.length })} icon={<FileVideo />}>
-						{!data.have.folder && data.library.folders.length > 1 && <LibraryFolderChoice id={t.id} library={data.library} />}
-						{data.have.folder && <p className="mb-2 break-all text-xs text-muted-foreground">{tr("title.folder", { folder: short(data.have.folder) })}</p>}
-						{data.files.length === 0 ? (
-							<p className="text-sm text-muted-foreground">{tr("title.noFiles")}</p>
-						) : (
-							<div className="space-y-1">
-								{data.files.map((f) => (
-									<div key={f.id} className="flex items-start gap-2 rounded-md bg-surface px-2.5 py-1.5 text-xs">
-										{f.exists ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" /> : <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />}
-										<span className="min-w-0 flex-1 break-all">{short(f.dest, data.have.folder)}</span>
-										<span className="flex shrink-0 gap-1">
-											{(() => {
-												const e = f.kind === "video" && f.episodes[0] ? play.data?.episodes?.find((x) => x.season === f.episodes[0]!.season && x.episode === f.episodes[0]!.episode) : undefined;
-												return e && play.data ? <PlayButton target={{ ...play.data, season: e.season, episode: e.episode, links: e.links }} compact /> : null;
-											})()}
-											{f.episodes.length > 0 && <Badge tone="info">{episodeLabel(f.episodes)}</Badge>}
-											<Badge tone="muted">{f.kind}</Badge>
-											{!f.exists && <Badge tone="warning">{tr("title.missing")}</Badge>}
-										</span>
-									</div>
-								))}
-							</div>
-						)}
-					</Section>
+					{t.kind === "tv" && <SeasonsAndEpisodes data={data} play={play.data} />}
+					{!data.have.folder && data.library.folders.length > 1 && <LibraryFolderChoice id={t.id} library={data.library} />}
+					<FilesOnDisk data={data} play={play.data} />
 
 					<Section title={tr("title.downloads", { n: data.downloads.length })} icon={<DownloadIcon />} actions={<Link to="/downloads" className="text-xs text-primary hover:underline">{tr("title.allDownloads")}</Link>}>
 						{data.downloads.length === 0 ? (

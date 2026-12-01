@@ -61,6 +61,16 @@
 			"note": "{{plugin}} 的备注：{{reason}}",
 			"none": "没有插件隐藏、移动或备注这个资源。排序为做种数从高到低。",
 			"search": "上次搜索中各索引器的结果"
+		},
+		"someFailed_other": "{{count}} 个索引器无法连接；下面的结果来自其他索引器。",
+		"allFailed": "所有索引器都无法连接。请在 设置 → 连接 中检查。",
+		"problems": {
+			"timeout": "超时",
+			"auth": "登录被拒",
+			"rate_limited": "已达上限",
+			"verification": "需要人工验证",
+			"unreachable": "无法连接",
+			"failed": "失败"
 		}
 	},
 	"subtitles": {
@@ -113,7 +123,49 @@
 		"notFollowed": "追更失败",
 		"instructionPlaceholder": "例如：每周 1080p，与第 1 季同一字幕组",
 		"quickPlaceholder": "快速接受（可选）：字幕组 X、1080p、WEB",
-		"follow": "追更"
+		"follow": "追更",
+		"finished": "已完成",
+		"filedOf": "已入库 {{filed}} / {{total}} 集",
+		"allFiled": "所有剧集都已入库。",
+		"nextGrabbed": "{{episode}} 正在下载。",
+		"nextAirs": "下一集：{{episode}}，{{date}} 播出。",
+		"nextNoDate": "下一集：{{episode}}，播出日期未定。",
+		"nextWanted": "正在找 {{episode}}。下次检查：{{when}}。",
+		"episodes_other": "{{count}} 集",
+		"marks": {
+			"filed": "已入库",
+			"grabbed": "下载中",
+			"wanted": "正在找",
+			"upcoming": "尚未播出"
+		},
+		"instruction": "你的要求",
+		"quickLabel": "快速接受（可选）",
+		"quickExample": "字幕组 X, 2160p, WEB",
+		"quickHelp": "名称中包含所有词（用逗号分隔）的资源会直接下载，不询问模型。留空：每一集都由智能体选择。",
+		"askAbout": "关于《{{name}}》的追更 {{id}}（“{{instruction}}”）：",
+		"pausedNote": "已暂停：恢复之前不会检查任何剧集。",
+		"nextDue": "正在找 {{episode}}。下次检查时处理。"
+	},
+	"following": {
+		"title": "追更",
+		"subtitle_other": "正在追更 {{count}} 部剧",
+		"subtitleEmpty": "Reelix 会自动获取新剧集的剧",
+		"check": "立即检查",
+		"add": "追更一部剧",
+		"askFollow": "追更 ",
+		"tabs": {
+			"active": "进行中",
+			"done": "已暂停和已完成",
+			"all": "全部"
+		},
+		"search": "按剧名搜索",
+		"empty": "还没有追更任何剧",
+		"emptyHint": "在聊天里用自己的话告诉 Reelix：“追更《葬送的芙莉莲》第 2 季，4K，HDR 或杜比视界。”",
+		"noMatch": "没有符合的追更",
+		"checked": "已检查",
+		"checkedDetail": "已开始下载：{{grabbed}}。交给智能体：{{agent}}。暂未找到：{{nothing}}。",
+		"nothingDue": "没有到期的剧集。",
+		"notChecked": "检查失败"
 	},
 	"downloads": {
 		"title": "下载",

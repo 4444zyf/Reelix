@@ -28,7 +28,7 @@ Reelix is a self-hosted assistant for one person's media collection on a NAS. It
 3. **Download** with qBittorrent. Files stay where they are and keep seeding.
 4. **Organise** finished files into a Jellyfin-standard library by hard link, so nothing is copied or moved.
 5. **Subtitle**: find, check, clean up and place subtitles, or translate one when none exists.
-6. **Follow** a show and fetch new episodes as they air.
+6. **Follow** a show in your own words and fetch new episodes as they air; every follow is on one Following page.
 
 Most tools in this space are rule systems with a chat box added. Reelix is the other way round: it is built around the [pi](https://github.com/earendil-works/pi) agent, and the agent is the product.
 

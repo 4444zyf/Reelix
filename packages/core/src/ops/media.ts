@@ -18,6 +18,7 @@ import { PLAYER, libraryPlayLinks, playTarget, playTargetText } from "../playbac
 import type { SeamId } from "@reelix/plugin";
 
 const SUBTITLE_SOURCE = "reelix:subtitle.source@1";
+import { type SeasonInfo, seasonText, titleSeason } from "../seasons.ts";
 import { trendingTitles } from "../trends.ts";
 import { ReelixError, humanBytes } from "../util.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -216,6 +217,19 @@ defineOperation({
 		const d = o.downloads.map((x: any) => `  ${x.hash.slice(0, 10)} ${x.state} ${Math.round(x.progress * 100)}% ${x.name}${x.reason ? ` — why: ${x.reason}` : ""}`).join("\n");
 		return `${titleSummary(o.title)}\nlibrary folder: ${o.have.folder ?? "none"}\nfiles:\n${f || "  none"}\ndownloads:\n${d || "  none"}${o.follows.length ? `\nfollows: ${o.follows.map((x: any) => `${x.id}: "${x.instruction}"`).join("; ")}` : ""}`;
 	},
+	titleOf: (i) => i.id,
+});
+
+defineOperation({
+	name: "title.season",
+	summary: "One season of a show from TMDB: its name, poster and each episode's name, air date, runtime, synopsis and still",
+	effect: "read",
+	input: Type.Object({ id: Type.String(), season: Type.Integer({ minimum: 0 }) }),
+	positional: ["id", "season"],
+	async run(ctx, i) {
+		return titleSeason(ctx.app, requireTitle(ctx.app, i.id), i.season);
+	},
+	toText: (o: SeasonInfo) => seasonText(o),
 	titleOf: (i) => i.id,
 });
 

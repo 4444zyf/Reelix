@@ -63,6 +63,17 @@
 			"note": "Note from {{plugin}}: {{reason}}",
 			"none": "No plugin hid, moved or noted this release. The order is best seeded first.",
 			"search": "What each indexer answered in its last search"
+		},
+		"someFailed_one": "{{count}} indexer could not be reached; the results below come from the others.",
+		"someFailed_other": "{{count}} indexers could not be reached; the results below come from the others.",
+		"allFailed": "No indexer could be reached. Check them under Settings → Connections.",
+		"problems": {
+			"timeout": "timed out",
+			"auth": "login refused",
+			"rate_limited": "limit reached",
+			"verification": "needs a human check",
+			"unreachable": "unreachable",
+			"failed": "failed"
 		}
 	},
 	"subtitles": {
@@ -118,7 +129,51 @@
 		"notFollowed": "Not followed",
 		"instructionPlaceholder": "e.g. Weekly 1080p from the same group as season 1",
 		"quickPlaceholder": "Quick accept (optional): group X, 1080p, WEB",
-		"follow": "Follow"
+		"follow": "Follow",
+		"finished": "finished",
+		"filedOf": "{{filed}} of {{total}} episodes filed",
+		"allFiled": "Every episode is filed.",
+		"nextGrabbed": "{{episode}} is downloading.",
+		"nextAirs": "Next: {{episode}}, airs {{date}}.",
+		"nextNoDate": "Next: {{episode}}, no air date yet.",
+		"nextWanted": "Looking for {{episode}}. Next check: {{when}}.",
+		"episodes_one": "{{count}} episode",
+		"episodes_other": "{{count}} episodes",
+		"marks": {
+			"filed": "filed",
+			"grabbed": "downloading",
+			"wanted": "being looked for",
+			"upcoming": "not aired yet"
+		},
+		"instruction": "What you asked for",
+		"quickLabel": "Quick accept (optional)",
+		"quickExample": "group X, 2160p, WEB",
+		"quickHelp": "A release whose name contains every term, separated by commas, is taken without asking the model. Empty: the agent chooses each episode.",
+		"askAbout": "About the follow {{id}} of {{name}} (\"{{instruction}}\"): ",
+		"pausedNote": "Paused: no episode is checked for until you resume.",
+		"nextDue": "Looking for {{episode}}. It is due at the next check."
+	},
+	"following": {
+		"title": "Following",
+		"subtitle_one": "{{count}} show followed",
+		"subtitle_other": "{{count}} shows followed",
+		"subtitleEmpty": "Shows whose new episodes Reelix fetches",
+		"check": "Check now",
+		"add": "Follow a show",
+		"askFollow": "Follow ",
+		"tabs": {
+			"active": "Active",
+			"done": "Paused and finished",
+			"all": "All"
+		},
+		"search": "Search by show",
+		"empty": "Nothing is followed yet",
+		"emptyHint": "Tell Reelix in chat, in your own words: \"Follow Frieren season 2, 4K, HDR or Dolby Vision.\"",
+		"noMatch": "No follow matches",
+		"checked": "Checked",
+		"checkedDetail": "Started: {{grabbed}}. Left to the agent: {{agent}}. Nothing found yet: {{nothing}}.",
+		"nothingDue": "No episode was due.",
+		"notChecked": "Not checked"
 	},
 	"downloads": {
 		"title": "Downloads",

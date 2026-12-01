@@ -53,8 +53,10 @@
 		"refreshDouban": "Actualiser la note Douban",
 		"mapBangumi": "Associer Bangumi aux saisons",
 		"opFailed": "{{label}} : échec",
-		"seasonBadge": "S{{season}} : {{have}}/{{total}}",
-		"files": "Fichiers ({{n}})",
+		"filesOnDisk": "Fichiers sur le disque ({{n}})",
+		"fileProblems_one": "{{count}} à vérifier",
+		"fileProblems_many": "{{count}} à vérifier",
+		"fileProblems_other": "{{count}} à vérifier",
 		"folder": "Dossier : {{folder}}",
 		"noFiles": "Rien dans la bibliothèque pour l’instant.",
 		"missing": "manquant",
@@ -165,5 +167,36 @@
 			"name_year": "identifié par le nom et l’année",
 			"settled": "titre défini à la main"
 		}
+	},
+	"seasons": {
+		"heading": "Saisons et épisodes",
+		"season": "Saison {{n}}",
+		"specials": "Épisodes spéciaux",
+		"have": "{{have}} / {{total}}",
+		"haveOnly_one": "{{count}} dans la bibliothèque",
+		"haveOnly_many": "{{count}} dans la bibliothèque",
+		"haveOnly_other": "{{count}} dans la bibliothèque",
+		"haveEpisodes": "{{have}} épisodes sur {{total}}",
+		"complete": "Complète",
+		"episode": "Épisode {{n}}",
+		"minutes": "{{n}} min",
+		"subtitles": "Sous-titres dans la bibliothèque",
+		"findReleases": "Chercher des versions",
+		"filterLabel": "Épisodes affichés",
+		"filters": {
+			"all": "Tous",
+			"have": "Dans la bibliothèque",
+			"missing": "Manquants"
+		},
+		"state": {
+			"downloading": "En téléchargement",
+			"airs": "Diffusé le {{date}}",
+			"notAired": "Pas encore diffusé",
+			"fileMissing": "Fichier introuvable",
+			"missing": "Manquant"
+		},
+		"none": "Aucune saison n’est encore connue.",
+		"noEpisodes": "TMDB ne liste encore aucun épisode pour cette saison.",
+		"noneInFilter": "Aucun épisode ne correspond à ce filtre."
 	}
 }

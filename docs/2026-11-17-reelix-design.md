@@ -409,6 +409,13 @@ Optional. **(agreed)** The library folder is the truth. With a Jellyfin address 
 - Nothing wakes for an episode that has not aired, and no model is called when nothing is due.
 - When an episode is due, code runs the search. To avoid a model call every week, the agent may record a **quick-accept pattern** on the follow when it first chooses ("group X, 1080p, WEB"). A new episode matching the pattern is taken by code. Anything else wakes a background job, within the spending cap.
 
+**The Following page (agreed, 2026-12-01).** One list of every follow, at `/following`, between Library and Trends in the navigation (under More on a phone).
+- **A row** is the show's poster and name, the season if the follow has one, a state (active, paused, finished), the instruction as the owner wrote it (set as the owner's words, the way the theme sets their chat messages: a quotation in Paper), the quick-accept pattern, how many episodes are filed out of how many, and what comes next: the next episode with its air date, or when the next check is.
+- **Episodes** unfold under the row into one inset block, by season, one mark per episode with its state in words in a legend: filed, grabbed, wanted (aired and being searched for), not aired yet.
+- **Actions** on a row: edit the instruction and the quick-accept pattern in place (one Save), pause or resume, stop following, ask about this. The same row, without the poster, is what a title's own page shows.
+- **The page** has tabs (Active, Paused and finished, All, each with its count), a search by show name, **Check now** (refresh the episode lists from TMDB and run what is due) and **Follow a show**, which opens the chat with the request started: following starts in the owner's words, and the agent is the one that finds the title.
+- A finished follow is one that is no longer active and has every episode filed; a paused one still has episodes to fetch.
+
 **After downtime.** A run is held on a lease that expires, so a run that crashed midway is taken up again and one that finished is never repeated. Missed checks run on the next start. (MoviePilot needed a fix for exactly this.)
 
 ### 5.8 Fixing mistakes
@@ -480,13 +487,14 @@ MovieCopilot-Frontend's navigation was Dashboard, Explore, Subscriptions, Downlo
 | --- | --- |
 | **Chat** | The centre. Thread list, the conversation, rich cards, a composer that accepts dropped files, images and links. |
 | **Inbox** | Things waiting for the owner: verification, plans to approve, questions from background jobs, the morning summary. A count in the navigation. |
-| **Library** | The poster wall (what Dashboard was); per title: files, subtitles, notes, follows, fix match, re-file, remove. |
+| **Library** | The poster wall (what Dashboard was); per title: seasons and episodes to watch (docs/title-page.md), files on disk folded, subtitles, notes, follows, fix match, re-file, remove. |
+| **Following** | Every followed show in one list: its instruction, where each episode stands, the next check; edit, pause, stop, check now (§5.7). |
 | **Search** | Find a title, see releases, download one by hand. |
 | **Downloads** | Live progress, pause, resume, remove. |
 | **Activity** | The ledger and job runs. |
 | **Settings** | Connections with "test", paths and mappings, proxies, the preferences note, things the agent has learned, models, spending cap, Telegram. |
 
-Dropped: **Dashboard** (merged into Library), **Explore** (trending is out of v1), **Subscriptions** (follows live on each title and in Library filters).
+Dropped: **Dashboard** (merged into Library), **Explore** (trending is out of v1). **Subscriptions** was dropped at first, with follows living on each title and in a Library filter; the owner asked for one page to manage them, which is **Following**.
 
 **Every item can be taken to the agent.** A title, a download, a release row, a ledger entry: each has "ask about this", which opens the chat with that item attached, and "why?" where a reason was stored. That is what makes the hand-operated screens part of an agent product instead of a separate app.
 

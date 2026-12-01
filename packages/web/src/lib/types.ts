@@ -2,7 +2,17 @@
 
 export type Session = { authenticated: boolean; needsPassword: boolean; language?: string | null };
 
-export type Season = { season_number: number; episode_count: number; air_date?: string | null };
+export type Season = { season_number: number; episode_count: number; air_date?: string | null; name?: string; poster_path?: string; overview?: string };
+
+/** `title.season` (docs/title-page.md). */
+export type SeasonInfo = {
+	season: number;
+	name?: string;
+	overview?: string;
+	poster_path?: string | null;
+	air_date?: string | null;
+	episodes: { episode: number; name?: string; overview?: string; air_date: string | null; runtime?: number | null; still_path?: string | null }[];
+};
 
 export type Title = {
 	id: string;
@@ -115,7 +125,9 @@ export type Release = {
 export type ReleaseWhyRow = { kind: "hidden" | "moved" | "note" | "provider"; plugin: string; reason: string; detail: { from?: number; to?: number }; at: string };
 export type ReleaseWhy = { handle: string; title: string; hidden: boolean; reasons: ReleaseWhyRow[]; providers: ReleaseWhyRow[]; searched_at?: string };
 
-export type IndexerOutcome = { indexer: string; name: string; ok: boolean; count: number; ms: number; error?: string };
+export type IndexerProblem = "timeout" | "auth" | "rate_limited" | "verification" | "unreachable" | "failed";
+/** The UI shows `problem`, never the upstream text (#19). */
+export type IndexerOutcome = { indexer: string; name: string; ok: boolean; count: number; ms: number; problem?: IndexerProblem };
 
 export type ReleaseSearch = { title?: string; queries: string[]; total: number; offset: number; releases: Release[]; all: Release[]; hidden: Release[]; search: string; indexers: IndexerOutcome[] };
 
@@ -468,7 +480,8 @@ export type SubtitleSearch = {
 
 export type PlacedSubtitle = { id: number; title_id: string; video_path: string; path: string; source?: string; source_ref?: string; language?: string; format?: string; created_at: string };
 
-export type FollowRow = { id: string; title_id: string; instruction: string; quick_accept?: string | null; season?: number | null; active: number | boolean; summary?: string };
+export type FollowEpisode = { season: number; episode: number; air_date: string | null; state: "wanted" | "grabbed" | "filed"; next_check_at: string | null; misses: number };
+export type FollowRow = { id: string; title_id: string; instruction: string; quick_accept?: string | null; season?: number | null; active: number | boolean; title: { id: string; name: string; year?: number | null; poster_path?: string | null }; episodes: FollowEpisode[] };
 
 /** A row of a review table: adopting downloads, or registering library folders (docs/library-register.md). */
 export type ReviewRow = {

@@ -37,7 +37,14 @@ const REPO = `${join(dirname(fileURLToPath(import.meta.url)), "..")}/`;
 const STOP = Object.fromEntries(
 	LANGS.map((l) => [l, (JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "web", "src", "locales", l, "chat.json"), "utf8")) as { composer?: { stop?: string } }).composer?.stop]),
 ) as Record<string, string>;
-const ALL = ["chat", "trends", "library", "title", "downloads", "inbox", "plugins"];
+/** The follows the Following shot shows, in the owner's words. */
+const FOLLOW = {
+	en: ["Season 2 in 4K HDR or Dolby Vision, English audio, no burned-in subtitles", "Every new episode in 1080p with Chinese subtitles"],
+	zh: ["第二季，4K HDR 或杜比视界，英语音轨，不要内嵌字幕", "每集新出的都要，1080p，带中文字幕"],
+	fr: ["Saison 2 en 4K HDR ou Dolby Vision, audio anglais, sans sous-titres incrustés", "Chaque nouvel épisode en 1080p avec sous-titres chinois"],
+	ru: ["Второй сезон в 4K HDR или Dolby Vision, английская дорожка, без вшитых субтитров", "Каждую новую серию в 1080p с китайскими субтитрами"],
+}[lang];
+const ALL = ["chat", "trends", "library", "title", "following", "downloads", "inbox", "plugins"];
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Poster art by TMDB id: the demo's four titles; anything else gets a neutral card. */
@@ -165,12 +172,25 @@ const shots: Record<string, () => Promise<void>> = {
 		}
 		await save("library");
 	},
+	/** A show, for its seasons and episodes (docs/title-page.md). Opened by its address. */
 	async title() {
-		await go("/library");
-		// Opened by its address: a poster can be covered while the wall settles, which makes a click wait forever.
-		const href = await page.locator('a[href^="/library/"]:not([href="/library/adopt"]):not([href="/library/register"])').first().getAttribute("href");
-		await go(href ?? "/library");
+		await op("title.find", { id: "tv:95396" });
+		await go(`/library/${encodeURIComponent("tv:95396")}?season=2`);
+		await page.locator("main li").first().waitFor({ timeout: 30_000 });
 		await save("title");
+	},
+	/** Two follows, said the way the owner would; the first one's episodes unfolded. */
+	async following() {
+		const rows = await op<{ title_id: string }[]>("follow.list", {});
+		const follow = async (id: string, instruction: string, season?: number) => {
+			await op("title.find", { id });
+			if (!rows.some((r) => r.title_id === id)) await op("follow.add", { title_id: id, instruction, season, quick_accept: season ? "2160p" : undefined });
+		};
+		await follow("tv:95396", FOLLOW[0], 2);
+		await follow("tv:209867", FOLLOW[1]);
+		await go("/following");
+		await page.locator("main details").first().evaluate((d) => d.setAttribute("open", ""));
+		await save("following");
 	},
 	/** Starts a download the way the agent would, so the shot shows one part-way (the demo's finish in about 30 s). */
 	async downloads() {

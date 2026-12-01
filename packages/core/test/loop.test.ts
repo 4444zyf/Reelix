@@ -164,6 +164,9 @@ test("get me Sintel: find, search, look inside, add, complete, file", async () =
 		const broken = so.indexers.find((i: any) => i.indexer === "broken");
 		assert.equal(broken.ok, false);
 		assert.match(broken.error, /Cloudflare/);
+		assert.ok(broken.problem, "a failed site carries a category the UI shows instead of the upstream text (#19)");
+		assert.ok(broken.error.length <= 160 && !broken.error.includes("\n") && !/https?:\/\//.test(broken.error), "the agent's line is short, one line, without endpoints");
+		assert.equal(so.indexers.find((i: any) => i.indexer === "alpha").problem, undefined);
 		assert.ok(so.indexers.find((i: any) => i.indexer === "alpha").ok);
 		assert.ok(so.indexers.find((i: any) => i.indexer === "beta").ok);
 		assert.match(search.text, /Broken: ERROR .*Cloudflare/);

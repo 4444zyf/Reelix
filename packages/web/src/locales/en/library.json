@@ -49,8 +49,9 @@
 		"refreshDouban": "Refresh Douban rating",
 		"mapBangumi": "Map Bangumi to seasons",
 		"opFailed": "{{label}}: failed",
-		"seasonBadge": "S{{season}}: {{have}}/{{total}}",
-		"files": "Files ({{n}})",
+		"filesOnDisk": "Files on disk ({{n}})",
+		"fileProblems_one": "{{count}} needs a look",
+		"fileProblems_other": "{{count}} need a look",
 		"folder": "Folder: {{folder}}",
 		"noFiles": "Nothing in the library yet.",
 		"missing": "missing",
@@ -160,5 +161,35 @@
 			"name_year": "found by name and year",
 			"settled": "title set by hand"
 		}
+	},
+	"seasons": {
+		"heading": "Seasons and episodes",
+		"season": "Season {{n}}",
+		"specials": "Specials",
+		"have": "{{have}} / {{total}}",
+		"haveOnly_one": "{{count}} in library",
+		"haveOnly_other": "{{count}} in library",
+		"haveEpisodes": "{{have}} of {{total}} episodes",
+		"complete": "Complete",
+		"episode": "Episode {{n}}",
+		"minutes": "{{n}} min",
+		"subtitles": "Subtitles in the library",
+		"findReleases": "Find releases",
+		"filterLabel": "Show episodes",
+		"filters": {
+			"all": "All",
+			"have": "In library",
+			"missing": "Missing"
+		},
+		"state": {
+			"downloading": "Downloading",
+			"airs": "Airs {{date}}",
+			"notAired": "Not aired yet",
+			"fileMissing": "File missing",
+			"missing": "Missing"
+		},
+		"none": "No seasons are known yet.",
+		"noEpisodes": "TMDB lists no episodes for this season yet.",
+		"noneInFilter": "No episode matches this filter."
 	}
 }
