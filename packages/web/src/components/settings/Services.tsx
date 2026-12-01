@@ -274,7 +274,7 @@ function usePathMap(config: Record<string, unknown>, path: string, service: stri
 		},
 		discard: draft.discard,
 		node: (
-			<Row label={t("pathMap.title")} help={t("pathMap.help", { service })} technical={path} error={draft.errors[path]}>
+			<Row width="wide" label={t("pathMap.title")} help={t("pathMap.help", { service })} technical={path} error={draft.errors[path]}>
 				<PathMapEditor service={service} value={(draft.get(path) as PathMap | undefined) ?? []} onChange={(v) => draft.set(path, v.length ? v : undefined)} example={example} />
 				{problem && !draft.dirty && <CheckRow check={{ ...problem, action: undefined }} onRerun={() => void quick.refetch()} />}
 			</Row>
@@ -340,7 +340,7 @@ function TmdbCard() {
 	return (
 		<ServiceCard id="tmdb" title={t("services.tmdb.title")} state={state} effect={t(set ? "services.tmdb.what" : "services.tmdb.missing")} search={["tmdb", "metadata"]}>
 			<form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void save())}>
-				<Row label={t("services.tmdb.key")} htmlFor="secret-tmdb.api_key" help={t("services.tmdb.keyHelp")} technical="tmdb.api_key" badge={<SecretBadge set={set} required />} attention={!set}>
+				<Row width="medium" label={t("services.tmdb.key")} htmlFor="secret-tmdb.api_key" help={t("services.tmdb.keyHelp")} technical="tmdb.api_key" badge={<SecretBadge set={set} required />} attention={!set}>
 					<SecretInput id="secret-tmdb.api_key" set={set} value={value} required onChange={setValue} />
 				</Row>
 				<div className="space-y-2">
@@ -398,7 +398,7 @@ function MagpieCard({ config }: { config: Record<string, unknown> }) {
 		}
 	};
 	const key = (k: string, label: string, help: string) => (
-		<Row label={label} htmlFor={`secret-${k}`} help={help} technical={k} badge={<SecretBadge set={isSet(k)} required={k === "magpie.api_key"} />}>
+		<Row width="medium" label={label} htmlFor={`secret-${k}`} help={help} technical={k} badge={<SecretBadge set={isSet(k)} required={k === "magpie.api_key"} />}>
 			<SecretInput id={`secret-${k}`} set={isSet(k)} value={keys[k]} onChange={(v) => setKeys((x) => ({ ...x, [k]: v }))} />
 		</Row>
 	);

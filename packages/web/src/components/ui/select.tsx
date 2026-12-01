@@ -2,6 +2,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
+import { useFieldHelp } from "./field-help";
 
 export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
 
@@ -46,11 +47,12 @@ export function Select({
 	"aria-label"?: string;
 }) {
 	const touch = useSyncExternalStore(subscribe, coarse, () => false);
+	const help = useFieldHelp();
 	const chevron = <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />;
 	if (touch)
 		return (
 			<span className={cn("relative flex min-w-0", className)}>
-				<select id={id} value={value} disabled={disabled} aria-label={ariaLabel} onChange={(e) => onValueChange(e.target.value)} className={cn(TRIGGER, "appearance-none")}>
+				<select id={id} value={value} disabled={disabled} aria-label={ariaLabel} aria-describedby={help} onChange={(e) => onValueChange(e.target.value)} className={cn(TRIGGER, "appearance-none")}>
 					{placeholder !== undefined && !options.some((o) => o.value === value) && <option value={value}>{placeholder}</option>}
 					{options.map((o) => (
 						<option key={o.value} value={o.value} disabled={o.disabled}>
@@ -63,7 +65,7 @@ export function Select({
 		);
 	return (
 		<SelectPrimitive.Root value={options.some((o) => o.value === value) ? toItem(value) : ""} onValueChange={(v) => onValueChange(fromItem(v))} disabled={disabled}>
-			<SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={cn(TRIGGER, "data-[placeholder]:text-muted-foreground", className)}>
+			<SelectPrimitive.Trigger id={id} aria-label={ariaLabel} aria-describedby={help} className={cn(TRIGGER, "data-[placeholder]:text-muted-foreground", className)}>
 				<span className="min-w-0 flex-1 truncate">
 					<SelectPrimitive.Value placeholder={placeholder} />
 				</span>

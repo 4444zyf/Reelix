@@ -1,7 +1,8 @@
 import i18n from "../../lib/i18n";
+import { FieldHelp } from "../ui/field-help";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, FolderOpen, Plus, Trash2, Undo2 } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { op, runOp } from "../../lib/api";
 import { cn } from "../../lib/utils";
@@ -116,25 +117,39 @@ export function Technical({ children }: { children: string }) {
 }
 
 /** One field: its label (with a badge that wraps under it, never clipped), the control, help and error. */
-export function Row({ label, badge, help, error, htmlFor, technical, search = [], attention, children }: { label: ReactNode; badge?: ReactNode; help?: ReactNode; error?: string; htmlFor?: string; technical?: string; search?: (string | undefined)[]; attention?: boolean; children: ReactNode }) {
+/** How wide a row's controls may grow (docs/settings.md, Rows): `short` for a number or a switch, `medium` for a name, a password or a choice, `wide` for path maps and lists. */
+const WIDTH = { short: "md:max-w-xs", medium: "md:max-w-md", default: "md:max-w-2xl", wide: "" } as const;
+
+/**
+ * A labelled field. On a wide screen the label and its help share the left column and the controls take the right,
+ * sized by `width`, so neither column stands empty; inside another row, and on a phone, they stack.
+ */
+export function Row({ label, badge, help, error, htmlFor, technical, search = [], attention, width = "default", children }: { label: ReactNode; badge?: ReactNode; help?: ReactNode; error?: string; htmlFor?: string; technical?: string; search?: (string | undefined)[]; attention?: boolean; width?: keyof typeof WIDTH; children: ReactNode }) {
 	// A row inside another row (a list's entries) puts its label above its field: two label columns leave the field no room (#14).
 	const nested = useContext(InRow);
+	const helpId = useId();
 	return (
 		<Searchable text={[typeof label === "string" ? label : undefined, typeof help === "string" ? help : undefined, technical, ...search]} attention={attention}>
-			{/* `field-<setting>`: where Doctor's actions and links land. */}
-			<div id={technical ? `field-${technical}` : undefined} className={cn("scroll-mt-48 grid min-w-0 gap-1.5", !nested && "md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-4")}>
-				<div className="min-w-0">
+			{/* `field-<setting>`: where Doctor's actions and links land. One help element: beside the label on a wide screen, under the field otherwise. */}
+			<div id={technical ? `field-${technical}` : undefined} className={cn("scroll-mt-48 grid min-w-0 gap-1.5", !nested && "md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-0")}>
+				<div className="min-w-0 md:col-start-1 md:row-start-1">
 					<label htmlFor={htmlFor} className="text-sm font-medium">
 						{label}
 					</label>
 					{badge && <div className="mt-1 flex flex-wrap gap-1">{badge}</div>}
 					{technical && <Technical>{technical}</Technical>}
 				</div>
-				<div className="min-w-0">
-					<InRow.Provider value={true}>{children}</InRow.Provider>
-					{help && <div className="mt-1 text-xs text-muted-foreground">{help}</div>}
+				<div className={cn("min-w-0", !nested && cn("md:col-start-2 md:row-span-2 md:row-start-1", WIDTH[width]))}>
+					<FieldHelp.Provider value={help ? helpId : undefined}>
+						<InRow.Provider value={true}>{children}</InRow.Provider>
+					</FieldHelp.Provider>
 					{error && <p className="mt-1 text-xs text-destructive-foreground">{error}</p>}
 				</div>
+				{help && (
+					<div id={helpId} className={cn("text-xs text-muted-foreground", !nested && "md:col-start-1 md:row-start-2 md:mt-1.5 md:leading-relaxed")}>
+						{help}
+					</div>
+				)}
 			</div>
 		</Searchable>
 	);

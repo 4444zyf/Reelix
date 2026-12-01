@@ -71,7 +71,7 @@ function TextField({ draft, path, label, help, placeholder }: { draft: ConfigDra
 function NumberRow({ draft, path, label, help, min = 0, max, step = 1, integer, zeroLabel }: { draft: ConfigDraft; path: string; label: string; help?: string; min?: number; max?: number; step?: number; integer?: boolean; zeroLabel?: string }) {
 	const v = draft.get(path);
 	return (
-		<Row label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]}>
+		<Row width="short" label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]}>
 			<NumberField id={path} value={typeof v === "number" || typeof v === "string" ? v : undefined} onChange={(n) => draft.set(path, n)} min={min} max={max} step={step} integer={integer} zeroLabel={zeroLabel} />
 		</Row>
 	);
@@ -179,7 +179,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 				<ModelSetup />
 			</Searchable>
 			{!!available.length && (
-				<Row label={t("models.providers")} help={t("models.providersHelp")} search={(providers.data ?? []).map((p) => p.name)}>
+				<Row width="wide" label={t("models.providers")} help={t("models.providersHelp")} search={(providers.data ?? []).map((p) => p.name)}>
 					<Providers compact />
 				</Row>
 			)}

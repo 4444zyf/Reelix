@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { toast } from "../components/hooks/use-toast";
 import { useEventStream } from "./api";
@@ -35,6 +35,14 @@ export function withLive(d: Download, l: Live | undefined): Download {
 	return { ...d, state: l.state ?? d.state, progress: l.progress ?? d.live?.progress ?? d.progress };
 }
 
+/** What shows a title's name or overview, which the server re-reads in the owner's language (docs/i18n.md). */
+const TITLE_VIEWS = new Set(["library", "title", "follows", "season", "trending", "suggestions", "find", "downloads", "download", "play", "play-links"]);
+export const refreshTitleViews = (qc: QueryClient) => qc.invalidateQueries({ predicate: (q) => TITLE_VIEWS.has(String(q.queryKey[0])) });
+
+/** Asked again on a language switch: everything but the session and what runs searches or checks (indexers, sites, Doctor). */
+const NOT_ON_SWITCH = new Set(["session", "releases", "subtitles", "doctor-quick", "folder-checks"]);
+export const refreshForLanguage = (qc: QueryClient) => qc.invalidateQueries({ predicate: (q) => !NOT_ON_SWITCH.has(String(q.queryKey[0])) });
+
 // ------------------------------------------------------------------ the app-wide stream
 
 /** Listens to `GET /api/events` and keeps TanStack Query caches fresh. Mounted once. */
@@ -44,8 +52,9 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 		url: () => "/api/events",
 		event: "app",
 		onOpen: () => {
-			// After a reconnect anything may have changed.
+			// After a reconnect anything may have changed, a re-read of the titles too (a language switch reconnects).
 			qc.invalidateQueries({ queryKey: ["status"] });
+			void refreshTitleViews(qc);
 		},
 		onMessage: (e: AppEvent) => {
 			switch (e.type) {
@@ -66,6 +75,8 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					break;
 				case "action":
 					qc.invalidateQueries({ queryKey: ["activity"] });
+					// Titles re-read in a new language (after the owner changed it): every name and overview shown changes.
+					if (e.action?.op === "title.refresh_metadata" && e.action.status === "succeeded") void refreshTitleViews(qc);
 					break;
 				case "job":
 					qc.invalidateQueries({ queryKey: ["jobs"] });

@@ -379,7 +379,7 @@ defineOperation({
 defineOperation({
 	name: "download.status",
 	summary: "Progress and state of Reelix's downloads: one by hash, one title's, or every title's",
-	description: "In a conversation about one title, without hash or title_id, only that title's downloads are listed; pass all_titles=true when the owner asks about downloads in general.",
+	description: "When the owner asks about one title (an \"Ask about this\" names it, e.g. [tv:213375]), pass its title_id so only its downloads are listed. In a conversation about one title that is the default; pass all_titles=true when the owner asks about downloads in general.",
 	effect: "read",
 	tool: "download_status",
 	input: Type.Object({

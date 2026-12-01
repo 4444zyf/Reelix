@@ -5,10 +5,9 @@ import { cn } from "../../lib/utils";
  * A screen with a sticky header that shrinks on scroll (the MovieCopilot look), written once
  * instead of copied into every page.
  */
-/** Scroll positions where the header compacts and expands again, and the most it loses when it compacts (px). */
+/** Scroll positions where the header compacts and expands again (px). */
 const ENTER = 48;
 const EXIT = 12;
-const SHRINK = 96;
 
 export function Screen({
 	title,
@@ -31,37 +30,43 @@ export function Screen({
 	const header = useRef<HTMLDivElement>(null);
 	const [scrolled, setScrolled] = useState(false);
 	const [covered, setCovered] = useState(false);
-	/* The header's height changes as its toolbar wraps and as it compacts: sticky panes below it read it as --screen-header (#20). */
+	const compact = useRef(false);
+	compact.current = scrolled;
+	const full = useRef(0);
+	/*
+	 * The header's height changes as its toolbar wraps and as it compacts: sticky panes below it read it as
+	 * --screen-header (#20). What compacting takes off the header is given back below the content (--screen-spacer),
+	 * so the page keeps its height, the scroll position stays where it is, and the header never flips between its two
+	 * sizes at the threshold (#16, and the owner's report of 2026-12-01).
+	 */
 	useEffect(() => {
 		const el = ref.current;
 		const h = header.current;
 		if (!el || !h) return;
-		const ro = new ResizeObserver(() => el.style.setProperty("--screen-header", `${h.offsetHeight}px`));
+		const ro = new ResizeObserver(() => {
+			const now = h.offsetHeight;
+			if (!compact.current) full.current = now;
+			el.style.setProperty("--screen-header", `${now}px`);
+			el.style.setProperty("--screen-spacer", `${compact.current ? Math.max(0, full.current - now) : 0}px`);
+		});
 		ro.observe(h);
 		return () => ro.disconnect();
 	}, []);
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
-		/*
-		 * The compact header is shorter, which shortens the page under the scroll (#16). Two thresholds, and the header
-		 * only compacts when the page stays scrolled past the exit threshold after losing that height; otherwise a page
-		 * a little taller than the window would flip between the two for ever.
-		 */
+		// Two thresholds, so a small scroll back and forth at one of them does not toggle the header.
 		const on = () => {
 			// Anything scrolled under the header must not show through it, compact or not (#20).
 			setCovered(el.scrollTop > 0);
-			setScrolled((was) => {
-				const room = el.scrollHeight - el.clientHeight;
-				if (was) return el.scrollTop > EXIT;
-				return el.scrollTop > ENTER && room > SHRINK + ENTER;
-			});
+			setScrolled((was) => (was ? el.scrollTop > EXIT : el.scrollTop > ENTER));
 		};
 		el.addEventListener("scroll", on, { passive: true });
 		return () => el.removeEventListener("scroll", on);
 	}, []);
 	return (
-		<div ref={ref} className="relative h-full overflow-y-auto">
+		// No scroll anchoring: the browser would move the scroll by what the header loses, back under the threshold.
+		<div ref={ref} className="relative h-full overflow-y-auto [overflow-anchor:none]">
 			<div ref={header} className={cn("sticky top-0 z-20 border-b px-4 transition-[padding,background-color] duration-300 md:px-6", covered ? "border-line bg-background/85 backdrop-blur-md" : "border-transparent", scrolled ? "py-3" : "py-4 md:py-6")}>
 				<div className="flex items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2">
@@ -76,6 +81,7 @@ export function Screen({
 				{toolbar && <div className={cn("transition-all duration-300", scrolled ? "mt-2" : "mt-4")}>{toolbar}</div>}
 			</div>
 			<div className={cn("px-4 pb-6 md:px-6", className)}>{children}</div>
+			<div aria-hidden className="h-[var(--screen-spacer,0px)] shrink-0" />
 		</div>
 	);
 }

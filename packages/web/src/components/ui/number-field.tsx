@@ -2,6 +2,7 @@ import { Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/utils";
+import { useFieldHelp } from "./field-help";
 
 /**
  * A number with the theme's own − and + in place of the browser's spinner (#22). Typing stays free (a draft may be
@@ -36,6 +37,7 @@ export function NumberField({
 	"aria-label"?: string;
 }) {
 	const { t } = useTranslation("common");
+	const help = useFieldHelp();
 	const places = (n: number | undefined) => (String(n ?? "").split(".")[1] ?? "").length;
 	const number = typeof value === "number" ? value : undefined;
 	const invalid = typeof value === "string";
@@ -66,6 +68,7 @@ export function NumberField({
 					inputMode={integer ? "numeric" : "decimal"}
 					aria-label={ariaLabel}
 					aria-invalid={invalid || undefined}
+					aria-describedby={help}
 					disabled={disabled}
 					value={text}
 					onChange={(e) => {

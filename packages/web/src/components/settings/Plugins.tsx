@@ -68,6 +68,13 @@ type Extra = {
 
 type FieldCtx = { data: PluginSettings; errors: Record<string, string>; extra: Extra; setExtra: (f: (x: Extra) => Extra) => void };
 
+/** How wide a plugin's field may grow (docs/settings.md, Rows): an address gets the room, a name or a choice less. */
+function fieldWidth(key: string, schema: SettingSchema): "short" | "medium" | "default" | "wide" {
+	if (schema.type === "number" || schema.type === "integer" || schema.type === "boolean") return "short";
+	if (schema.type === "array") return schema.items?.type === "object" ? "wide" : "default";
+	return /url|address|path|folder|dir/i.test(key) ? "default" : "medium";
+}
+
 function SettingField({ ctx, path, schema, value, onChange, siblings }: { ctx: FieldCtx; path: (string | number)[]; schema: SettingSchema; value: unknown; onChange: (v: unknown) => void; siblings: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data, errors } = ctx;
@@ -110,7 +117,7 @@ function SettingField({ ctx, path, schema, value, onChange, siblings }: { ctx: F
 		control = <Input id={id} value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)} />;
 	}
 	return (
-		<Row label={label} htmlFor={id} help={help} error={error} technical={`plugins.${plugin}.${path.join(".")}`} badge={missing ? <Badge tone="warning">{t("form.needed")}</Badge> : undefined} attention={!!missing}>
+		<Row label={label} htmlFor={id} help={help} error={error} width={fieldWidth(key, schema)} technical={`plugins.${plugin}.${path.join(".")}`} badge={missing ? <Badge tone="warning">{t("form.needed")}</Badge> : undefined} attention={!!missing}>
 			<div className="flex gap-2">{control}</div>
 		</Row>
 	);
@@ -263,7 +270,7 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 				</Row>
 			);
 		return (
-			<Row key={s.key} label={label} htmlFor={`secret-${s.key}`} technical={s.key} badge={<SecretBadge set={s.set} required={s.required} />} attention={s.required && !s.set}>
+			<Row key={s.key} width="medium" label={label} htmlFor={`secret-${s.key}`} technical={s.key} badge={<SecretBadge set={s.set} required={s.required} />} attention={s.required && !s.set}>
 				<SecretInput id={`secret-${s.key}`} set={s.set} required={s.required} value={extra.secrets[s.name]} onChange={(v) => setExtra((x) => ({ ...x, secrets: { ...x.secrets, [s.name]: v } }))} />
 			</Row>
 		);
