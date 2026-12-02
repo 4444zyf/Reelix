@@ -191,7 +191,8 @@ export class QbClient {
 		// 4.x reads `paused`, 5.x reads `stopped`.
 		if (o.stopped) parts.push(["paused", "true"], ["stopped", "true"]);
 		if (o.tags.length) parts.push(["tags", o.tags.join(",")]);
-		if (o.savePath) parts.push(["savepath", o.savePath]);
+		// Automatic Torrent Management would put it where its category says instead (#24).
+		if (o.savePath) parts.push(["savepath", o.savePath], ["autoTMM", "false"]);
 		const answer = text(await this.req("torrents/add", { multipart: parts, signal })).trim();
 		if (answer && answer !== "Ok." && !answer.startsWith("{")) throw new QbError("refused", `qBittorrent did not accept the ${"torrent" in src ? "torrent" : "magnet link"}: ${answer}`);
 	}

@@ -295,7 +295,8 @@ Douban is best-effort. When it is unavailable nothing else stops, and subhd can 
 **Adding.**
 - **A `.torrent` link:** Reelix fetches the file itself, works out the torrent's ID, and uploads the file to qBittorrent. Reasons: the ID is known immediately (older qBittorrent versions do not return it); Jackett's download links point back at Jackett, which qBittorrent may not be able to reach; and the file list can be checked first. The file is used and discarded, not stored.
 - **A magnet link:** the ID is in the link. Reelix adds it stopped, waits for qBittorrent to fetch the details, checks the file list, then starts it or removes it and says why.
-- **If qBittorrent already has that torrent**, Reelix adopts the existing task instead of adding a duplicate.
+- **Where it is saved (2026-12-02, #24).** Every add names the download folder, translated into qBittorrent's own path through the path map, with automatic torrent management off for that torrent, so a transfer never lands in qBittorrent's default folder. A path map that has lines but none covering the download folder is refused (`path_map_missing`) before anything is fetched; with no path map both sides use the same path. Before anything downloads, Reelix reads where qBittorrent actually put the transfer: if that is outside the download folder (a rule of qBittorrent's own moved it), the transfer is removed (never with files: that folder may hold someone else's) and the add fails with `wrong_folder`, naming both places; an add cut off before this check is not reported as a success when the request is reconciled. qBittorrent's incomplete-downloads folder, when the owner turned it on, still holds the data while it downloads; the files move into the download folder on completion, where Reelix reads them.
+- **If qBittorrent already has that torrent**, Reelix adopts the existing task instead of adding a duplicate. It is not moved: if it sits outside the download folder, the add's warning names where it is and where it should be, and moving it is the owner's call.
 - **Partial packs:** unwanted files are set to "do not download" before starting.
 
 **Recording.**
@@ -334,7 +335,7 @@ Checked against Jellyfin's documentation and source: the ID tag is honoured on m
 - **Anything unexpected goes to the agent**, not to a manual-review queue: an odd folder structure, a file matching no wanted episode, extras, several versions, a failed content check. A background job gets the folder listing and the expected title, inspects whatever it needs with its shell and `media_probe`, and writes a plan. If it is confident it applies it; if not, the plan goes to the Inbox.
 
 **Apply is exact, and is the only code that hard-links into the library:**
-- Sources must be inside the download folder, destinations inside the library.
+- Sources must be inside the download folder, destinations inside the library. A download whose files are outside the download folder is not planned at all: filing it, or the adoption scan, reports one problem naming where the files are and where the download folder is, on both sides of the path map (#24). Reasons repeated by several files of one download are reported once.
 - It **makes the link directly** at the destination. That step either fully happens or does not, and it never replaces an existing file.
 - If the destination already exists, apply compares the two: the same underlying file counts as done; a different file is reported as a conflict.
 - There is **no fallback to copying**. If the link fails, the operation fails with the reason spelled out: a different mount or shared folder, no permission (the user-ID problem in §3.2), or a filesystem without hard links.

@@ -4,9 +4,11 @@ import type { DownloadBefore, Transfer } from "@reelix/plugin";
 import type { Reelix } from "./app.ts";
 import { json, kvGet, kvSet } from "./db.ts";
 import { consumeApproval } from "./approvals.ts";
-import { MARK, MARK_FILED, activeDownloader, addTransfer, downloader, downloaderOf, ourPath } from "./downloader.ts";
+import { type Downloader, MARK, MARK_FILED, activeDownloader, addTransfer, downloadFolderFor, downloader, downloaderOf, ourPath } from "./downloader.ts";
+import { within } from "./library-folders.ts";
+import { tr } from "./i18n.ts";
 import { tellMediaServer } from "./media-server.ts";
-import { type ApplyItemResult, type Plan, applyPlan, plannedByReelix, titleFolderOf } from "./organiser.ts";
+import { type ApplyItemResult, type Plan, applyPlan, plannedByReelix, realOrResolved, titleFolderOf } from "./organiser.ts";
 import { probe, runtimeFits } from "./probe.ts";
 import { type HandlePayload, activeHidden, fetchRelease, getHandle, hookReleaseOf, hookTitle } from "./releases.ts";
 import { type Title, getTitle, requireTitle } from "./titles.ts";
@@ -89,6 +91,22 @@ async function refusedBefore(app: Reelix, o: { handle?: string; payload: HandleP
 const refusal = (why: string, removed: boolean) => new ReelixError("download_refused", `A plugin refused this download (${why})${removed ? ", so it was removed from the downloader again" : ""}. Choose another release, or ask the owner.`);
 
 /**
+ * A place outside the download folder, as "<place>, outside the download folder <folder> (<folder> in <downloader>)":
+ * both places, named on both sides, so the owner can move it (#24). Undefined when `ours` (as Reelix sees it) is inside.
+ */
+export function outsideDownloads(app: Reelix, d: Downloader | undefined, ours: string): string | undefined {
+	const downloads = app.config.downloads;
+	if (!downloads || within(realOrResolved(ours), realOrResolved(downloads))) return undefined;
+	let expected: string | undefined;
+	try {
+		expected = d && downloadFolderFor(app, d);
+	} catch {
+		/* no line for it in the path map: the folder is named as Reelix sees it */
+	}
+	return d && expected && expected !== downloads ? tr(app, "folder.outsideThere", { ours, downloads, theirs: expected, downloader: d.label }) : tr(app, "folder.outside", { ours, downloads });
+}
+
+/**
  * Add a chosen release to the active downloader (§5.3, docs/plugins.md §7.5). Fetches the .torrent itself
  * so the hash and file list are known first. Everything is added paused; a magnet is started only to fetch
  * its file list, stopped again, and checked before its selection is applied and it starts for real.
@@ -108,6 +126,7 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	}
 	const titleId = input.title_id ?? payload.titleId;
 	const title = titleId ? requireTitle(app, titleId) : undefined;
+	const folder = downloadFolderFor(app, d);
 
 	const fetched = await fetchRelease(app, payload);
 	if (!fetched.hash) throw new ReelixError("no_hash", "Could not work out the torrent's ID from the release.");
@@ -145,14 +164,27 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 		const why = await before(fetched.files);
 		if (why) throw refusal(why, false);
 	}
-	const added = await addTransfer(d, fetched.torrent ? { torrent: fetched.torrent } : { magnet: fetched.magnet! }, { paused: true, mark: MARK }, signal);
+	const added = await addTransfer(d, fetched.torrent ? { torrent: fetched.torrent } : { magnet: fetched.magnet! }, { paused: true, mark: MARK, folder }, signal);
 	if (added.duplicate) {
-		// The downloader already had it and ignored the options: adopt it instead of adding a duplicate.
+		// The downloader already had it and ignored the options: adopt it instead of adding a duplicate. Where it is stays
+		// as it is; moving it is the owner's call, so the warning names both places.
 		await d.call("addMark", [[hash], MARK]);
 		const existing = await d.call("get", [hash]);
 		const name = existing?.name ?? fetched.name ?? payload.title;
 		record(name, true);
-		return { hash, name, adopted: true, started: !!existing && existing.state !== "stopped", files: fetched.files?.length ?? 0, size: existing?.size, skipped_files: 0, warnings: [...warnings, `${d.label} already had this torrent; adopted it.`] };
+		const where = existing && outsideDownloads(app, d, ourPath(app, d.id, existing.folder));
+		return { hash, name, adopted: true, started: !!existing && existing.state !== "stopped", files: fetched.files?.length ?? 0, size: existing?.size, skipped_files: 0, warnings: [...warnings, `${d.label} already had this torrent; adopted it.`, ...(where ? [tr(app, "folder.adopted", { where, downloader: d.label })] : [])] };
+	}
+	// Check where the downloader put it before anything downloads: one that ignores the folder would fill another disk (#24).
+	if (folder) {
+		const placed = await d.call("get", [hash]);
+		if (!placed) throw new ReelixError("outcome_unknown", `${d.label} accepted the transfer, but it is gone.`);
+		const misplaced = outsideDownloads(app, d, ourPath(app, d.id, placed.folder));
+		if (misplaced) {
+			// Never with its files: a folder that already held them (it is not ours) keeps them.
+			const removed = await d.call("remove", [[hash], { deleteFiles: false }]).then(() => true, () => false);
+			throw new ReelixError("wrong_folder", tr(app, removed ? "folder.wrongRemoved" : "folder.wrongKept", { downloader: d.label, where: misplaced }));
+		}
 	}
 
 	let files = fetched.files;
@@ -195,8 +227,11 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 export async function reconcileAdd(app: Reelix, requestId: string): Promise<{ status: "succeeded" | "failed"; output?: unknown } | undefined> {
 	const hash = kvGet(app.db, `req:${requestId}`);
 	if (!hash) return undefined;
-	const t = await downloader(app).call("get", [hash]);
-	return t ? { status: "succeeded", output: { hash, name: t.name, reconciled: true } } : { status: "failed" };
+	const d = downloader(app);
+	const t = await d.call("get", [hash]);
+	// An add cut off before its placement check: a transfer outside the download folder is not a success (#24).
+	if (!t || outsideDownloads(app, d, ourPath(app, d.id, t.folder))) return { status: "failed" };
+	return { status: "succeeded", output: { hash, name: t.name, reconciled: true } };
 }
 
 // ------------------------------------------------------------------ status
@@ -333,6 +368,14 @@ export async function fileDownload(app: Reelix, hash: string, opts: { apply?: bo
 	const contentPath = (await currentContentPath(app, d).catch(() => undefined)) ?? d.content_path ?? undefined;
 	if (!contentPath) return { hash, filed: false, plan: { items: [] }, problems: ["The downloader does not report where the files are."] };
 	if (contentPath !== d.content_path) app.db.prepare("UPDATE downloads SET content_path = ? WHERE hash = ?").run(contentPath, hash);
+	// Files outside the download folder are never filed (§5.4): say so once, with both places, before planning (#24).
+	const active = activeDownloader(app);
+	const outside = outsideDownloads(app, active && (!d.downloader || d.downloader === active.id) ? active : undefined, contentPath);
+	if (outside) {
+		const problems = [tr(app, "folder.filing", { where: outside })];
+		setDownloadState(app, hash, "needs_agent", problems[0]!);
+		return { hash, filed: false, plan: { items: [] }, problems };
+	}
 	const wanted = json<{ season: number; episode: number }[]>(d.episodes_json, []);
 	const release = json<HandlePayload>(d.release_json, { title: d.name, parsed: { confident: false } });
 	const { plan, problems } = await plannedByReelix(app, title, contentPath, { wanted, hash, seasonHint: release.parsed?.season ?? (wanted[0]?.season), version: title.kind === "movie" ? release.parsed?.resolution : undefined, resolveAbsolute: title.media_class === "anime" ? (n, hint) => resolveAbsolute(app, title, n, hint) : undefined });
@@ -354,8 +397,10 @@ export async function fileDownload(app: Reelix, hash: string, opts: { apply?: bo
 	const results = applyPlan(app, plan);
 	const bad = results.filter((r) => r.status === "failed" || r.status === "conflict");
 	if (bad.length) {
-		setDownloadState(app, hash, "needs_agent", bad.map((b) => b.error).join("; "));
-		return { hash, filed: false, plan, results, problems: bad.map((b) => b.error ?? b.status) };
+		// One line per distinct reason: twelve files refused for the same reason are one problem.
+		const problems = [...new Set(bad.map((b) => b.error ?? b.status))];
+		setDownloadState(app, hash, "needs_agent", problems.join("; "));
+		return { hash, filed: false, plan, results, problems };
 	}
 	await markFiled(app, hash, title.id, plan, "download");
 	return { hash, filed: true, plan, results, problems: [] };

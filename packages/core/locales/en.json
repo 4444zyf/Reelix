@@ -203,5 +203,15 @@
 		"zeroBody": "Before this version a daily limit of 0 stopped model use; now 0 means unlimited. These were set to 0: {{which}}. If you meant to stop them, set a small positive limit in Settings → Limits and schedule, or on the plugin's page.",
 		"upgradeTitle": "Daily model limits: 0 now means no limit",
 		"changedBody": "These limits were at their old defaults and are now unlimited: {{which}}. If you chose one of them, set it again in Settings → Limits and schedule."
+	},
+	"folder": {
+		"outside": "{{ours}}, outside the download folder {{downloads}}",
+		"outsideThere": "{{ours}}, outside the download folder {{downloads}} ({{theirs}} in {{downloader}})",
+		"mapMissing": "The download folder {{downloads}} is not in {{downloader}}'s path map, so Reelix cannot tell {{downloader}} where to save. Add a line for it under Settings → Connections → {{downloader}} → How it names the folders.",
+		"wrongRemoved": "{{downloader}} did not save the transfer where Reelix asked: it put it in {{where}}. It was removed before anything downloaded. Check that {{downloader}} can write to that folder and that no rule of its own (a category, automatic torrent management) moves new transfers.",
+		"wrongKept": "{{downloader}} did not save the transfer where Reelix asked: it put it in {{where}}. Removing it failed: it is still in {{downloader}}, stopped. Check that {{downloader}} can write to that folder and that no rule of its own (a category, automatic torrent management) moves new transfers.",
+		"adopted": "It is saved in {{where}}. Reelix cannot file it from there: move it in {{downloader}} first.",
+		"filing": "The files are at {{where}}. Move the transfer into the download folder in the downloader, then file it again.",
+		"scan": "The files are at {{where}}; {{downloader}} has them in {{theirs}}. Move the transfer into the download folder in {{downloader}} first."
 	}
 }

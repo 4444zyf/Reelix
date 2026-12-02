@@ -32,7 +32,8 @@ export type ApplyItemResult = { source: string; dest: string; status: "linked" |
 // ------------------------------------------------------------------ roots
 
 
-function realOrResolved(p: string): string {
+/** A path with its links resolved; for one that does not exist yet, its nearest existing parent's. */
+export function realOrResolved(p: string): string {
 	try {
 		return realpathSync(p);
 	} catch {

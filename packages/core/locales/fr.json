@@ -215,5 +215,15 @@
 		"zeroBody": "Avant cette version, une limite quotidienne de 0 arrêtait l’usage du modèle ; désormais 0 veut dire illimité. Ces limites étaient à 0 : {{which}}. Si vous vouliez les arrêter, mettez une petite limite positive dans Réglages → Limites et planification, ou sur la page du plugin.",
 		"upgradeTitle": "Limites quotidiennes du modèle : 0 signifie désormais « sans limite »",
 		"changedBody": "Ces limites étaient à leurs anciennes valeurs par défaut et sont désormais illimitées : {{which}}. Si vous en aviez choisi une, remettez-la dans Réglages → Limites et planification."
+	},
+	"folder": {
+		"outside": "{{ours}}, hors du dossier de téléchargement {{downloads}}",
+		"outsideThere": "{{ours}}, hors du dossier de téléchargement {{downloads}} ({{theirs}} dans {{downloader}})",
+		"mapMissing": "Le dossier de téléchargement {{downloads}} ne figure pas dans la correspondance de chemins de {{downloader}} : Reelix ne peut pas indiquer à {{downloader}} où enregistrer. Ajoutez-lui une ligne dans Réglages → Connexions → {{downloader}} → Comment il nomme les dossiers.",
+		"wrongRemoved": "{{downloader}} n'a pas enregistré le transfert là où Reelix l'a demandé : il l'a mis dans {{where}}. Il a été retiré avant tout téléchargement. Vérifiez que {{downloader}} peut écrire dans ce dossier et qu'aucune de ses propres règles (une catégorie, la gestion automatique des torrents) ne déplace les nouveaux transferts.",
+		"wrongKept": "{{downloader}} n'a pas enregistré le transfert là où Reelix l'a demandé : il l'a mis dans {{where}}. Le retrait a échoué : il est toujours dans {{downloader}}, à l'arrêt. Vérifiez que {{downloader}} peut écrire dans ce dossier et qu'aucune de ses propres règles (une catégorie, la gestion automatique des torrents) ne déplace les nouveaux transferts.",
+		"adopted": "Il est enregistré dans {{where}}. Reelix ne peut pas le classer depuis là : déplacez-le d'abord dans {{downloader}}.",
+		"filing": "Les fichiers sont dans {{where}}. Déplacez le transfert dans le dossier de téléchargement depuis le client, puis classez-le à nouveau.",
+		"scan": "Les fichiers sont dans {{where}} ; {{downloader}} les a dans {{theirs}}. Déplacez d'abord le transfert dans le dossier de téléchargement depuis {{downloader}}."
 	}
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -369,6 +369,98 @@ test("re-adding a torrent qBittorrent already has adopts it instead of duplicati
 		assert.equal(rows.length, 1);
 		assert.equal(rows[0].reason, "2160p WEB-DL", "a later add without a reason keeps the first");
 		assert.equal(rows[0].title_id, "movie:872585");
+	} finally {
+		await w.close();
+	}
+});
+
+// ------------------------------------------------------------------ (d2) the download folder is Reelix's, not the downloader's default (#24)
+
+/** Reelix's download folder one level below the downloader's default save path, as on the owner's NAS. */
+async function nestedWorld() {
+	const w = await world();
+	const nested = join(w.downloads, "影视");
+	mkdirSync(nested);
+	w.app.setConfig("downloads", nested);
+	return { ...w, nested };
+}
+
+test("#24: a transfer is saved in Reelix's download folder, not the downloader's default, and is filed", async () => {
+	const w = await nestedWorld();
+	try {
+		w.qb.preferences.auto_tmm_enabled = true; // would put it in qBittorrent's default unless turned off for the add
+		await w.run("title.find", { id: "movie:45745" });
+		const rel = ((await w.run("release.search", { title_id: "movie:45745" })).output as any).all.find((r: any) => r.title === SINTEL_1080);
+		const hash = ((await w.run("download.add", { handle: rel.handle, title_id: "movie:45745" })).output as any).hash;
+		const add = w.qb.calls.find((c) => c.path === "torrents/add")!;
+		assert.deepEqual([add.form.savepath, add.form.autoTMM], ["/downloads/影视", "false"], "the folder as qBittorrent names it, through the path map");
+		assert.equal(w.qb.torrents.get(hash)!.savePath, "/downloads/影视");
+
+		w.qb.complete(hash);
+		await watchTick(w.app, { known: new Map() });
+		assert.equal(getDownload(w.app, hash)!.content_path, join(w.nested, SINTEL_1080));
+		const filed = await fileDownload(w.app, hash);
+		assert.deepEqual([filed.filed, filed.problems], [true, []]);
+	} finally {
+		await w.close();
+	}
+});
+
+test("#24: a downloader that saves elsewhere anyway is caught before anything downloads", async () => {
+	const w = await nestedWorld();
+	try {
+		w.qb.moveNewTo = "/downloads";
+		await w.run("title.find", { id: "movie:45745" });
+		const rel = ((await w.run("release.search", { title_id: "movie:45745" })).output as any).all.find((r: any) => r.title === SINTEL_1080);
+		const e = await rejectsWith(w.run("download.add", { handle: rel.handle, title_id: "movie:45745" }), "wrong_folder");
+		assert.ok(e.message.includes(`it put it in ${w.downloads}, outside the download folder ${w.nested} (/downloads/影视 in qBittorrent`), e.message);
+		assert.equal(w.qb.torrents.size, 0, "removed again");
+		assert.equal(w.qb.calls.find((c) => c.path === "torrents/delete")?.form.deleteFiles, "false", "without files: the folder is not Reelix's");
+		assert.ok(!w.qb.hits().includes("torrents/start"), "never started");
+		assert.equal(getDownload(w.app, hashOf(sintel1080)), undefined, "not recorded");
+	} finally {
+		await w.close();
+	}
+});
+
+test("#24: an adopted transfer outside the folder is left where it is; filing names both places once", async () => {
+	const w = await nestedWorld();
+	try {
+		const hash = w.qb.addOutside(severancePack); // in qBittorrent's default /downloads, many files
+		await w.run("title.find", { id: "tv:95396" });
+		const rel = ((await w.run("release.search", { title_id: "tv:95396" })).output as any).all.find((r: any) => r.title === SEV);
+		const out = (await w.run("download.add", { handle: rel.handle, title_id: "tv:95396", episodes: [{ season: 1, episode: 1 }, { season: 1, episode: 2 }] })).output as any;
+		assert.equal(out.adopted, true);
+		assert.equal(w.qb.torrents.get(hash)!.savePath, "/downloads", "not moved");
+		assert.ok(out.warnings.some((x: string) => x.includes(`It is saved in ${w.downloads}, outside the download folder ${w.nested} (/downloads/影视 in qBittorrent`)), out.warnings.join(" | "));
+
+		w.qb.complete(hash);
+		await watchTick(w.app, { known: new Map() });
+		const filed = await fileDownload(w.app, hash);
+		assert.equal(filed.filed, false);
+		assert.equal(filed.problems.length, 1, "one problem for the transfer, not one per file");
+		assert.ok(filed.problems[0]!.startsWith(`The files are at ${join(w.downloads, SEV)}, outside the download folder ${w.nested} (/downloads/影视 in qBittorrent`), filed.problems[0]);
+		assert.equal(getDownload(w.app, hash)!.note, filed.problems[0]);
+	} finally {
+		await w.close();
+	}
+});
+
+test("#24: a path map without a line for the download folder is refused before anything is fetched", async () => {
+	const w = await world();
+	try {
+		const elsewhere = join(w.media, "elsewhere");
+		mkdirSync(elsewhere);
+		w.app.setConfig("downloads", elsewhere);
+		await w.run("title.find", { id: "movie:45745" });
+		const rel = ((await w.run("release.search", { title_id: "movie:45745" })).output as any).all.find((r: any) => r.title === SINTEL_1080);
+		const fetched = w.jackett.downloads.length;
+		await rejectsWith(w.run("download.add", { handle: rel.handle, title_id: "movie:45745" }), "path_map_missing");
+		w.app.setConfig("language", "zh");
+		const zh = await rejectsWith(w.run("download.add", { handle: rel.handle, title_id: "movie:45745" }), "path_map_missing");
+		assert.match(zh.message, /不在 qBittorrent.* 的路径映射中/, "in the owner's language");
+		assert.equal(w.jackett.downloads.length, fetched, "nothing fetched");
+		assert.equal(w.qb.torrents.size, 0);
 	} finally {
 		await w.close();
 	}

@@ -4,7 +4,7 @@ import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
 import { json, kvGet, kvSet } from "./db.ts";
 import { MARK, downloader, ourPath } from "./downloader.ts";
-import { markFiled } from "./downloads.ts";
+import { markFiled, outsideDownloads } from "./downloads.ts";
 import { addInbox } from "./inbox.ts";
 import { type Plan, applyPlan, plannedByReelix, planToText } from "./organiser.ts";
 import { parseReleaseName } from "./parser.ts";
@@ -64,7 +64,10 @@ export async function adoptScan(app: Reelix, opts: { limit?: number } = {}): Pro
 			if (r.resolved) {
 				row.title_id = r.resolved.id;
 				row.title = `${r.resolved.name} (${r.resolved.year ?? "?"})`;
+				// Never filed from outside the download folder: both places are named, and moving it is the owner's (#24).
+				const outside = outsideDownloads(app, d, row.content_path);
 				if (!row.complete) row.problems.push("not finished downloading");
+				else if (outside) row.problems.push(tr(app, "folder.scan", { where: outside, downloader: d.label, theirs: t.folder }));
 				else if (!existsSync(row.content_path)) row.problems.push(`files not found at ${row.content_path} (check path_maps.downloaders.${d.id})`);
 				else {
 					const ap = await plannedByReelix(app, r.resolved, row.content_path, { hash: t.id, seasonHint: p.season, version: r.resolved.kind === "movie" ? p.resolution : undefined });
@@ -127,7 +130,7 @@ export async function adoptApply(app: Reelix, scanId: string | undefined, ns: nu
 			const bad = results.filter((r) => r.status === "failed" || r.status === "conflict");
 			if (bad.length) {
 				row.status = "failed";
-				row.error = bad.map((b) => b.error).join("; ");
+				row.error = [...new Set(bad.map((b) => b.error))].join("; ");
 			} else {
 				await markFiled(app, row.hash, row.title_id, row.plan, "adopt");
 				row.status = "applied";
