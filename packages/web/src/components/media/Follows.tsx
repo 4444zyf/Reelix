@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { endpoints, runOp } from "../../lib/api";
 import type { FollowEpisode, FollowRow, Title } from "../../lib/types";
@@ -207,6 +207,7 @@ export function FollowsPanel({ title }: { title: Title }) {
 	const [quick, setQuick] = useState("");
 	const [season, setSeason] = useState("");
 	const [busy, setBusy] = useState(false);
+	const field = useId();
 	if (title.kind !== "tv") return <p className="text-sm text-muted-foreground">{t("follows.onlyShows")}</p>;
 	return (
 		<div className="space-y-2">
@@ -233,10 +234,25 @@ export function FollowsPanel({ title }: { title: Title }) {
 					}
 				}}
 			>
-				<Input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={t("follows.instructionPlaceholder")} />
-				<div className="flex flex-wrap gap-2">
-					<Input value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} placeholder={t("shared.season")} inputMode="numeric" className="h-9 w-24" />
-					<Input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder={t("follows.quickPlaceholder")} className="h-9 min-w-0 flex-1" />
+				<div className="space-y-1">
+					<label htmlFor={`${field}-instruction`} className="block text-xs font-medium text-muted-foreground">
+						{t("follows.newInstruction")}
+					</label>
+					<Input id={`${field}-instruction`} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={t("follows.instructionPlaceholder")} />
+				</div>
+				<div className="flex flex-wrap items-end gap-2">
+					<div className="w-32 space-y-1">
+						<label htmlFor={`${field}-season`} className="block text-xs font-medium text-muted-foreground">
+							{t("follows.seasonLabel")}
+						</label>
+						<Input id={`${field}-season`} value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className="h-9" />
+					</div>
+					<div className="min-w-48 flex-1 space-y-1">
+						<label htmlFor={`${field}-quick`} className="block text-xs font-medium text-muted-foreground">
+							{t("follows.quickLabel")}
+						</label>
+						<Input id={`${field}-quick`} value={quick} onChange={(e) => setQuick(e.target.value)} placeholder={t("follows.quickExample")} className="h-9" />
+					</div>
 					<Button type="submit" size="sm" className="h-9" disabled={busy || !instruction.trim()}>
 						{busy ? <Spinner /> : <Plus />}
 						{t("follows.follow")}

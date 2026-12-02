@@ -78,6 +78,13 @@ test("media.folder_checks: four results per folder; no sample is not tested; the
 	mkdirSync(fresh);
 	assert.equal((await folderChecks(app, fresh))[0]!.hardlink.state, "passed");
 	await assert.rejects(folderChecks(app, join(root, "data")), /outside the media folder/);
+
+	// A saved folder outside the media folder exists, but is not all green.
+	const elsewhere = join(root, "elsewhere");
+	mkdirSync(elsewhere);
+	app.setConfig("library.anime", [{ path: elsewhere }]);
+	const outside = (await folderChecks(app, elsewhere))[0]!;
+	assert.deepEqual([outside.exists.state, outside.exists.cause], ["degraded", { key: "folder.outside_media", values: { root: media } }]);
 });
 
 test("every message key Reelix's Doctor uses has words in the web UI's doctor strings", () => {

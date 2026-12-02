@@ -50,15 +50,16 @@ export function matchesQuery(query: string, ...texts: (string | undefined)[]): b
 
 /**
  * Something the search and the "needs attention" filter can hide: a field, a card. `text` is what it is found by
- * (its label, help, name); `attention`: it needs the owner. Hidden things stay mounted, so drafts survive a search.
+ * (its label, help, name); `attention`: it needs the owner; `count`: how many things it lists that do (the Status list),
+ * for its group's tab. Hidden things stay mounted, so drafts survive a search.
  */
-export function Searchable({ text, attention, children, className }: { text: (string | undefined)[]; attention?: boolean; children: ReactNode; className?: string }) {
+export function Searchable({ text, attention, count, children, className }: { text: (string | undefined)[]; attention?: boolean; count?: number; children: ReactNode; className?: string }) {
 	const view = useSettingsView();
 	const inMatched = useContext(MatchedContext);
 	const own = matchesQuery(view.query, ...text);
 	const hidden = (!inMatched && !own) || (view.attention && !attention);
 	return (
-		<div data-searchable="" data-attention={attention || undefined} hidden={hidden} className={className}>
+		<div data-searchable="" data-attention={attention || undefined} data-attention-count={attention ? count : undefined} hidden={hidden} className={className}>
 			{/* A card found by its own name shows all it holds. */}
 			<MatchedContext.Provider value={inMatched || (!!view.query.trim() && own)}>{children}</MatchedContext.Provider>
 		</div>
@@ -122,15 +123,19 @@ const WIDTH = { short: "md:max-w-xs", medium: "md:max-w-md", default: "md:max-w-
 
 /**
  * A labelled field. On a wide screen the label and its help share the left column and the controls take the right,
- * sized by `width`, so neither column stands empty; inside another row, and on a phone, they stack.
+ * sized by `width`, so neither column stands empty; inside another row, and on a phone, they stack in that order
+ * (label, help, controls), so the help is never a screen below its label. The control is described by the help and
+ * by the error, when there is one.
  */
 export function Row({ label, badge, help, error, htmlFor, technical, search = [], attention, width = "default", children }: { label: ReactNode; badge?: ReactNode; help?: ReactNode; error?: string; htmlFor?: string; technical?: string; search?: (string | undefined)[]; attention?: boolean; width?: keyof typeof WIDTH; children: ReactNode }) {
 	// A row inside another row (a list's entries) puts its label above its field: two label columns leave the field no room (#14).
 	const nested = useContext(InRow);
 	const helpId = useId();
+	const errorId = `${helpId}-error`;
+	const describedBy = [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
 	return (
 		<Searchable text={[typeof label === "string" ? label : undefined, typeof help === "string" ? help : undefined, technical, ...search]} attention={attention}>
-			{/* `field-<setting>`: where Doctor's actions and links land. One help element: beside the label on a wide screen, under the field otherwise. */}
+			{/* `field-<setting>`: where Doctor's actions and links land. One help element, under the label at every width. */}
 			<div id={technical ? `field-${technical}` : undefined} className={cn("scroll-mt-48 grid min-w-0 gap-1.5", !nested && "md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-0")}>
 				<div className="min-w-0 md:col-start-1 md:row-start-1">
 					<label htmlFor={htmlFor} className="text-sm font-medium">
@@ -139,17 +144,21 @@ export function Row({ label, badge, help, error, htmlFor, technical, search = []
 					{badge && <div className="mt-1 flex flex-wrap gap-1">{badge}</div>}
 					{technical && <Technical>{technical}</Technical>}
 				</div>
-				<div className={cn("min-w-0", !nested && cn("md:col-start-2 md:row-span-2 md:row-start-1", WIDTH[width]))}>
-					<FieldHelp.Provider value={help ? helpId : undefined}>
-						<InRow.Provider value={true}>{children}</InRow.Provider>
-					</FieldHelp.Provider>
-					{error && <p className="mt-1 text-xs text-destructive-foreground">{error}</p>}
-				</div>
 				{help && (
 					<div id={helpId} className={cn("text-xs text-muted-foreground", !nested && "md:col-start-1 md:row-start-2 md:mt-1.5 md:leading-relaxed")}>
 						{help}
 					</div>
 				)}
+				<div className={cn("min-w-0", !nested && cn("md:col-start-2 md:row-span-2 md:row-start-1", WIDTH[width]))}>
+					<FieldHelp.Provider value={describedBy}>
+						<InRow.Provider value={true}>{children}</InRow.Provider>
+					</FieldHelp.Provider>
+					{error && (
+						<p id={errorId} className="mt-1 text-xs text-destructive-foreground">
+							{error}
+						</p>
+					)}
+				</div>
 			</div>
 		</Searchable>
 	);
@@ -167,16 +176,28 @@ export function Disclosure({ title, children, open }: { title: string; children:
 
 /**
  * The end of every form: what is unsaved, Discard and Save, right-aligned, shown once something changed.
- * With unsaved changes it sticks to the bottom of the window while its form is on screen, so Save stays in reach.
+ * With unsaved changes it sticks to the bottom of the window while its form is on screen, so Save stays in reach;
+ * only while it is stuck over the form does it cast a shadow, so in its own place it covers no field. Settings keeps
+ * a focused field clear of it (`data-save-bar`, SettingsScreen).
  */
 export function SaveBar({ dirty, busy, onSave, onDiscard, error, label }: { dirty: boolean; busy: boolean; onSave: () => void; onDiscard: () => void; error?: string; label?: string }) {
 	const { t } = useTranslation(["settings", "common"]);
 	const name = useContext(FormNameContext);
 	const save = label ?? t("common:actions.save");
+	const bar = useRef<HTMLDivElement>(null);
+	const [stuck, setStuck] = useState(false);
+	// Stuck to the bottom it sits one pixel below the scroller's edge (`-bottom-px`), so it is not wholly in view.
+	useEffect(() => {
+		const el = bar.current;
+		if (!el || !dirty) return setStuck(false);
+		const watch = new IntersectionObserver(([e]) => setStuck(!!e && e.intersectionRatio > 0 && e.intersectionRatio < 1 && e.boundingClientRect.bottom > (e.rootBounds?.bottom ?? innerHeight) - 2), { root: el.closest<HTMLElement>(".overflow-y-auto"), threshold: [0, 1] });
+		watch.observe(el);
+		return () => watch.disconnect();
+	}, [dirty]);
 	// Nothing to save, nothing shown: an idle bar under every form is noise (#15).
 	if (!dirty && !error) return null;
 	return (
-		<div className={cn("space-y-1", dirty && "sticky bottom-0 z-10 bg-card pb-2 shadow-[0_-10px_14px_-12px_rgb(0_0_0/0.45)]")}>
+		<div ref={bar} data-save-bar={dirty || undefined} className={cn("space-y-1", dirty && "sticky -bottom-px z-10 bg-card pb-2", stuck && "shadow-[0_-10px_14px_-12px_rgb(0_0_0/0.45)]")}>
 			<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 				{dirty && <span className="mr-auto text-xs text-warning">{t("form.unsaved")}</span>}
 				<Button type="button" variant="ghost" disabled={!dirty || busy} onClick={onDiscard} aria-label={name ? t("form.discardNamed", { name }) : undefined}>
@@ -196,26 +217,34 @@ export function SaveBar({ dirty, busy, onSave, onDiscard, error, label }: { dirt
 
 /**
  * The draft of some settings of config.yaml, saved together with config.set (each path validated and recorded by
- * the server). `errors` is per path; `prepare` turns a path's draft into what is saved.
+ * the server). `errors` is per path; `prepare` turns a path's draft into what is saved; `checks` say what is wrong
+ * with a path's draft before anything is sent (a time, a time zone): once a save was refused for one, they follow the
+ * typing.
  */
-export function useConfigDraft(config: Record<string, unknown>, paths: string[], prepare: Record<string, (v: unknown) => unknown> = {}) {
+export function useConfigDraft(config: Record<string, unknown>, paths: string[], prepare: Record<string, (v: unknown) => unknown> = {}, checks: Record<string, (v: unknown) => string | undefined> = {}) {
 	const { t } = useTranslation("settings");
 	const qc = useQueryClient();
 	const saved = Object.fromEntries(paths.map((p) => [p, getPath(config, p)]));
 	const [draft, setDraft] = useState<Record<string, unknown>>(saved);
 	const [busy, setBusy] = useState(false);
 	const [errors, setErrors] = useState<Record<string, string>>({});
+	const [checked, setChecked] = useState(false);
 	const key = JSON.stringify(saved);
 	useEffect(() => setDraft(JSON.parse(key)), [key]);
 	const changed = paths.filter((p) => !same(draft[p], saved[p]));
+	const wrong = Object.fromEntries(changed.flatMap((p) => (checks[p] && draft[p] !== undefined && draft[p] !== "" ? [[p, checks[p](draft[p])]] : [])).filter(([, m]) => m)) as Record<string, string>;
 	return {
 		get: (p: string) => draft[p],
 		set: (p: string, v: unknown) => setDraft((d) => ({ ...d, [p]: v })),
 		dirty: changed.length > 0,
 		busy,
-		errors,
-		discard: () => (setDraft(JSON.parse(key)), setErrors({})),
+		errors: checked ? { ...errors, ...wrong } : errors,
+		discard: () => (setDraft(JSON.parse(key)), setErrors({}), setChecked(false)),
 		async save() {
+			if (Object.keys(wrong).length) return setChecked(true);
+			// A number field holding text it could not read already says why under it: nothing is sent, the field gets the focus.
+			if (changed.some((p) => typeof draft[p] === "string" && typeof saved[p] === "number")) return document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus();
+			setChecked(false);
 			setBusy(true);
 			const failed: Record<string, string> = {};
 			for (const p of changed) {
@@ -274,7 +303,7 @@ export function SecretInput({ id, set, value, onChange, required }: { id: string
 		);
 	return (
 		<div className="flex gap-2">
-			<Input id={id} type="password" autoComplete="new-password" value={value ?? ""} onChange={(e) => onChange(e.target.value || (set ? "" : undefined))} placeholder={set ? t("form.secretNew") : required ? t("form.secretNeeded") : t("form.secretOptional")} />
+			<Input id={id} type="password" autoComplete="new-password" value={value ?? ""} onChange={(e) => onChange(e.target.value || (set ? "" : undefined))} placeholder={set ? t("form.secretNew") : required ? t("form.secretNeeded") : undefined} />
 			{set && (
 				<Button type="button" variant="ghost" className="shrink-0" onClick={() => onChange(undefined)}>
 					{t("form.cancel")}
@@ -284,11 +313,11 @@ export function SecretInput({ id, set, value, onChange, required }: { id: string
 	);
 }
 
-/** The badge beside a secret's label. */
+/** The badge beside a secret's label: only a needed one that is missing is marked; a field without it is optional. */
 export function SecretBadge({ set, required }: { set: boolean; required?: boolean }) {
 	const { t } = useTranslation("settings");
-	if (set) return null;
-	return required ? <Badge tone="warning">{t("form.needed")}</Badge> : <Badge tone="muted">{t("form.optional")}</Badge>;
+	if (set || !required) return null;
+	return <Badge tone="warning">{t("form.needed")}</Badge>;
 }
 
 // ---------------------------------------------------------------- editors
@@ -325,7 +354,7 @@ export function OrderedPicker({ items, value, onChange, unknownNote, id }: { ite
 		</span>
 	);
 	return (
-		<ul id={id} className="divide-y divide-border rounded-md border border-input">
+		<ul id={id} className="divide-y divide-border rounded-md border border-border">
 			{chosen.map((item, i) => (
 				<li key={item.id} className="flex items-center gap-1 pr-1">
 					<label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 pl-3">
@@ -391,15 +420,16 @@ export function PathMapEditor({ service, value, onChange, example }: { service: 
 						<Button type="button" variant="ghost" size="icon" className="hidden justify-self-end sm:inline-flex" aria-label={t("pathMap.remove")} onClick={() => onChange(rows.filter((_, n) => n !== i))}>
 							<Trash2 />
 						</Button>
+						{/* Under the column it is about: the folder as Reelix sees it. */}
+						<FolderCheck path={r.ours} className="sm:col-start-2" />
 					</div>
-					<FolderCheck path={r.ours} />
 				</div>
 			))}
 			{!rows.length && <p className="text-xs text-muted-foreground">{t("pathMap.none", { service, theirs: example.theirs, ours: example.ours })}</p>}
 			<Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, { theirs: "", ours: "" }])}>
 				<Plus /> {t("pathMap.add")}
 			</Button>
-			<FolderPicker open={picking !== undefined} onOpenChange={(o) => !o && setPicking(undefined)} start={picking !== undefined ? rows[picking]?.ours : undefined} level="downloads" onChoose={(p) => picking !== undefined && edit(picking, "ours", p)} />
+			<FolderPicker open={picking !== undefined} onOpenChange={(o) => !o && setPicking(undefined)} start={picking !== undefined ? rows[picking]?.ours : undefined} level="downloads" rootAllowed onChoose={(p) => picking !== undefined && edit(picking, "ours", p)} />
 		</div>
 	);
 }
@@ -407,7 +437,7 @@ export function PathMapEditor({ service, value, onChange, example }: { service: 
 type Listing = { path: string; folders: { name: string; path: string }[] };
 
 /** Whether a folder Reelix should see exists, and if not, one that differs only in letter case. */
-export function FolderCheck({ path }: { path: string }) {
+export function FolderCheck({ path, className }: { path: string; className?: string }) {
 	const { t } = useTranslation("settings");
 	const [state, setState] = useState<{ kind: "ok" | "missing" | "case" | "outside"; hint?: string }>();
 	useEffect(() => {
@@ -433,7 +463,7 @@ export function FolderCheck({ path }: { path: string }) {
 		};
 	}, [path]);
 	if (!state || state.kind === "ok") return null;
-	return <p className="text-xs text-warning">{t(`pathMap.check.${state.kind}`, { path: state.hint })}</p>;
+	return <p className={cn("text-xs text-warning", className)}>{t(`pathMap.check.${state.kind}`, { path: state.hint })}</p>;
 }
 
 /** A daily cap in dollars for a sentence: "$5", or "no limit" for 0 (#23). */

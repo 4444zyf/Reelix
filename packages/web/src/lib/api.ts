@@ -147,7 +147,7 @@ export const endpoints = {
 	titleSeason: (id: string, season: number) => op<SeasonInfo>("title.season", { id, season }),
 	titleFind: (input: { query?: string; id?: string; kind?: string; year?: number }) => op<TitleFind>("title.find", input),
 	releaseSearch: (input: { title_id?: string; query?: string; season?: number; episode?: number; sort?: string; limit?: number }) => op<ReleaseSearch>("release.search", input),
-	downloads: (all = false) => op<Download[]>("download.status", all ? { all: true } : {}),
+	downloads: (all = false, title_id?: string) => op<Download[]>("download.status", { ...(all ? { all: true } : {}), ...(title_id ? { title_id } : {}) }),
 	download: (hash: string) => op<Download[]>("download.status", { hash }),
 	activity: (input: { limit?: number; title_id?: string; status?: string } = {}) => op<LedgerRow[]>("activity", input),
 	doctor: (quick = false) => op<DoctorCheck[]>("doctor", { quick }),

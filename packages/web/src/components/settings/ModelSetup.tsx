@@ -135,7 +135,8 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 			</div>
 			<ol className="space-y-5">
 				<Step n={1} title={t("setup.step1")} help={t("setup.step1Help")} done={connected}>
-					<div className="grid gap-3 md:grid-cols-2">
+					{/* Each box as tall as what it holds: the magpie box is short beside a long provider list. */}
+					<div className="grid items-start gap-3 md:grid-cols-2">
 						<div className="space-y-2 rounded-md border border-line p-3">
 							<p className="text-sm font-medium">{t("setup.providerTitle")}</p>
 							<p className="text-xs text-muted-foreground">{t("setup.providerHelp")}</p>
@@ -152,9 +153,8 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 					{connected ? (
 						<Badge tone="success">{t("setup.connected", { count: models.length })}</Badge>
 					) : (
-						<p className="flex items-center gap-2 text-xs text-muted-foreground">
-							<Spinner className="h-3 w-3" /> {t("setup.waiting")}
-						</p>
+						// Waiting for the owner, not for Reelix: no spinner (the status refreshes while this is open).
+						<p className="text-xs text-muted-foreground">{t("setup.waiting")}</p>
 					)}
 				</Step>
 				<Step n={2} title={t("setup.step2")} help={t("setup.step2Help")} done={!!chosen}>

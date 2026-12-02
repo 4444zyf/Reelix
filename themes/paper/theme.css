@@ -10,7 +10,7 @@
 	--card-fg: #1d1b18;
 	--popover: #fffdf9;
 	--popover-fg: #1d1b18;
-	--primary: #c8432b;
+	--primary: #a83420;
 	--primary-fg: #fffdf9;
 	--secondary: #ebe5da;
 	--secondary-fg: #1d1b18;
@@ -21,12 +21,12 @@
 	--destructive: #f6dcd5;
 	--destructive-fg: #a3271a;
 	--border: #ddd6c9;
-	--input: #cfc7b8;
+	--input: #8f8676;
 	--ring: #1d1b18;
-	--success: #2f7d4a;
-	--warning: #a8650c;
-	--info: #2c6a8c;
-	--rating: #b7791f;
+	--success: #1f5c33;
+	--warning: #7a4806;
+	--info: #245a78;
+	--rating: #845510;
 
 	--surface: rgb(60 45 25 / 0.035);
 	--surface-hover: rgb(60 45 25 / 0.07);
@@ -74,7 +74,7 @@
 	--raised-bg: #fffdf9;
 	--raised-border: #d9d2c5;
 	--raised-shadow: 0 10px 30px rgb(60 40 20 / 0.08);
-	--glow: 0 6px 20px rgb(200 67 43 / 0.25);
+	--glow: 0 6px 20px rgb(168 52 32 / 0.25);
 	--ambient: none;
 	--scrollbar: rgb(60 45 25 / 0.2);
 	--theme-color: #f5f1ea;

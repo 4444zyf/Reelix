@@ -184,7 +184,7 @@ function ReleaseRow({ r, titleId, picked, onDownloaded, showAsk }: { r: Release;
 		}
 	};
 	return (
-		<div className={cn("rounded-lg border border-line bg-surface p-3", picked && "border-primary/50 bg-primary/5", hidden && "border-dashed opacity-80")}>
+		<div className={cn("rounded-lg border border-line bg-surface p-3", picked && "border-primary/50 bg-primary/5", hidden && "border-dashed")}>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0 flex-1 space-y-1.5">
 					<div className="flex items-start gap-2">
@@ -193,12 +193,12 @@ function ReleaseRow({ r, titleId, picked, onDownloaded, showAsk }: { r: Release;
 					</div>
 					<ReleaseBadges r={r} />
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-						<span className="font-mono text-[11px] text-foreground/70">{r.handle}</span>
+						<span className="font-mono text-[11px]">{r.handle}</span>
 						<span>{formatBytes(r.size)}</span>
 						<span className="inline-flex items-center gap-1">
 							<Users className="h-3 w-3" />
 							{r.seeders ?? "?"}
-							{r.peers != null && <span className="opacity-60">/ {r.peers}</span>}
+							{r.peers != null && <span>/ {r.peers}</span>}
 						</span>
 						{r.indexer && <span>{r.indexer}</span>}
 						{r.publishDate && <span title={formatDateTime(r.publishDate)}>{timeAgo(r.publishDate)}</span>}

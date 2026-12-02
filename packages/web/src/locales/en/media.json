@@ -128,7 +128,8 @@
 		"following": "Following",
 		"notFollowed": "Not followed",
 		"instructionPlaceholder": "e.g. Weekly 1080p from the same group as season 1",
-		"quickPlaceholder": "Quick accept (optional): group X, 1080p, WEB",
+		"newInstruction": "Follow it, in your own words",
+		"seasonLabel": "Season (optional)",
 		"follow": "Follow",
 		"finished": "finished",
 		"filedOf": "{{filed}} of {{total}} episodes filed",
@@ -155,8 +156,8 @@
 	},
 	"following": {
 		"title": "Following",
-		"subtitle_one": "{{count}} show followed",
-		"subtitle_other": "{{count}} shows followed",
+		"subtitle_one": "{{count}} show followed, {{active}} active",
+		"subtitle_other": "{{count}} shows followed, {{active}} active",
 		"subtitleEmpty": "Shows whose new episodes Reelix fetches",
 		"check": "Check now",
 		"add": "Follow a show",
@@ -169,13 +170,18 @@
 		"search": "Search by show",
 		"empty": "Nothing is followed yet",
 		"emptyHint": "Tell Reelix in chat, in your own words: \"Follow Frieren season 2, 4K, HDR or Dolby Vision.\"",
-		"noMatch": "No follow matches",
+		"noMatch": "No followed show matches your search",
 		"checked": "Checked",
 		"checkedDetail": "Started: {{grabbed}}. Left to the agent: {{agent}}. Nothing found yet: {{nothing}}.",
 		"nothingDue": "No episode was due.",
 		"notChecked": "Not checked",
 		"refreshFailed_one": "{{count}} episode list could not be refreshed from TMDB; its known episodes were checked.",
-		"refreshFailed_other": "{{count}} episode lists could not be refreshed from TMDB; their known episodes were checked."
+		"refreshFailed_other": "{{count}} episode lists could not be refreshed from TMDB; their known episodes were checked.",
+		"tabsLabel": "Filter follows",
+		"emptyTab": {
+			"active": "No show is being followed right now",
+			"done": "Nothing is paused or finished"
+		}
 	},
 	"downloads": {
 		"title": "Downloads",
@@ -185,7 +191,10 @@
 		"tabHistory": "All history",
 		"nothingDownloading": "Nothing downloading",
 		"noDownloads": "No downloads",
-		"emptyHint": "Ask Reelix for something, or pick a release in Search."
+		"emptyHint": "Ask Reelix for something, or pick a release in Trends.",
+		"tabsLabel": "Filter downloads",
+		"titleOnly": "Only {{title}}",
+		"showAll": "Show all downloads"
 	},
 	"search": {
 		"sortBest": "Best match",
@@ -208,7 +217,15 @@
 		"find": "Find",
 		"clear": "Clear",
 		"lookingUp": "Looking it up…",
-		"matchedBy": "Matched by {{how}}."
+		"matchedBy": "Matched by {{how}}.",
+		"label": "Find a title",
+		"foundNone": "Nothing found on TMDB. Try the original or English name, or an IMDb or TMDB ID.",
+		"pick": "Pick the one you meant.",
+		"how": {
+			"tmdbId": "TMDB ID",
+			"imdbId": "IMDb ID",
+			"nameYear": "exact name and year"
+		}
 	},
 	"trends": {
 		"title": "Trends",
@@ -230,13 +247,16 @@
 		"nothingKnown": "Suggestions grow from your notes and your library. Tell the agent what you like to get started.",
 		"tellTaste": "Tell the agent what I like",
 		"tellTastePrompt": "Here is what I like to watch, please remember it for suggestions: ",
-		"noModel": "No model is available to pick suggestions. Set one under Settings → Models.",
+		"noModel": "No model is available to pick suggestions.",
 		"failed": "Could not make suggestions this time: {{error}}",
 		"noneFits": "Nothing in this week's lists fits your taste. Try again later.",
 		"askSuggestion": "You suggested {{name}} ({{year}}) [{{id}}] because: {{reason}} ",
 		"fromHistory_one": "Using the media server's watch history of {{users}} ({{count}} title).",
 		"fromHistory_other": "Using the media server's watch history of {{users}} ({{count}} titles).",
-		"historyError": "The media server's watch history could not be read, so it was not used: {{error}}"
+		"historyError": "The media server's watch history could not be read, so it was not used: {{error}}",
+		"noModelLink": "Set one in Settings → Models",
+		"kindLabel": "Kind",
+		"spanLabel": "Period"
 	},
 	"player": {
 		"play": "Play",

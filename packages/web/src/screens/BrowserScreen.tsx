@@ -78,7 +78,7 @@ function LiveView({ tab }: { tab: string }) {
 				<Button type="button" variant="outline" size="icon" aria-label={t("common:actions.back")} onClick={() => send({ type: "back" })}>
 					<ArrowLeft />
 				</Button>
-				<Input value={url} onFocus={() => (editingUrl.current = true)} onBlur={() => (editingUrl.current = false)} onChange={(e) => setUrl(e.target.value)} className="font-mono text-xs" />
+				<Input value={url} aria-label={t("browser.address")} onFocus={() => (editingUrl.current = true)} onBlur={() => (editingUrl.current = false)} onChange={(e) => setUrl(e.target.value)} className="font-mono text-xs" />
 				<Button type="submit" variant="outline">
 					{t("browser.go")}
 				</Button>
@@ -113,7 +113,7 @@ function LiveView({ tab }: { tab: string }) {
 						setText("");
 					}}
 				>
-					<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("browser.typePlaceholder")} className="min-w-0" />
+					<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("browser.typePlaceholder")} aria-label={t("browser.typePlaceholder")} className="min-w-0" />
 					<Button type="submit" variant="outline" disabled={!text}>
 						<Keyboard /> {t("browser.type")}
 					</Button>
@@ -164,8 +164,8 @@ export function BrowserScreen() {
 			title={t("browser.title")}
 			subtitle={t("browser.subtitle")}
 			actions={(scrolled) => (
-				<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={() => tabs.refetch()}>
-					<RefreshCw />
+				<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={() => tabs.refetch()} disabled={tabs.isFetching} aria-label={t("common:actions.refresh")}>
+					{tabs.isFetching ? <Spinner /> : <RefreshCw />}
 					<span className="hidden sm:inline">{t("common:actions.refresh")}</span>
 				</Button>
 			)}
@@ -178,32 +178,37 @@ export function BrowserScreen() {
 				) : (
 					<>
 						<div className="flex flex-wrap items-center gap-2">
-							{list.map((tb) => (
-								<button
-									key={tb.id}
-									type="button"
-									onClick={() => setParams(new URLSearchParams({ tab: tb.id }))}
-									className={cn("flex max-w-xs items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors", tb.id === selected ? "border-primary/60 bg-primary/10" : "border-border hover:bg-surface-hover")}
-								>
-									<Globe className="h-3.5 w-3.5 shrink-0" />
-									<span className="min-w-0">
-										<span className="block truncate">{tb.url || "about:blank"}</span>
-										<span className="block text-muted-foreground">
-											{tb.owner === "owner" ? t("browser.yours") : tb.owner === thread ? t("browser.thisConversation") : tb.owner}
-											{tb.viewers ? ` · ${t("browser.watching", { count: tb.viewers })}` : ""}
-										</span>
-									</span>
-									{tb.owner === thread && <Badge tone="primary">{t("browser.chat")}</Badge>}
-								</button>
-							))}
+							{list.length > 0 && (
+								<div role="group" aria-label={t("browser.pagesLabel")} className="contents">
+									{list.map((tb) => (
+										<button
+											key={tb.id}
+											type="button"
+											aria-pressed={tb.id === selected}
+											onClick={() => setParams(new URLSearchParams({ tab: tb.id }))}
+											className={cn("flex max-w-xs items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors", tb.id === selected ? "border-primary bg-primary/10 font-semibold ring-1 ring-primary" : "border-border hover:bg-surface-hover")}
+										>
+											<Globe className="h-3.5 w-3.5 shrink-0" />
+											<span className="min-w-0">
+												<span className="block truncate">{tb.url || "about:blank"}</span>
+												<span className="block font-normal text-muted-foreground">
+													{tb.owner === "owner" ? t("browser.yours") : tb.owner === thread ? t("browser.thisConversation") : t("browser.otherConversation")}
+													{tb.viewers ? ` · ${t("browser.watching", { count: tb.viewers })}` : ""}
+												</span>
+											</span>
+											{tb.owner === thread && <Badge tone="primary">{t("browser.chat")}</Badge>}
+										</button>
+									))}
+								</div>
+							)}
 							<form
-								className="flex gap-2"
+								className="flex w-full gap-2 sm:w-auto"
 								onSubmit={(e) => {
 									e.preventDefault();
 									void open();
 								}}
 							>
-								<Input value={openUrl} onChange={(e) => setOpenUrl(e.target.value)} placeholder={t("browser.openPlaceholder")} className="h-9 w-56" />
+								<Input value={openUrl} onChange={(e) => setOpenUrl(e.target.value)} placeholder={t("browser.openPlaceholder")} aria-label={t("browser.openPlaceholder")} className="h-9 min-w-0 flex-1 sm:w-56 sm:flex-none" />
 								<Button type="submit" size="sm" className="h-9" disabled={opening || !openUrl.trim()}>
 									{opening && <Spinner />}
 									{t("common:actions.open")}

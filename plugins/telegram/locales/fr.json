@@ -1,6 +1,6 @@
 {
 	"name": "Telegram",
-	"description": "Telegram : notifications avec boutons et images, et discussion avec l’agent.",
+	"description": "Notifications avec boutons et images, et discussion avec l’agent.",
 	"linked": "Compte lié. J’enverrai les notifications ici, et vous pouvez discuter avec moi dans cette conversation.",
 	"gotIt": "C’est noté.",
 	"answered": "Répondu : {{answer}}",

@@ -781,9 +781,10 @@ defineOperation({
 	async run(ctx, i) {
 		const where: string[] = [];
 		const args: (string | number)[] = [];
-		if (i.title_id) (where.push("title_id = ?"), args.push(i.title_id));
-		if (i.status) (where.push("status = ?"), args.push(i.status));
-		return ctx.app.db.prepare(`SELECT id, op, actor, status, error, title_id, started_at, finished_at, input_json FROM actions ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY id DESC LIMIT ?`).all(...args, i.limit ?? 30);
+		if (i.title_id) (where.push("a.title_id = ?"), args.push(i.title_id));
+		if (i.status) (where.push("a.status = ?"), args.push(i.status));
+		// The title's name too, so a screen can show it rather than its id.
+		return ctx.app.db.prepare(`SELECT a.id, a.op, a.actor, a.status, a.error, a.title_id, t.name AS title_name, a.started_at, a.finished_at, a.input_json FROM actions a LEFT JOIN titles t ON t.id = a.title_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY a.id DESC LIMIT ?`).all(...args, i.limit ?? 30);
 	},
 	toText: (o: any[]) => o.map((a) => `${a.id} | ${a.started_at.slice(0, 16)} | ${a.status} | ${a.op} | ${a.actor}${a.title_id ? ` | ${a.title_id}` : ""}${a.error ? ` | ${a.error}` : ""}`).join("\n") || "No activity yet.",
 });

@@ -45,6 +45,7 @@
 		"removeImage": "Remove image",
 		"uploading": "Uploading…",
 		"attach": "Attach files",
+		"label": "Message to Reelix",
 		"placeholderRunning": "Add something; it is delivered after the current step",
 		"placeholderAnswer": "Type an answer…",
 		"placeholder": "Ask Reelix…",

@@ -16,7 +16,7 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
 import type { Suggestion, Title, TrendItem } from "../lib/types";
-import { formatNumber, timeAgo, titleLabel } from "../lib/utils";
+import { cn, formatNumber, timeAgo, titleLabel } from "../lib/utils";
 
 const SORTS = [
 	{ value: "", label: "search.sortBest" },
@@ -25,10 +25,13 @@ const SORTS = [
 	{ value: "date", label: "search.sortDate" },
 ] as const;
 
-/** `start`: the season and episode to search first, from the address (an episode's "Find releases" on the title page). */
 /** A whole number from the address, or nothing. */
 const whole = (v: string | null) => (v !== null && /^\d+$/.test(v) ? Number(v) : undefined);
 
+/** How title_find settled a search, for the ones the owner typed (picking a candidate needs no explanation). */
+const HOW: Record<string, "search.how.tmdbId" | "search.how.imdbId" | "search.how.nameYear"> = { "TMDB ID": "search.how.tmdbId", "IMDb ID": "search.how.imdbId", "exact name and year": "search.how.nameYear" };
+
+/** `start`: the season and episode to search first, from the address (an episode's "Find releases" on the title page). */
 function Releases({ title, start }: { title: Title; start: { season?: number; episode?: number } }) {
 	const { t } = useTranslation(["media", "common"]);
 	const isShow = title.kind === "tv";
@@ -95,12 +98,15 @@ const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4";
 /** A poster that opens the title: its library page when Reelix has it, else its releases here. */
 function TrendPoster({ item, onOpen }: { item: TrendItem; onOpen: (id: string) => void }) {
 	const { t } = useTranslation("media");
+	const [failed, setFailed] = useState(false);
+	const image = !!item.poster_path && !failed;
 	const inner = (
 		<div className="relative overflow-hidden rounded-xl shadow-[0_12px_30px_rgb(0_0_0/0.3)] transition-all group-hover:-translate-y-1 group-hover:ring-2 group-hover:ring-primary/50 group-focus-visible:ring-2 group-focus-visible:ring-primary">
-			<Poster path={item.poster_path} alt={item.name} className="rounded-none" />
-			<div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2 pt-8 text-left">
-				<p className="display line-clamp-2 text-base leading-tight text-white">{item.name}</p>
-				<div className="mt-0.5 flex items-center gap-2 text-[11px] text-gray-300">
+			<Poster path={item.poster_path} alt={item.name} className="rounded-none" onFailed={() => setFailed(true)} />
+			{/* Over a poster, white on a dark scrim; with none, the themed plate's own text colours (no black slab in Paper). */}
+			<div className={cn("absolute inset-x-0 bottom-0 p-2 pt-8 text-left", image ? "bg-gradient-to-t from-black/90 via-black/50 to-transparent" : "")}>
+				<p className={cn("display line-clamp-2 text-base leading-tight", image ? "text-white" : "text-foreground")}>{item.name}</p>
+				<div className={cn("mt-0.5 flex items-center gap-2 text-[11px]", image ? "text-gray-300" : "text-muted-foreground")}>
 					<span>{item.year ?? "—"}</span>
 					{item.rating ? (
 						<span className="inline-flex items-center gap-0.5">
@@ -111,7 +117,7 @@ function TrendPoster({ item, onOpen }: { item: TrendItem; onOpen: (id: string) =
 					<span className="ml-auto">{item.kind === "tv" ? t("trends.show") : t("trends.film")}</span>
 				</div>
 			</div>
-			{item.in_library && <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-success">{t("trends.inLibrary")}</span>}
+			{item.in_library && <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">{t("trends.inLibrary")}</span>}
 		</div>
 	);
 	return item.in_library ? (
@@ -147,6 +153,7 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 		}
 	};
 
+	const noModel = s?.state === "no_model";
 	let content: ReactNode;
 	if (q.error) content = <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 	else if (!s) content = <Loading label={t("trends.picking")} />;
@@ -157,7 +164,15 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 				<AskAbout text={t("trends.tellTastePrompt")} label={t("trends.tellTaste")} />
 			</div>
 		);
-	else if (s.state === "no_model") content = <p className="text-sm text-muted-foreground">{t("trends.noModel")}</p>;
+	else if (noModel)
+		content = (
+			<p className="text-sm text-muted-foreground">
+				{t("trends.noModel")}{" "}
+				<Link to="/settings/models" className="text-primary underline underline-offset-4">
+					{t("trends.noModelLink")}
+				</Link>
+			</p>
+		);
 	else if (s.state === "failed") content = <p className="text-sm text-muted-foreground">{t("trends.failed", { error: s.error ?? "" })}</p>;
 	else if (!s.items.length) content = <p className="text-sm text-muted-foreground">{t("trends.noneFits")}</p>;
 	else
@@ -174,10 +189,10 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 			<div className="mb-3 flex flex-wrap items-center gap-2">
 				<Sparkles className="h-4 w-4 text-primary" />
 				<h2 className="display text-xl">{t("trends.forYou")}</h2>
-				{s?.made_at && <span className="text-xs text-muted-foreground">{t("trends.madeAgo", { ago: timeAgo(s.made_at) })}</span>}
-				<Button variant="ghost" size="sm" className="ml-auto h-8" onClick={refresh} disabled={working}>
+				{s?.made_at && s.state === "ok" && <span className="text-xs text-muted-foreground">{t("trends.madeAgo", { ago: timeAgo(s.made_at) })}</span>}
+				<Button variant="ghost" size="sm" className="ml-auto h-8" onClick={refresh} disabled={working || noModel} aria-busy={working}>
 					{working ? <Spinner /> : <RefreshCw />}
-					{working ? t("trends.picking") : t("trends.refresh")}
+					{t("trends.refresh")}
 				</Button>
 			</div>
 			{s?.history && (
@@ -219,20 +234,23 @@ function Trending({ onOpen }: { onOpen: (id: string) => void }) {
 	return (
 		<section>
 			<div className="mb-3 flex flex-wrap items-center gap-2">
-				<h2 className="display text-xl">{t("trends.trending")}</h2>
-				<Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)} className="ml-auto">
-					<TabsList>
-						<TabsTrigger value="all">{t("trends.all")}</TabsTrigger>
-						<TabsTrigger value="movie">{t("trends.films")}</TabsTrigger>
-						<TabsTrigger value="tv">{t("trends.shows")}</TabsTrigger>
-					</TabsList>
-				</Tabs>
-				<Tabs value={span} onValueChange={(v) => setSpan(v as typeof span)}>
-					<TabsList>
-						<TabsTrigger value="day">{t("trends.today")}</TabsTrigger>
-						<TabsTrigger value="week">{t("trends.thisWeek")}</TabsTrigger>
-					</TabsList>
-				</Tabs>
+				<h2 className="display mr-auto text-xl">{t("trends.trending")}</h2>
+				{/* The two filters stay together: side by side, and on a narrow phone one under the other at the same left edge. */}
+				<div className="flex w-full flex-wrap gap-2 sm:w-auto">
+					<Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+						<TabsList aria-label={t("trends.kindLabel")}>
+							<TabsTrigger value="all">{t("trends.all")}</TabsTrigger>
+							<TabsTrigger value="movie">{t("trends.films")}</TabsTrigger>
+							<TabsTrigger value="tv">{t("trends.shows")}</TabsTrigger>
+						</TabsList>
+					</Tabs>
+					<Tabs value={span} onValueChange={(v) => setSpan(v as typeof span)}>
+						<TabsList aria-label={t("trends.spanLabel")}>
+							<TabsTrigger value="day">{t("trends.today")}</TabsTrigger>
+							<TabsTrigger value="week">{t("trends.thisWeek")}</TabsTrigger>
+						</TabsList>
+					</Tabs>
+				</div>
 			</div>
 			{q.isLoading ? (
 				<div className={GRID}>
@@ -293,9 +311,9 @@ export function TrendsScreen() {
 						setParams(next);
 					}}
 				>
-					<div className="relative min-w-0 flex-1">
-						<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-						<Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("search.placeholder")} className="pl-9" />
+					<div className="relative min-w-0 basis-full sm:basis-auto sm:flex-1">
+						<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+						<Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="pl-9 [&::-webkit-search-cancel-button]:appearance-none" />
 					</div>
 					<Select
 						value={kind}
@@ -331,14 +349,16 @@ export function TrendsScreen() {
 			) : resolved ? (
 				<div className="space-y-4">
 					<TitleCard title={resolved} />
-					{find.data?.how && <p className="text-xs text-muted-foreground">{t("search.matchedBy", { how: find.data.how })}</p>}
+					{!titleParam && find.data?.how && HOW[find.data.how] && <p className="text-xs text-muted-foreground">{t("search.matchedBy", { how: t(HOW[find.data.how]!) })}</p>}
 					<Releases key={resolved.id} title={resolved} start={{ season: whole(params.get("season")), episode: whole(params.get("episode")) }} />
 				</div>
+			) : !find.data?.candidates.length ? (
+				<p className="text-sm text-muted-foreground">{t("search.foundNone")}</p>
 			) : (
 				<div className="space-y-3">
-					{find.data?.note && <p className="text-sm text-muted-foreground">{find.data.note}</p>}
+					<p className="text-sm text-muted-foreground">{t("search.pick")}</p>
 					<CandidatesCard
-						candidates={find.data?.candidates ?? []}
+						candidates={find.data.candidates}
 						onPick={(c) => {
 							setParams(new URLSearchParams({ title: c.id }));
 						}}

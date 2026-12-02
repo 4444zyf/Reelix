@@ -284,7 +284,9 @@ export async function findTitle(app: Reelix, input: string, opts: { kind?: TmdbK
 	if (exact.length === 1 && year) {
 		return { input: s, parsed, resolved: await fetchTitle(app, exact[0]!.kind, exact[0]!.tmdb_id), how: "exact name and year", candidates };
 	}
-	return { input: s, parsed, candidates, note: candidates.length ? "Several candidates or no year: weigh the evidence (years, type, overview) and pick one with title_find id=…" : "TMDB found nothing. Try another name (English/original), or create a local-only title." };
+	// For the agent only: the web page words its own line from the number of candidates.
+	const note = candidates.length > 1 ? "Several candidates: weigh the evidence (years, type, overview) and pick one with title_find id=…" : candidates.length ? "One candidate, not confirmed by an exact name and year: check its year, type and overview, then pick it with title_find id=…" : "TMDB found nothing. Try another name (English/original), or create a local-only title.";
+	return { input: s, parsed, candidates, note };
 }
 
 export function linkDouban(app: Reelix, titleId: string, doubanId: string): void {

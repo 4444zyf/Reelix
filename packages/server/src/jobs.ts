@@ -209,7 +209,8 @@ export class JobRunner {
 
 	private jobThread(r: JobRun, title: string): ThreadRow {
 		const existing = this.app.db.prepare("SELECT * FROM threads WHERE job_run_id = ?").get(r.id) as ThreadRow | undefined;
-		return existing ?? this.host.createThread(`Job: ${title}`.slice(0, 80), "job", { job_run_id: r.id });
+		// Named by the job alone: the thread list marks a job's conversation with its own icon, in every language.
+		return existing ?? this.host.createThread(title.slice(0, 80), "job", { job_run_id: r.id });
 	}
 
 	private async agentTurn(r: JobRun, prompt: string, title: string, browser?: BrowserGrant): Promise<AgentOutcome> {

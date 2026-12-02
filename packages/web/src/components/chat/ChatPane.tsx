@@ -23,7 +23,7 @@ function Welcome() {
 				<Bot className="h-6 w-6" />
 			</div>
 			<div>
-				<p className="display text-3xl">{t("welcome.title")}</p>
+				<h2 className="display text-3xl">{t("welcome.title")}</h2>
 				<p className="text-sm text-muted-foreground">{t("welcome.subtitle")}</p>
 			</div>
 			<div className="flex max-w-lg flex-wrap justify-center gap-2">
@@ -58,34 +58,48 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 		if (el && stick.current) el.scrollTop = el.scrollHeight;
 	});
 
+	const Heading = variant === "screen" ? "h1" : "h2";
 	const items = thread?.items ?? [];
-	const lastIsAssistant = items[items.length - 1]?.role === "assistant";
+	const last = items[items.length - 1];
+	const lastIsAssistant = last?.role === "assistant";
+	// A reply streams in piece by piece, which a live region would read as fragments: it is read once, when it is done.
+	// A trailing space alternates, so a reply with the same text as the last one still changes the region and is read.
+	const [said, setSaid] = useState("");
+	const wasRunning = useRef(false);
+	useEffect(() => {
+		if (wasRunning.current && !thread?.running && last?.role === "assistant") setSaid((was) => (last.error ?? last.text) + (was.endsWith("\u00a0") ? "" : "\u00a0"));
+		wasRunning.current = !!thread?.running;
+	}, [thread?.running, last]);
+	useEffect(() => setSaid(""), [activeId]);
 
 	return (
 		<DropZone attachments={attachments} className="flex h-full min-h-0 flex-col">
 			<div className={cn("flex items-center gap-2 border-b border-line px-3 py-2", variant === "screen" && "md:px-6 md:py-3")}>
 				{variant === "screen" && (
-					<Button variant="ghost" size="icon" className="h-9 w-9 md:hidden" onClick={() => setListOpen(true)} aria-label={t("pane.conversations")}>
+					<Button variant="ghost" size="icon" className="h-9 w-9 pointer-coarse:size-11 md:hidden" onClick={() => setListOpen(true)} aria-label={t("pane.conversations")}>
 						<ListTree />
 					</Button>
 				)}
 				{variant === "dock" && (
-					<Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setListOpen(true)} aria-label={t("pane.conversations")}>
+					<Button variant="ghost" size="icon" className="h-8 w-8 pointer-coarse:size-11" onClick={() => setListOpen(true)} aria-label={t("pane.conversations")}>
 						<ListTree />
 					</Button>
 				)}
 				<div className="min-w-0 flex-1">
-					<p className={cn("truncate", variant === "screen" ? "display text-lg md:text-xl" : "text-sm font-semibold")}>{activeId ? (meta?.name ?? t("pane.conversation")) : t("pane.newChat")}</p>
-					{thread?.running && (
-						<p className="flex items-center gap-1 text-[11px] text-primary">
-							<Loader2 className="h-3 w-3 animate-spin" /> {t("pane.working")}
-						</p>
-					)}
+					{/* The Chat screen's heading; in the dock, a heading inside the page it sits beside. */}
+					<Heading className={cn("truncate", variant === "screen" ? "display text-lg md:text-xl" : "text-sm font-semibold")}>{activeId ? (meta?.name ?? t("pane.conversation")) : t("pane.newChat")}</Heading>
+					<div role="status">
+						{thread?.running && (
+							<p className="flex items-center gap-1 text-[11px] text-primary">
+								<Loader2 className="h-3 w-3 animate-spin" /> {t("pane.working")}
+							</p>
+						)}
+					</div>
 				</div>
 				{activeId && meta && (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("pane.actions")}>
+							<Button variant="ghost" size="icon" className="h-8 w-8 pointer-coarse:size-11" aria-label={t("pane.actions")}>
 								<MoreHorizontal />
 							</Button>
 						</DropdownMenuTrigger>
@@ -96,11 +110,11 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 						</DropdownMenuContent>
 					</DropdownMenu>
 				)}
-				<Button variant="ghost" size="icon" className="h-8 w-8" onClick={newChat} title={t("pane.newChat")} aria-label={t("pane.newChat")}>
+				<Button variant="ghost" size="icon" className="h-8 w-8 pointer-coarse:size-11" onClick={newChat} title={t("pane.newChat")} aria-label={t("pane.newChat")}>
 					<Plus />
 				</Button>
 				{onClose && (
-					<Button variant="ghost" size="icon" className="h-8 w-8" onClick={onClose} aria-label={t("pane.close")}>
+					<Button variant="ghost" size="icon" className="h-8 w-8 pointer-coarse:size-11" onClick={onClose} aria-label={t("pane.close")}>
 						<X />
 					</Button>
 				)}
@@ -123,7 +137,7 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 				) : !thread?.loaded ? (
 					<Loading />
 				) : (
-					<div className={cn("mx-auto w-full space-y-4 px-3 py-4", variant === "screen" && "max-w-3xl space-y-6 md:px-6")}>
+					<div role="log" aria-live="off" aria-label={t("pane.conversation")} className={cn("mx-auto w-full space-y-4 px-3 py-4", variant === "screen" && "max-w-3xl space-y-6 md:px-6")}>
 						{items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("pane.noMessages")}</p>}
 						{items.map((it, i) => (
 							<MessageView key={i} item={it} threadId={activeId} live={!!thread.running && i === items.length - 1} />
@@ -139,13 +153,16 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 				)}
 			</div>
 
+			<div aria-live="polite" className="sr-only">
+				{said}
+			</div>
 			<div className={cn("space-y-2 px-3 pb-3 pt-1", variant === "screen" && "mx-auto w-full max-w-3xl md:px-6")}>
 				{thread?.pending && <AskPanel ask={thread.pending} />}
 				<Composer attachments={attachments} compact={variant === "dock"} />
 			</div>
 
 			<Dialog open={listOpen} onOpenChange={setListOpen}>
-				<DialogContent className="surface-card flex h-[80vh] max-w-md flex-col rounded-xl px-0 pb-2">
+				<DialogContent className="surface-card flex max-h-[80dvh] w-[calc(100%-2rem)] max-w-md flex-col rounded-xl px-0 pb-2">
 					<DialogHeader className="px-4">
 						<DialogTitle>{t("pane.conversations")}</DialogTitle>
 					</DialogHeader>

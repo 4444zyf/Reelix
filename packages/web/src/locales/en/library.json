@@ -27,6 +27,7 @@
 		"files_one": "{{count}} file",
 		"files_other": "{{count}} files",
 		"followed": "followed",
+		"noFollows": "You are not following any show yet",
 		"untracked_one": "{{count}} folder in the library that Reelix does not track",
 		"untracked_other": "{{count}} folders in the library that Reelix does not track",
 		"register": "Match and register them"
@@ -34,8 +35,8 @@
 	"title": {
 		"fallbackTitle": "Title",
 		"notFound": "Not found",
+		"unknown": "Reelix does not know this title yet. Look it up in Trends first.",
 		"backToLibrary": "Back to library",
-		"releases": "Releases",
 		"remove": "Remove",
 		"runtime": "{{min}} min",
 		"kind": "Kind",
@@ -56,13 +57,14 @@
 		"noFiles": "Nothing in the library yet.",
 		"missing": "missing",
 		"downloads": "Downloads ({{n}})",
-		"allDownloads": "All downloads",
+		"allDownloads": "Its downloads",
 		"noDownloads": "No downloads for this title.",
 		"addedAgo": "added {{ago}}",
 		"subtitles": "Subtitles",
 		"following": "Following",
 		"notes": "Notes",
 		"noNotes": "No notes. Notes are lasting corrections the agent reads, e.g. “episode 13 is S2E1”.",
+		"noNotesFilm": "No notes. Notes are lasting corrections the agent reads, e.g. “this is the director's cut”.",
 		"addNote": "Add a note",
 		"add": "Add",
 		"noteFailed": "Note not saved",
@@ -94,8 +96,7 @@
 		"done": "Removed",
 		"season": "Season",
 		"episodes": "Episodes",
-		"seasonPlaceholder": "all",
-		"episodesPlaceholder": "all, or 1,2,5-7",
+		"scopeHint": "Leave Season empty for the whole show, and Episodes empty for the whole season. Episodes take numbers and ranges, e.g. 1,2,5-7.",
 		"episodesInvalid": "Episodes: use numbers and ranges like 1,2,5-7.",
 		"levels": {
 			"entry": {
@@ -126,6 +127,7 @@
 		"videos_one": "{{count}} video",
 		"videos_other": "{{count}} videos",
 		"setTitle": "Set title",
+		"titleIdLabel": "Which title is it?",
 		"titleIdPlaceholder": "Title id, e.g. tv:1399 or movie:603",
 		"notSet": "Not set"
 	},
@@ -191,6 +193,8 @@
 		},
 		"none": "No seasons are known yet.",
 		"noEpisodes": "TMDB lists no episodes for this season yet.",
-		"noneInFilter": "No episode matches this filter."
+		"noneInFilter": "No episode matches this filter.",
+		"more": "More",
+		"less": "Less"
 	}
 }

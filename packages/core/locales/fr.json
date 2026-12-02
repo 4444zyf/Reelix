@@ -163,7 +163,8 @@
 		"processChoiceLost": "Vous avez choisi de faire tourner {{id}} dans un processus à lui, mais cette version ne le peut pas (elle a une extension pi brute ou des dépendances compilées). Il reste arrêté jusqu’à ce que vous choisissiez de le faire tourner dans Reelix, sur sa page.",
 		"runtimeProcess": "Il tourne maintenant dans un processus à lui, avec son seul contexte : Node l'empêche d'accéder aux fichiers de Reelix et de lancer des programmes, et le code de Reelix y limite son réseau au fetch de Reelix. Un plugin hostile peut contourner cette seconde partie (docs/plugins.md §11.7).",
 		"runtimeInProcess": "Il tourne maintenant dans Reelix, où son code peut faire tout ce que Reelix peut faire.",
-		"screenOff": "{{id}} ne tourne pas ; activez-le dans Réglages → Plugins pour ouvrir son écran.",
+		"screenOff": "{{name}} ne tourne pas ; activez-le dans Réglages → Plugins pour ouvrir son écran.",
+		"noScreen": "{{name}} n’a pas d’écran à lui. Ses réglages sont dans Réglages → Plugins.",
 		"processEnded": "Son processus s’est arrêté ({{error}}) ; il redémarre dans {{seconds}} s."
 	},
 	"hooks": {

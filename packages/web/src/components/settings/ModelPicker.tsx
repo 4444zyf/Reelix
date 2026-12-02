@@ -41,7 +41,7 @@ export function ModelPicker({ models, value, onChange, unknownNote, role }: { mo
 	return (
 		<div className="space-y-2">
 			{value.length > 0 && (
-				<ol className="divide-y divide-border rounded-md border border-input">
+				<ol className="divide-y divide-border rounded-md border border-border">
 					{value.map((m, i) => {
 						const name = modelLabel(m);
 						const missing = !models.includes(m);
@@ -74,7 +74,7 @@ export function ModelPicker({ models, value, onChange, unknownNote, role }: { mo
 				</ol>
 			)}
 			{adding ? (
-				<div className="space-y-2 rounded-md border border-input p-2" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), close())}>
+				<div className="space-y-2 rounded-md border border-border p-2" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), close())}>
 					<div className="flex gap-2">
 						<Input type="search" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("models.findModel", { count: addable.length })} aria-label={t("models.findModel", { count: addable.length })} className="h-10" />
 						<Button type="button" variant="ghost" className="shrink-0" onClick={close}>
@@ -102,9 +102,13 @@ export function ModelPicker({ models, value, onChange, unknownNote, role }: { mo
 					</div>
 				</div>
 			) : (
-				<Button type="button" variant="outline" size="sm" disabled={!addable.length} onClick={() => setAdding(true)}>
-					<Plus /> {value.length ? t("models.addModel") : t("models.addFirstModel")}
-				</Button>
+				<div className="space-y-1">
+					<Button type="button" variant="outline" size="sm" disabled={!addable.length} onClick={() => setAdding(true)}>
+						<Plus /> {value.length ? t("models.addModel") : t("models.addFirstModel")}
+					</Button>
+					{/* A disabled button says why. */}
+					{!addable.length && <p className="text-xs text-muted-foreground">{t(models.length ? "models.allAdded" : "models.noneConnected")}</p>}
+				</div>
 			)}
 		</div>
 	);

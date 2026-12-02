@@ -87,16 +87,16 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - **Providers**: once one is signed in, the others are folded behind "Connect another provider". Signing in to a provider happens in the provider's row, not in a dialog, as a service's key is entered in its card.
 - No capability, speed or cost hints: Reelix does not know them for pi's models, and a guess would mislead.
 
-**Saving.** A form's Save bar shows only once something in it changed (or saving failed): no idle bar under every form (#15, 2026-11-30). With unsaved changes it sticks to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers.
+**Saving.** A form's Save bar shows only once something in it changed (or saving failed): no idle bar under every form (#15, 2026-11-30). With unsaved changes it sticks to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers. Only while it is stuck over the form does it cast its shadow, so in its own place it covers no field, and a field focused in that form scrolls clear of it (WCAG 2.4.11; the interface audit of 2026-12-02).
 
 **Plugins (#9).**
 - A plugin shows its readable name (its locale's `name`; the id is a Technical detail).
 - The list is grouped by the manifest's new `category`: Connections, Library and metadata, Subtitles, Notifications, Assistant, Other, Examples. Connections say they are set up under Connections, with a button to their card instead of a second form. **Examples** (the reference plugins for plugin authors) are folded.
 - The state badge shows only when it says more than the switch: no "Active" or "Off" badge beside a switch saying the same.
-- **Settings** opens only for a plugin with settings, secrets or buttons; otherwise the button is **Details** (how it runs, Technical details).
+- **Settings** opens only for a plugin with settings, secrets or buttons; otherwise the button is **Details** (how it runs, Internals). The card's own folded part is called **Internals**, so "Technical details" names only the page's switch.
 - A description is at most a readable line length.
 
-**Proxy (#9).** "Use the proxy for" is grouped (Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each one's group), with **All** and **None**. The per-service proxies move from Advanced into Proxy, as a folded **Per service** part.
+**Proxy (#9).** "Use the proxy for" is grouped (Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each one's group), with **Select all** and **Clear all** (two actions, not a toggle). The per-service proxies move from Advanced into Proxy, as a folded **Per service** part.
 
 **Accessibility (#10).**
 - Every switch has a name: its label, or "Turn <plugin> on or off".
@@ -110,6 +110,8 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - **Choices** (a role, the reasoning effort, the translator, a per-service proxy, a plugin's options, and the same elsewhere in the app) are one shared control (`components/ui/select.tsx`). With a mouse its open list is drawn in the theme: surface, text, the highlighted and the chosen row (with a check); keyboard, type-ahead and Escape work and focus returns to the field. On a touch screen it is the phone's own picker. Its chevron sits inside the field.
 - **Folded parts** (`<details>`) all show the same chevron, pointing right when shut and down when open, and the whole heading is the target, with a focus ring. A folded part inside a card is a line and a heading, not another box.
 - **Check boxes and radio buttons** take the theme's colour and a focus ring; Settings' check boxes are the shared one (20 px, in a row of at least 44 px).
+- **Language and theme** are radio groups of native radio buttons under a legend, drawn as pills and cards: one Tab stop per group, the arrow keys move between choices, and the theme's focus ring shows on the chosen pill or card. The theme's help says to ask the assistant for a theme of one's own; no command is shown (2026-12-02).
+- **The group tabs** take the theme's focus ring; while searching, a tab with no match is not faded (it is muted text, as the others). On a phone their row fades at its right edge, so a tab cut off there reads as more to scroll to.
 - **The hand cursor** is on everything that can be clicked (buttons, tabs, menu items, chips, rows, switches, folded headings, choices, labelled check boxes), never on a disabled control; text fields keep the I-beam.
 
 ## Credentials
@@ -178,8 +180,8 @@ A row was a label column with only the label in it and a field stretched to the 
 
 - **The help goes under the label**, in the left column (about 18rem). The right column holds the controls and any error.
 - **Controls are sized to what they hold**: at most 42rem by default (an address, a path); `medium` (about 28rem) for a name, a password or a choice; `short` (about 20rem) for a number or a switch; `wide` for what needs the room (path maps, entry lists).
-- **The help describes its field** (`aria-describedby`), so a screen reader reads it when the field is reached; it is one element, placed beside the label or under the field.
-- **Below 768 pixels**, and for a row inside another row (a list's entries), label, help and field stack as before.
+- **The help describes its field** (`aria-describedby`), so a screen reader reads it when the field is reached, and so does the row's error; it is one element, under the label at every width.
+- **Below 768 pixels**, and for a row inside another row (a list's entries), label, help and field stack in that order: the help comes before the field, never after it. After a long list of choices (the proxy's seventeen services) the help sat a screen below its label (the interface audit of 2026-12-02).
 
 ## Services: one card per connection
 
@@ -190,7 +192,7 @@ A row was a label column with only the label in it and a field stretched to the 
 - **A field inside a list's entry** (a Jackett server's address and key) puts its label above the field: a second label column left the field about 127 px and pushed Remove out of the card. A stored secret's Replace and Remove wrap instead of overflowing. On a phone a path map's Remove sits beside its row's first label.
 - **How it runs and Technical details** of a connection's plugin show only with "Technical details" on.
 - **Doctor's details** (a raw .NET stack trace from Jackett) scroll in a box at most 14rem tall instead of widening the page.
-- **Badges** are 12 px. A subtitle site without its key says "no key added yet" (muted), not "needs an account" in warning colours above an "optional" key field: the site needs a key to be used; the connection works without it.
+- **Badges** are 12 px and start with a capital ("Needed", "Ready", "No key added yet"). A subtitle site without its key says "No key added yet" (muted), not "needs an account" in warning colours above an "optional" key field: the site needs a key to be used; the connection works without it. Only a needed secret that is missing is marked ("Needed", and "Needed: type it here" in the field); an optional one is a plain field, so no card says "optional" twice. A state badge that says "Optional, not connected" has an effect that does not repeat "Optional".
 
 **Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, tracker accounts (docs/sites.md), magpie. A card holds:
 - the address and credentials (the plugin's settings form and secrets, which today live under Plugins);
@@ -251,7 +253,7 @@ The labels say what each folder is for, and that the paths are as Reelix sees th
 - **Library: Films / Shows / Anime (hard-link destinations)**: "The folder Jellyfin scans for this type. Reelix puts hard links here."
 - Each type is a list of folders ([library-folders.md](library-folders.md)), shown with the folder picker, its name, rules and default.
 
-**The folder picker** (downloads, library folders, the Reelix side of path maps) browses inside the media folder only. Above its scrolling list, and so always in reach, are an "Up one level" button (disabled at the media folder) and the path as clickable steps back up to the media folder (#5). Opening a folder or going up never saves anything: only "Choose this folder" does, and the form still needs its Save.
+**The folder picker** (downloads, library folders, the Reelix side of path maps) browses inside the media folder only. Above its scrolling list, and so always in reach, are an "Up one level" button (disabled at the media folder) and the path as clickable steps back up to the media folder (#5). Opening a folder or going up never saves anything: only "Choose this folder" does, and the form still needs its Save. A starting folder it cannot open (outside the media folder, or gone) is named with why, and the picker starts at the media folder. The media folder itself cannot be chosen as a download or library folder (it holds them); a path map's Reelix side may be it.
 
 **Folder checks** (#3). Under each library and download field, four separate results:
 - exists;
@@ -259,7 +261,7 @@ The labels say what each folder is for, and that the paths are as Reelix sees th
 - hard link from the downloads works;
 - the media server sees it. This one is shown as "not verified: Jellyfin is not connected" when it isn't connected, never as a pass.
 
-They come from Doctor's existing checks: the hard-link test and Jellyfin's library paths, now per folder.
+They come from Doctor's existing checks: the hard-link test and Jellyfin's library paths, now per folder. A saved folder that exists but lies outside the media folder is not a pass: "exists" shows as limited, "outside the media folder" (2026-12-02).
 
 **Path maps** (#2). The JSON field `[{ "theirs", "ours" }]` is replaced by a two-column editor:
 - the left column is headed with the service's name ("qBittorrent sees"), the right one "Reelix sees";
@@ -275,7 +277,7 @@ The editor checks each row:
 
 ## Subtitles, proxy, playback
 
-**Subtitle sources.** A list of named sites taken from `site.status`, with id, label, `enabled` and `ready`. Each site has a switch, a drag handle for order, and its readiness ("needs an account").
+**Subtitle sources.** A list of named sites taken from `site.status`, with id, label, `enabled` and `ready`. Each site has a switch, a drag handle for order, and its readiness ("No key added yet", with a link to its card under Connections).
 
 **Subtitle languages.** A list picker of named languages (from `LANGUAGES`), in order, with a drag handle.
 
@@ -327,7 +329,9 @@ The chat and the job record say which applied. When the next model in the owner'
 - **Per plugin, per day**: a plugin's own model use, inside the background limit.
 - **"For you" suggestions, per day.**
 
-Every one of them is **0 by default, shown as "Unlimited" beside the field**: 0 means no limit, and a positive value is a cap the owner opts into; dollars and tokens are checked separately (#23). Numbers use the theme's own stepper (− and +, ↑/↓, typing stays free), not the browser's spinner (#22).
+Every one of them is **0 by default, shown as "Unlimited" beside the field**: 0 means no limit, and a positive value is a cap the owner opts into; dollars and tokens are checked separately (#23), each with its own help. Numbers use the theme's own stepper (− and +, ↑/↓, typing stays free), not the browser's spinner (#22).
+
+**What a number field reads** (2026-12-02: "100,000" was taken as 100). Digits with an optional minus and one decimal point. A comma is a decimal comma only where it cannot be a thousands separator ("1,5", not "1,500"). Grouped digits ("100,000", "100 000", and in a whole-number field "100.000") are refused, not guessed. Text that is not a number keeps the field invalid with a line saying why ("Type the number without separators, for example 100000"), not a red border alone, and the form does not save it. The nightly time must be hours and minutes and the time zone a real one (Europe/Paris), checked before anything is sent.
 
 A plugin page that says "no daily budget" now says "no limit of its own; the background limit still applies", with that limit as set ("$5 a day", or "no limit"). Shell time limits move to Advanced.
 
@@ -360,11 +364,12 @@ Permissions stay visible, in plain words with their consequence, for example "Ca
 - typed tools;
 - trial mode;
 - job prompts;
-- model roles;
 - endpoint overrides (subtitle site URLs, Bangumi and Telegram API URLs);
 - binary paths (Chromium).
 
-Plugins mark such fields with a new `x-reelix-advanced` annotation.
+Plugins mark such fields with a new `x-reelix-advanced` annotation. A plugin whose only fields are advanced (Bangumi, Browser) shows them unfolded: they are its settings, and a fold with nothing above it is an empty band.
+
+**Your models** (spend today, the daily budget, the roles it may also use) sits with the plugin's settings, not under How it runs: for Subtitle translation it is the setting, and that plugin does not say "no settings" beside it.
 
 **Install.** The Git, npm and path syntax goes into the install dialog's help, behind a "How to name a plugin" disclosure. The review dialog keeps its full list; that is where a technical reader wants it.
 
@@ -372,7 +377,9 @@ Plugins mark such fields with a new `x-reelix-advanced` annotation.
 
 ## Status and Doctor
 
-**Status** (top of Settings) lists what needs attention, most important first. Each item has cause, effect and one action that jumps to the field or card. It is fed by Doctor's quick checks and the service states. One cause is one item: a missing Jellyfin key appears once, though Doctor's "media server" and "jellyfin" checks both see it.
+**Status** (top of Settings) lists what needs attention, most important first. Each item has cause, effect and one action that jumps to the field or card. It is fed by Doctor's quick checks and the service states. One cause is one item: a missing Jellyfin key appears once, though Doctor's "media server" and "jellyfin" checks both see it. The Overview tab counts each item it lists. A model the settings name that no connected provider offers is shown as "(not connected)", so Status never names a main model beside "No model connected".
+
+A check is headed by its name in the doctor strings, else by its plugin's readable name ("Tracker accounts", not `accounts`): each plugin check carries its `plugin`.
 
 **Doctor** changes in three ways.
 

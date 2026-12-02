@@ -134,7 +134,8 @@
 		"following": "Suivi",
 		"notFollowed": "Non suivi",
 		"instructionPlaceholder": "p. ex. 1080p chaque semaine, même groupe que la saison 1",
-		"quickPlaceholder": "Acceptation rapide (facultatif) : groupe X, 1080p, WEB",
+		"newInstruction": "Suivre, avec vos propres mots",
+		"seasonLabel": "Saison (facultatif)",
 		"follow": "Suivre",
 		"finished": "terminé",
 		"filedOf": "{{filed}} épisodes rangés sur {{total}}",
@@ -162,9 +163,9 @@
 	},
 	"following": {
 		"title": "Suivis",
-		"subtitle_one": "{{count}} série suivie",
-		"subtitle_many": "{{count}} séries suivies",
-		"subtitle_other": "{{count}} séries suivies",
+		"subtitle_one": "{{count}} série suivie ({{active}} en cours)",
+		"subtitle_many": "{{count}} séries suivies ({{active}} en cours)",
+		"subtitle_other": "{{count}} séries suivies ({{active}} en cours)",
 		"subtitleEmpty": "Les séries dont Reelix récupère les nouveaux épisodes",
 		"check": "Vérifier maintenant",
 		"add": "Suivre une série",
@@ -177,14 +178,19 @@
 		"search": "Rechercher une série",
 		"empty": "Aucune série suivie pour l’instant",
 		"emptyHint": "Dites-le à Reelix dans la discussion, avec vos mots : « Suis Frieren saison 2, en 4K, HDR ou Dolby Vision. »",
-		"noMatch": "Aucun suivi ne correspond",
+		"noMatch": "Aucune série suivie ne correspond à votre recherche",
 		"checked": "Vérifié",
 		"checkedDetail": "Lancés : {{grabbed}}. Laissés à l’agent : {{agent}}. Rien trouvé pour l’instant : {{nothing}}.",
 		"nothingDue": "Aucun épisode n’était attendu.",
 		"notChecked": "Non vérifié",
 		"refreshFailed_one": "{{count}} liste d’épisodes n’a pas pu être actualisée depuis TMDB ; ses épisodes connus ont été vérifiés.",
 		"refreshFailed_many": "{{count}} listes d’épisodes n’ont pas pu être actualisées depuis TMDB ; leurs épisodes connus ont été vérifiés.",
-		"refreshFailed_other": "{{count}} listes d’épisodes n’ont pas pu être actualisées depuis TMDB ; leurs épisodes connus ont été vérifiés."
+		"refreshFailed_other": "{{count}} listes d’épisodes n’ont pas pu être actualisées depuis TMDB ; leurs épisodes connus ont été vérifiés.",
+		"tabsLabel": "Filtrer les suivis",
+		"emptyTab": {
+			"active": "Aucun suivi en cours",
+			"done": "Aucun suivi en pause ou terminé"
+		}
 	},
 	"downloads": {
 		"title": "Téléchargements",
@@ -194,7 +200,10 @@
 		"tabHistory": "Tout l’historique",
 		"nothingDownloading": "Aucun téléchargement en cours",
 		"noDownloads": "Aucun téléchargement",
-		"emptyHint": "Demandez quelque chose à Reelix, ou choisissez une version dans Recherche."
+		"emptyHint": "Demandez quelque chose à Reelix, ou choisissez une version dans Tendances.",
+		"tabsLabel": "Filtrer les téléchargements",
+		"titleOnly": "Seulement {{title}}",
+		"showAll": "Afficher tous les téléchargements"
 	},
 	"search": {
 		"sortBest": "Meilleure correspondance",
@@ -217,7 +226,15 @@
 		"find": "Trouver",
 		"clear": "Effacer",
 		"lookingUp": "Recherche…",
-		"matchedBy": "Correspondance par {{how}}."
+		"matchedBy": "Correspondance par {{how}}.",
+		"label": "Trouver un titre",
+		"foundNone": "Rien trouvé sur TMDB. Essayez le titre original ou anglais, ou un identifiant IMDb ou TMDB.",
+		"pick": "Choisissez celui que vous cherchiez.",
+		"how": {
+			"tmdbId": "identifiant TMDB",
+			"imdbId": "identifiant IMDb",
+			"nameYear": "nom et année exacts"
+		}
 	},
 	"trends": {
 		"title": "Tendances",
@@ -239,14 +256,17 @@
 		"nothingKnown": "Les suggestions s'appuient sur vos notes et votre bibliothèque. Dites à l'agent ce que vous aimez pour commencer.",
 		"tellTaste": "Dire à l'agent ce que j'aime",
 		"tellTastePrompt": "Voici ce que j'aime regarder, retiens-le pour les suggestions : ",
-		"noModel": "Aucun modèle disponible pour choisir des suggestions. Choisissez-en un dans Réglages → Modèles.",
+		"noModel": "Aucun modèle disponible pour choisir des suggestions.",
 		"failed": "Impossible de faire des suggestions cette fois : {{error}}",
 		"noneFits": "Rien dans les listes de la semaine ne correspond à vos goûts. Réessayez plus tard.",
 		"askSuggestion": "Tu as suggéré {{name}} ({{year}}) [{{id}}] parce que : {{reason}} ",
 		"fromHistory_one": "D'après l'historique du serveur multimédia de {{users}} ({{count}} titre).",
 		"fromHistory_other": "D'après l'historique du serveur multimédia de {{users}} ({{count}} titres).",
 		"historyError": "L'historique du serveur multimédia n'a pas pu être lu, il n'a donc pas été utilisé : {{error}}",
-		"fromHistory_many": "D'après l'historique du serveur multimédia de {{users}} ({{count}} de titres)."
+		"fromHistory_many": "D'après l'historique du serveur multimédia de {{users}} ({{count}} de titres).",
+		"noModelLink": "En choisir un dans Réglages → Modèles",
+		"kindLabel": "Type",
+		"spanLabel": "Période"
 	},
 	"player": {
 		"play": "Lire",

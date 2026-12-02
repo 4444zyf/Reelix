@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, FolderInput, FolderSearch, RefreshCw, TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { AskAbout } from "../components/common/AskAbout";
@@ -41,9 +41,10 @@ function SetTitle<R extends ReviewRow>({ flow, scan, row }: { flow: Flow<R>; sca
 	const qc = useQueryClient();
 	const [id, setId] = useState("");
 	const [busy, setBusy] = useState(false);
+	const field = useId();
 	return (
 		<form
-			className="mt-2 flex gap-2"
+			className="mt-2 space-y-1"
 			onSubmit={async (e) => {
 				e.preventDefault();
 				if (!id.trim()) return;
@@ -59,11 +60,16 @@ function SetTitle<R extends ReviewRow>({ flow, scan, row }: { flow: Flow<R>; sca
 				}
 			}}
 		>
-			<Input value={id} onChange={(e) => setId(e.target.value)} placeholder={t("review.titleIdPlaceholder")} className="h-8 text-xs" />
-			<Button type="submit" size="sm" variant="outline" className="h-8" disabled={busy || !id.trim()}>
-				{busy && <Spinner />}
-				{t("review.setTitle")}
-			</Button>
+			<label htmlFor={field} className="block text-xs font-medium text-muted-foreground">
+				{t("review.titleIdLabel")}
+			</label>
+			<div className="flex gap-2">
+				<Input id={field} value={id} onChange={(e) => setId(e.target.value)} placeholder={t("review.titleIdPlaceholder")} className="h-8 text-xs" />
+				<Button type="submit" size="sm" variant="outline" className="h-8" disabled={busy || !id.trim()}>
+					{busy && <Spinner />}
+					{t("review.setTitle")}
+				</Button>
+			</div>
 		</form>
 	);
 }
@@ -76,15 +82,19 @@ function Row<R extends ReviewRow>({ flow, scan, row, checked, onToggle }: { flow
 	const items = flow.items(row);
 	const videos = flow.videos(row);
 	const blocker = flow.blocker?.(row);
+	const box = useId();
 	return (
 		<div className={cn("rounded-lg border px-3 py-2", row.confident ? "border-line bg-surface" : "border-warning/30 bg-warning/5")}>
 			<div className="flex items-start gap-3">
-				<input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--color-primary)]" checked={checked} disabled={!pending || !items.length || !!blocker} onChange={onToggle} aria-label={t(`${flow.key}.rowAria`, { n: row.n })} />
+				{/* The box sits in a 44 px target, and the row's name ticks it too. */}
+				<label htmlFor={box} className="-m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center has-[:disabled]:cursor-default">
+					<input id={box} type="checkbox" className="size-5" checked={checked} disabled={!pending || !row.title_id || !items.length || !!blocker} onChange={onToggle} aria-label={t(`${flow.key}.rowAria`, { n: row.n })} />
+				</label>
 				<div className="min-w-0 flex-1">
-					<div className="flex flex-wrap items-center gap-2">
+					<label htmlFor={box} className="flex cursor-pointer flex-wrap items-center gap-2">
 						<span className="font-mono text-xs text-muted-foreground">#{row.n}</span>
-						<p className="min-w-0 break-all text-sm font-medium">{row.name}</p>
-					</div>
+						<span className="min-w-0 break-all text-sm font-medium">{row.name}</span>
+					</label>
 					<div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
 						{row.title_id ? (
 							<Link to={`/library/${encodeURIComponent(row.title_id)}`} className="text-primary hover:underline">
@@ -143,7 +153,8 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 	const scan = useQuery({ queryKey: [flow.key], queryFn: flow.show, retry: false });
 	const [picked, setPicked] = useState<Set<number>>(new Set());
 	const [busy, setBusy] = useState<string>();
-	const noScan = scan.error instanceof ApiError && scan.error.status < 500;
+	// Only a 404 means there is no scan yet; any other error is shown as one.
+	const noScan = scan.error instanceof ApiError && scan.error.status === 404;
 
 	useEffect(() => {
 		if (scan.data) setPicked(new Set(scan.data.rows.filter((r) => r.confident && r.status === "pending" && flow.items(r).length && !flow.blocker?.(r)).map((r) => r.n)));
@@ -177,6 +188,8 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 	};
 
 	const rows = scan.data?.rows ?? [];
+	// The empty page has its own Scan button, so the header offers one only beside results or an error.
+	const empty = noScan || (!scan.error && !rows.length);
 	return (
 		<Screen
 			title={t(`${flow.key}.title`)}
@@ -190,10 +203,12 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 			}
 			actions={(scrolled) => (
 				<>
-					<Button variant="outline" size={scrolled ? "sm" : "default"} disabled={!!busy} onClick={runScan}>
-						{busy === "scan" ? <Spinner /> : <RefreshCw />}
-						<span className="hidden sm:inline">{scan.data ? t("review.scanAgain") : t("review.scan")}</span>
-					</Button>
+					{!scan.isLoading && !empty && (
+						<Button variant="outline" size={scrolled ? "sm" : "default"} disabled={!!busy} onClick={runScan}>
+							{busy === "scan" ? <Spinner /> : <RefreshCw />}
+							<span className="sr-only sm:not-sr-only">{scan.data ? t("review.scanAgain") : t("review.scan")}</span>
+						</Button>
+					)}
 					{rows.length > 0 && (
 						<Button size={scrolled ? "sm" : "default"} disabled={!!busy || !picked.size} onClick={approve}>
 							{busy === "apply" ? <Spinner /> : <Check />}
@@ -206,7 +221,7 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 			<div className="space-y-2">
 				{scan.isLoading ? (
 					<Loading />
-				) : noScan || (!scan.error && !rows.length) ? (
+				) : empty ? (
 					<Empty icon={flow.icon} title={scan.data ? t(`${flow.key}.nothing`) : t("review.noScan")}>
 						<p>{t(`${flow.key}.scanHint`)}</p>
 						<Button className="mt-3" disabled={!!busy} onClick={runScan}>

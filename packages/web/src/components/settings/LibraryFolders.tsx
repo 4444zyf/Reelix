@@ -42,7 +42,7 @@ export function LibraryFolders({ kind, label, value, onChange, showsFolders, lea
 			<div className="space-y-2">
 				{!list.length && <p className="text-xs text-muted-foreground">{kind === "anime" && showsFolders ? t("libraryFolders.animeUsesShows") : t("libraryFolders.none")}</p>}
 				{list.map((f, i) => (
-					<div key={i} className="space-y-2 rounded-lg border border-input p-3">
+					<div key={i} className="space-y-2 rounded-lg border border-border p-3">
 						<div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
 							<p className="min-w-0 flex-1 break-all font-mono text-xs">{f.path}</p>
 							<div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Languages, LayoutPanelLeft, LogOut, Menu, Palette, Settings, User } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { ThreadList } from "../components/chat/ThreadList";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
@@ -9,7 +9,7 @@ import { endpoints } from "../lib/api";
 import { LanguagePickerItems } from "../components/common/LanguageMenu";
 import { localized, useTheme } from "../lib/theme";
 import { cn } from "../lib/utils";
-import { NAV, isActive } from "./nav";
+import { NAV } from "./nav";
 
 export function useStatus() {
 	return useQuery({ queryKey: ["status"], queryFn: endpoints.status, refetchInterval: 60_000 });
@@ -26,19 +26,24 @@ export function CountBadge({ n, className }: { n?: number; className?: string })
 	return <span className={cn("inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-5 text-primary-foreground", className)}>{n > 99 ? "99+" : n}</span>;
 }
 
-export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-	const { pathname } = useLocation();
-	const navigate = useNavigate();
+/** Signs out from the sidebar's owner menu and the phone's More menu. */
+export function useSignOut() {
 	const qc = useQueryClient();
-	const { data: status } = useStatus();
-	const screens = usePluginScreens();
-	const theme = useTheme();
-	const { t } = useTranslation(["nav", "appearance"]);
-	const logout = async () => {
+	return async () => {
 		await endpoints.logout().catch(() => undefined);
 		qc.clear();
 		window.location.href = "/";
 	};
+}
+
+/** `current`: the href of the nav entry the page belongs to (nav.ts, currentHref). */
+export function Sidebar({ collapsed, onToggle, current }: { collapsed: boolean; onToggle: () => void; current?: string }) {
+	const navigate = useNavigate();
+	const { data: status } = useStatus();
+	const screens = usePluginScreens();
+	const theme = useTheme();
+	const { t } = useTranslation(["nav", "appearance"]);
+	const logout = useSignOut();
 	return (
 		<div className={cn("panel relative flex h-full flex-col border-0 border-r transition-all duration-300", collapsed ? "w-16" : "w-64")}>
 			<div className="flex h-16 shrink-0 items-center justify-between px-4">
@@ -50,14 +55,15 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 				</Button>
 			</div>
 
-			<nav className="grid shrink-0 gap-1 px-2 py-2">
+			<nav className="grid shrink-0 gap-1 px-2 py-2" aria-label={t("mainNav")}>
 				{NAV.map((item) => {
-					const active = isActive(pathname, item.href);
+					const active = current === item.href;
 					const count = item.badge === "inbox" ? status?.inbox : undefined;
 					return (
 						<Link
 							key={item.href}
 							to={item.href}
+							aria-current={active ? "page" : undefined}
 							className={cn(
 								"relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
 								active ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -67,8 +73,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 						>
 							<item.icon className="h-4 w-4" />
 							{!collapsed && <span className="flex-1">{t(`items.${item.key}`)}</span>}
-							{!collapsed && <CountBadge n={count} />}
-							{collapsed && count ? <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" /> : null}
+							{/* On the active row the badge and dot take the row's own colours: Marquee's row is the badge's amber. */}
+							{!collapsed && <CountBadge n={count} className={cn(active && "bg-background text-foreground")} />}
+							{collapsed && count ? <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 rounded-full", active ? "bg-nav-active-foreground" : "bg-primary")} /> : null}
 						</Link>
 					);
 				})}
@@ -81,9 +88,10 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 						<Link
 							key={s.href}
 							to={s.href}
+							aria-current={current === s.href ? "page" : undefined}
 							className={cn(
 								"flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-								isActive(pathname, s.href) ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+								current === s.href ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
 								collapsed && "justify-center px-2",
 							)}
 							title={collapsed ? s.title : undefined}

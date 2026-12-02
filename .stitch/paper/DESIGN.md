@@ -11,22 +11,22 @@ colors:
   on-surface: '#1d1b18'
   on-surface-variant: '#6b645a'
   surface-variant: '#ece6dc'
-  outline: '#cfc7b8'
+  outline: '#8f8676'
   outline-variant: '#ddd6c9'
-  primary: '#c8432b'
+  primary: '#a83420'
   on-primary: '#fffdf9'
   secondary: '#ebe5da'
   on-secondary: '#1d1b18'
-  tertiary: '#2c6a8c'
+  tertiary: '#245a78'
   on-tertiary: '#fffdf9'
   error: '#a3271a'
   on-error: '#fffdf9'
   error-container: '#f6dcd5'
   on-error-container: '#a3271a'
-  success: '#2f7d4a'
-  warning: '#a8650c'
-  info: '#2c6a8c'
-  rating: '#b7791f'
+  success: '#1f5c33'
+  warning: '#7a4806'
+  info: '#245a78'
+  rating: '#845510'
 typography:
   display-lg:
     fontFamily: Newsreader
@@ -96,10 +96,10 @@ The app is a media copilot (chat with an agent, posters, library, downloads). In
 - **Fresh Sheet** `#fffdf9` — cards, popovers, raised elements.
 - **Pressed Linen** `#efeadf` — wells (recessed areas).
 - **Faint Ink Wash** `rgb(60 45 25 / 3.5%)`, hover `7%` — list-row surfaces.
-- **Hairline Rule** `#e6e0d5` — dividers; card borders `#e3ddd2`; control borders `#cfc7b8`.
+- **Hairline Rule** `#e6e0d5` — dividers; card borders `#e3ddd2`; control borders `#8f8676`.
 
 ### Accent & Interactive
-- **Vermilion** `#c8432b` — primary buttons, quotation marks, links. Text on it: Fresh Sheet.
+- **Vermilion** `#a83420` — primary buttons, quotation marks, links. Text on it: Fresh Sheet.
 - **Ink focus** `#1d1b18` — the focus ring is ink, not red.
 - **Oat** `#ebe5da` — secondary buttons and ghost hover.
 - Active navigation is not a fill: transparent with ink text (weight and position mark it).
@@ -110,11 +110,11 @@ The app is a media copilot (chat with an agent, posters, library, downloads). In
 - **Faded Ink** `#4a443c` — the owner's quoted message.
 
 ### Functional States
-- **Forest Green** `#2f7d4a` — success, filed.
-- **Ochre** `#a8650c` — warning, wanted.
-- **Harbour Blue** `#2c6a8c` — info, finished.
+- **Forest Green** `#1f5c33` — success, filed.
+- **Ochre** `#7a4806` — warning, wanted.
+- **Harbour Blue** `#245a78` — info, finished.
 - **Brick** `#a3271a` on **Blush** `#f6dcd5` — destructive and errors.
-- **Mustard** `#b7791f` — star ratings.
+- **Mustard** `#845510` — star ratings.
 
 ## 3. Typography Rules
 
@@ -131,7 +131,7 @@ Serif text gets room (1.7 leading); UI chrome stays compact and small so the rea
 ## 4. Component Stylings
 
 ### Buttons
-Nearly square corners (2px). Heights 40/36/44px, 16px horizontal padding, Inter medium 14px. Primary: vermilion fill, cream text, a soft red shadow `0 6px 20px rgb(200 67 43 / 25%)` on hover. Outline: 1px `#cfc7b8` border. Ghost: Oat on hover. Destructive: Blush fill, Brick text. Focus: 2px ink ring with offset.
+Nearly square corners (2px). Heights 40/36/44px (44px on touch screens), 16px horizontal padding, Inter medium 14px. Primary: vermilion fill, cream text, a soft red shadow `0 6px 20px rgb(168 52 32 / 25%)` on hover. Outline: 1px `#8f8676` border. Ghost: Oat on hover. Destructive: Blush fill, Brick text. Focus: 2px ink ring with offset.
 
 ### Cards & Containers
 4px radius, Fresh Sheet fill, 1px `#e3ddd2` border, almost no shadow (`0 1px 0` hairline). Floating elements (composer, menus): `0 10px 30px rgb(60 40 20 / 8%)`.
@@ -143,7 +143,7 @@ No card at all: transparent, a 2px ink rule on top and a 1px hairline below, squ
 Flat cream sidebar separated by a hairline; icon + label rows; active item is plain ink with no pill. Phones: bottom bar with a "More" sheet.
 
 ### Inputs & Forms
-40px, 2px radius, 1px `#cfc7b8` border on paper, ink focus ring. Help text 12px Graphite Brown.
+40px, 2px radius, 1px `#8f8676` border on paper, ink focus ring. Help text 12px Graphite Brown.
 
 ### Chat
 Owner: italic serif pull-quote with vermilion quotation marks, no bubble. Agent: serif prose, tool results in Fresh Sheet cards.
@@ -163,7 +163,7 @@ Sidebar + main column; lists max ~64rem, poster grids wider. Breakpoints sm 640,
 Left-aligned, columnar, like a page layout. Screen header: serif title left, actions right, toolbar (tabs, search) below.
 
 ### Responsive Behavior & Touch
-Mobile-first; on phones actions become icons, list posters hide, navigation moves to a bottom bar. Touch targets ≥ 36px.
+Mobile-first; on phones actions become icons, list posters hide, navigation moves to a bottom bar. On touch screens buttons and targets are at least 44px. Small coloured text (badges, counts) reaches 4.5:1 on paper, cards and its own tint; field borders reach 3:1.
 
 ### Background
 Flat paper; no ambient light, no gradients, no blur.
@@ -174,7 +174,7 @@ Flat paper; no ambient light, no gradients, no blur.
 "Light editorial newspaper UI", "warm off-white paper", "ink-black serif headlines (Newsreader)", "single vermilion accent", "hairline rules instead of shadows", "nearly square corners", "pull-quote".
 
 ### Color References
-Background Newsprint Cream `#f5f1ea`; cards Fresh Sheet `#fffdf9`; text Printer's Ink `#1d1b18`; muted Graphite Brown `#6b645a`; accent Vermilion `#c8432b`; success `#2f7d4a`, warning `#a8650c`, info `#2c6a8c`, error `#a3271a`.
+Background Newsprint Cream `#f5f1ea`; cards Fresh Sheet `#fffdf9`; text Printer's Ink `#1d1b18`; muted Graphite Brown `#6b645a`; accent Vermilion `#a83420`; success `#1f5c33`, warning `#7a4806`, info `#245a78`, error `#a3271a`.
 
 ### Component Prompts
 - "A media-library screen on warm off-white paper: large Newsreader serif title 'Library', a small square-cornered vermilion button 'Add', a grid of 2:3 posters with serif names and mustard stars, hairline rules between sections."

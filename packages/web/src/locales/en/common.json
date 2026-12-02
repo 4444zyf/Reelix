@@ -64,6 +64,9 @@
 	},
 	"number": {
 		"increase": "Increase",
-		"decrease": "Decrease"
+		"decrease": "Decrease",
+		"separator": "Type the number without separators or spaces.",
+		"notNumber": "Type a number, for example 2.5.",
+		"notWhole": "Type a whole number, for example 30."
 	}
 }

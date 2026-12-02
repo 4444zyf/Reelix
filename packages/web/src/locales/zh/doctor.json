@@ -123,7 +123,8 @@
 		"server_not_needed": "{{server}} 不需要看到下载文件夹",
 		"server_unverified": "未验证：{{server}} 未连接",
 		"server_sees": "{{server}} 在此有媒体库",
-		"server_unseen": "{{server}} 没有包含此文件夹的媒体库"
+		"server_unseen": "{{server}} 没有包含此文件夹的媒体库",
+		"outside_media": "存在，但不在媒体文件夹 {{root}} 里（下载和媒体库都应在其中）"
 	},
 	"downloader_other_folder": "{{name}} 保存到 {{folder}}，Reelix 这边也有 {{ours}}，但它下载完成的文件不在那里：这是两个不同的文件夹。请在路径映射中写明 {{name}} 的文件夹在这边的位置。"
 }

@@ -16,7 +16,9 @@ import type { LibraryList, PlayTarget } from "../lib/types";
 import { cn, formatNumber } from "../lib/utils";
 import { useShortPath } from "../lib/paths";
 
-type Item = LibraryList["titles"][number];
+type LibraryTitle = LibraryList["titles"][number];
+/** A poster on the wall: a title in the library, or a followed one with nothing filed yet. */
+type Item = Pick<LibraryTitle, "id" | "name" | "year" | "poster_path" | "file_count"> & Partial<Pick<LibraryTitle, "rating" | "media_class" | "original_name" | "names">>;
 
 /** As many poster columns as fit (#6): two on a phone, more on a wider pane, never oversized posters. */
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4";
@@ -62,13 +64,21 @@ export function LibraryScreen() {
 	const short = useShortPath();
 	// Fetched ahead so a poster's button opens the player within the tap itself.
 	const play = useQuery({ queryKey: ["play-links"], queryFn: endpoints.playLinks, staleTime: 60_000 });
-	const followed = useMemo(() => new Set((follows.data ?? []).filter((f) => Number(f.active)).map((f) => f.title_id)), [follows.data]);
+	const active = useMemo(() => (follows.data ?? []).filter((f) => Number(f.active)), [follows.data]);
+	const followed = useMemo(() => new Set(active.map((f) => f.title_id)), [active]);
 	const titles = useMemo(() => {
 		const needle = q.trim().toLowerCase();
-		return (data?.titles ?? []).filter(
-			(t) => (cls === "all" || (cls === "following" ? followed.has(t.id) : t.media_class === cls)) && (!needle || [t.name, t.original_name, ...(t.names ?? [])].some((n) => n?.toLowerCase().includes(needle))),
-		);
-	}, [data, cls, q, followed]);
+		const inLibrary: Item[] = data?.titles ?? [];
+		// Following is built from the follows, so a followed show with nothing filed yet is on it too.
+		const pool: Item[] =
+			cls === "following"
+				? [
+						...inLibrary.filter((t) => followed.has(t.id)),
+						...[...new Map(active.filter((f) => !inLibrary.some((t) => t.id === f.title_id)).map((f) => [f.title_id, { ...f.title, file_count: 0 }])).values()],
+					]
+				: inLibrary.filter((t) => cls === "all" || t.media_class === cls);
+		return pool.filter((t) => !needle || [t.name, t.original_name, ...(t.names ?? [])].some((n) => n?.toLowerCase().includes(needle)));
+	}, [data, cls, q, followed, active]);
 	const untracked = data?.untracked_folders ?? [];
 
 	return (
@@ -78,9 +88,9 @@ export function LibraryScreen() {
 			actions={(scrolled) => (
 				<>
 				<Button asChild variant="outline" size={scrolled ? "sm" : "default"}>
-					<Link to="/library/adopt" title={tr("wall.adopt")}>
+					<Link to="/library/adopt">
 						<FolderInput />
-						<span className="hidden lg:inline">{tr("wall.adopt")}</span>
+						<span className="sr-only lg:not-sr-only">{tr("wall.adopt")}</span>
 					</Link>
 				</Button>
 				<Button asChild size={scrolled ? "sm" : "default"}>
@@ -102,7 +112,7 @@ export function LibraryScreen() {
 							<TabsTrigger value="following">{tr("wall.tabs.following")}</TabsTrigger>
 						</TabsList>
 					</Tabs>
-					<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("wall.filter")} className="h-10 w-full sm:w-60" />
+					<Input type="search" aria-label={tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("wall.filter")} className="h-10 w-full sm:w-60" />
 				</div>
 			}
 		>
@@ -115,9 +125,13 @@ export function LibraryScreen() {
 					))}
 				</div>
 			) : titles.length === 0 ? (
-				<Empty icon={<Library />} title={data?.titles.length ? tr("wall.noMatch") : tr("wall.empty")}>
-					{data?.titles.length ? null : tr("wall.emptyHint")}
-				</Empty>
+				cls === "following" && !active.length ? (
+					<Empty icon={<Library />} title={tr("wall.noFollows")} />
+				) : (
+					<Empty icon={<Library />} title={data?.titles.length || cls === "following" ? tr("wall.noMatch") : tr("wall.empty")}>
+						{data?.titles.length || cls === "following" ? null : tr("wall.emptyHint")}
+					</Empty>
+				)
 			) : (
 				<div className={GRID}>
 					{titles.map((t) => (

@@ -40,7 +40,7 @@
 		"magpieTitle": "使用 magpie 网关",
 		"magpieHelp": "如果你在运行 magpie，在这里连接它，它的模型就可以使用了。",
 		"magpieButton": "连接 magpie",
-		"waiting": "正在等待模型服务商…",
+		"waiting": "尚未连接。服务商登录后，它的模型会自动出现在这里。",
 		"connected_other": "已连接：有 {{count}} 个模型可用。",
 		"step2": "选择聊天模型",
 		"step2Help": "和你对话的模型。在你另行选择之前，其他工作也会使用它。",
@@ -79,6 +79,9 @@
 		"close": "关闭",
 		"find": "查找服务商（共 {{count}} 个）",
 		"none": "没有这个名字的服务商。",
-		"connectAnother": "连接其他提供方"
+		"connectAnother": "连接其他提供方",
+		"signInTo": "登录 {{name}}",
+		"enterKeyFor": "输入 API 密钥（{{name}}）",
+		"signOutOf": "退出登录 {{name}}"
 	}
 }

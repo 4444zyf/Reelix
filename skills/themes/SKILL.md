@@ -21,6 +21,6 @@ The web UI picks a new theme up when the page is reloaded (Settings → Appearan
 
 ## Rules
 - **Keep the theme self-contained.** Don't use web URLs, `@import` or SVG files; the check rejects them. Fonts must be files inside the folder, under a licence that allows redistribution (OFL), and the owner should supply them or confirm the source.
-- **Keep text readable.** `--fg` on `--bg`, `--primary-fg` on `--primary` and `--muted-fg` on `--bg` each need a contrast of at least 4.5:1. Work the contrast out from the colours; don't guess it.
+- **Keep text readable.** `--fg` on `--bg`, `--primary-fg` on `--primary` and `--muted-fg` on `--bg` each need a contrast of at least 4.5:1. So do `--primary`, `--success`, `--warning`, `--info` and `--rating` as 12 px text: on `--bg`, on the cards, and on their own 10–15 % tint (badges). `--input` (field borders, off switches) needs 3:1 against the page and cards. Work the contrast out from the colours; don't guess it.
 - **Set `scheme` to match the colours,** so the browser draws scrollbars and form controls to suit.
 - **Never edit the built-in themes** (`themes/` in the app). Copy them instead.

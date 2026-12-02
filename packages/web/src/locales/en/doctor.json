@@ -133,7 +133,8 @@
 		"server_not_needed": "{{server}} does not need to see the downloads",
 		"server_unverified": "Not verified: {{server}} is not connected",
 		"server_sees": "{{server}} has a library here",
-		"server_unseen": "No library of {{server}} holds this folder"
+		"server_unseen": "No library of {{server}} holds this folder",
+		"outside_media": "Exists, but outside the media folder {{root}}, where downloads and library belong"
 	},
 	"downloader_other_folder": "{{name}} saves to {{folder}} and Reelix has {{ours}}, but its finished downloads are not there: the two are different folders. Say in the path map where {{name}}'s folder is here."
 }

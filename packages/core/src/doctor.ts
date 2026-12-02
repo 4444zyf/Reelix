@@ -35,10 +35,12 @@ export type Check = {
 	raw?: string;
 	/** Results with the same cause are shown once. */
 	cause_id?: string;
+	/** The plugin whose check it is: the web UI heads the result with its readable name, not the check's id. */
+	plugin?: string;
 	/** The other checks that found the same cause. */
 	also?: string[];
 };
-export type CheckResult = Omit<Check, "name" | "also">;
+export type CheckResult = Omit<Check, "name" | "also" | "plugin">;
 
 const msg = (key: string, values?: CheckMessage["values"]): CheckMessage => (values ? { key, values } : { key });
 const open = (anchor: string, label: string): CheckAction => ({ label: msg(`actions.${label}`), anchor });
@@ -158,7 +160,8 @@ function inspectFolder(app: Reelix, f: { path: string; kind: FolderCheck["kind"]
 		path: f.path,
 		kind: f.kind,
 		label: f.label,
-		exists: exists ? { state: "passed", cause: msg("folder.exists") } : { state: "failed", cause: msg("folder.missing"), raw: `${f.path} does not exist` },
+		// A folder outside the media folder is not one the pickers can open, and may not share its disk (docs/settings.md, "Folder checks").
+		exists: !exists ? { state: "failed", cause: msg("folder.missing"), raw: `${f.path} does not exist` } : insideMediaRoot(app, f.path) ? { state: "passed", cause: msg("folder.exists") } : { state: "degraded", cause: msg("folder.outside_media", { root: c.media_root }), raw: `${f.path} is outside media_root ${c.media_root}` },
 		writable: !exists ? needsFolder : writableBy(f.path) ? { state: "passed", cause: msg("folder.writable") } : { state: "failed", cause: msg("folder.not_writable"), raw: `${f.path} is not writable; ${ids}` },
 		hardlink,
 		media_server,
@@ -222,7 +225,7 @@ function foldersCheck(app: Reelix, folders: FolderCheck[]): CheckResult {
 	const impact = msg("impact.no_filing");
 	const action = open("folders", "open_folders");
 	if (unset.length) return { state: "failed", cause: msg("folders_not_set"), impact, action, raw: `not set: ${unset.join(", ")}`, cause_id: "folders" };
-	const absent = folders.filter((f) => f.exists.state !== "passed");
+	const absent = folders.filter((f) => f.exists.state === "failed");
 	if (absent.length) return { state: "failed", cause: msg("folders_missing", { count: absent.length }), impact, action, raw: `do not exist: ${absent.map((f) => f.path).join(", ")}`, cause_id: "folders" };
 	const unwritable = folders.filter((f) => f.kind === "library" && f.writable.state !== "passed");
 	if (unwritable.length) return { state: "failed", cause: msg("folders_not_writable", { count: unwritable.length }), impact, raw: `library folders not writable by uid ${process.getuid?.()}: ${unwritable.map((f) => f.path).join(", ")}` };
@@ -234,7 +237,7 @@ function hardLinkCheck(app: Reelix, folders: FolderCheck[], sample: string | und
 	const c = app.config;
 	if (!c.downloads || !existsSync(c.downloads)) return { state: "skipped", cause: msg("hardlink_needs_downloads"), raw: "download folder not set" };
 	if (!sample) return { state: "not_tested", cause: msg("hardlink_no_sample"), raw: `no file in ${c.downloads} to test with` };
-	const tested = folders.filter((f) => f.kind === "library" && f.exists.state === "passed");
+	const tested = folders.filter((f) => f.kind === "library" && f.exists.state !== "failed");
 	if (!tested.length) return { state: "skipped", cause: msg("hardlink_needs_library"), raw: "no library folder exists yet" };
 	const st = statSync(sample);
 	const own = `test file ${sample} is uid ${st.uid} gid ${st.gid} mode ${(st.mode & 0o777).toString(8)}; Reelix runs as uid ${process.getuid?.()} gid ${process.getgid?.()}`;
@@ -406,7 +409,7 @@ async function runPluginChecks(app: Reelix, names: string[], quick: boolean): Pr
 			r = { state: "failed", cause: msg("check_failed"), raw: errorMessage(e) };
 		}
 		if (!r) continue;
-		const c = { name, ...r };
+		const c = { name, plugin: registered.plugin, ...r };
 		out.push(c);
 		byPlugin.set(registered.plugin, [...(byPlugin.get(registered.plugin) ?? []), c]);
 	}

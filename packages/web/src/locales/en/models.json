@@ -40,7 +40,7 @@
 		"magpieTitle": "Use a magpie gateway",
 		"magpieHelp": "If you run magpie, connect it here and its models become available.",
 		"magpieButton": "Connect magpie",
-		"waiting": "Waiting for a model provider…",
+		"waiting": "Not connected yet. Once a provider is signed in, its models show here by themselves.",
 		"connected_one": "Connected: {{count}} model available.",
 		"connected_other": "Connected: {{count}} models available.",
 		"step2": "Choose a chat model",
@@ -60,7 +60,7 @@
 		"providerHelp": "With the provider's own sign-in, or its API key. Nothing to run on the NAS."
 	},
 	"providers": {
-		"signedIn": "signed in",
+		"signedIn": "Signed in",
 		"models_one": "{{count}} model",
 		"models_other": "{{count}} models",
 		"signIn": "Sign in",
@@ -80,6 +80,9 @@
 		"close": "Close",
 		"find": "Find a provider ({{count}})",
 		"none": "No provider by that name.",
-		"connectAnother": "Connect another provider"
+		"connectAnother": "Connect another provider",
+		"signInTo": "Sign in to {{name}}",
+		"enterKeyFor": "Enter an API key for {{name}}",
+		"signOutOf": "Sign out of {{name}}"
 	}
 }

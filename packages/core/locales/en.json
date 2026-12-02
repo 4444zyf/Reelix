@@ -157,7 +157,8 @@
 		"processChoiceLost": "You chose to run {{id}} in a process of its own, but this version cannot run there (it has a raw pi extension or compiled dependencies). It stays off until you choose to run it inside Reelix on its page.",
 		"runtimeProcess": "It now runs in a process of its own, with only its context: Node keeps it from Reelix's files and from starting programs, and Reelix's code there keeps its network to Reelix's fetch. A hostile plugin may get past that second part (docs/plugins.md §11.7).",
 		"runtimeInProcess": "It now runs inside Reelix, where its code can do anything Reelix can.",
-		"screenOff": "{{id}} is not running; switch it on in Settings → Plugins to open its screen.",
+		"screenOff": "{{name}} is not running; switch it on in Settings → Plugins to open its screen.",
+		"noScreen": "{{name}} has no screen of its own. Its settings are in Settings → Plugins.",
 		"processEnded": "Its process ended ({{error}}); it starts again in {{seconds}} s."
 	},
 	"hooks": {

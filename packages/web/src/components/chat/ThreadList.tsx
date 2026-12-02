@@ -52,7 +52,7 @@ function ThreadRow({ t, active, onOpen }: { t: Thread; active: boolean; onOpen: 
 	const [rename, setRename] = useState(false);
 	return (
 		<div className={cn("group flex items-center rounded-lg pr-1 transition-colors hover:bg-accent", active && "bg-accent")}>
-			<button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left">
+			<button type="button" onClick={onOpen} aria-current={active ? "true" : undefined} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left">
 				<span className={cn("shrink-0 text-muted-foreground", active && "text-primary")}>
 					<KindIcon kind={t.kind} />
 				</span>
@@ -102,13 +102,13 @@ export function ThreadList({ onOpen, className }: { onOpen?: (id: string | null)
 			<Button variant="outline" size="sm" className="mx-2 mb-2 justify-start gap-2" onClick={() => open(null)}>
 				<Plus /> {t("pane.newChat")}
 			</Button>
-			<div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
+			<nav aria-label={t("pane.conversations")} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
 				{isLoading && <p className="px-3 py-2 text-xs text-muted-foreground">{t("common:loading")}</p>}
 				{data?.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">{t("threads.empty")}</p>}
 				{data?.map((t) => (
 					<ThreadRow key={t.id} t={t} active={t.id === activeId} onOpen={() => open(t.id)} />
 				))}
-			</div>
+			</nav>
 		</div>
 	);
 }

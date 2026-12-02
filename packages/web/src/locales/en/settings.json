@@ -13,10 +13,14 @@
 		"backgroundModel": "Background model:",
 		"sameAsMain": "same as main",
 		"spendToday": "Background spend today:",
-		"spendValue": "${{usd}} / {{capUsd}} · {{tokens}} / {{capTokens}} tokens",
 		"jobs": "Jobs:",
 		"jobsValue": "{{running}} running · {{queued}} queued · {{parked}} waiting for you",
-		"summary": "Summary as the agent sees it"
+		"summary": "Summary as the agent sees it",
+		"modelOff": "{{model}} (not connected)",
+		"spendOf": "{{spent}} of {{cap}}",
+		"spendNoCap": "{{spent}}, no limit",
+		"tokensOf": "tokens: {{spent}} of {{cap}}",
+		"tokensNoCap": "tokens: {{spent}}, no limit"
 	},
 	"doctor": {
 		"title": "Doctor",
@@ -65,13 +69,13 @@
 		},
 		"mediaServer": {
 			"ok": "Play links, watch history and \"For you\" suggestions use it; the library is refreshed after filing.",
-			"off": "Optional. Filing goes on; play links that need it, watch history, suggestions and the library refresh are off.",
+			"off": "Filing goes on; play links that need it, watch history, suggestions and the library refresh are off.",
 			"broken": "Filing goes on; play links that need it, watch history, \"For you\" suggestions and the library refresh are off."
 		},
 		"indexers": {
 			"title": "Indexers (Jackett)",
 			"what": "Where releases are searched. Without it, nothing new can be found.",
-			"notEachTested": "Connected. Its indexers are not tested one by one; ask the assistant to test them."
+			"notEachTested": "Connected. Its indexers have not been tested one by one yet."
 		},
 		"tmdb": {
 			"title": "Metadata (TMDB)",
@@ -84,9 +88,9 @@
 			"title": "Subtitle sites",
 			"what": "Where subtitles come from. Sites without an account work as they are; an account adds more downloads a day.",
 			"off": "Subtitles are not searched until it is on.",
-			"ready": "ready",
-			"noKey": "no key added yet",
-			"notUsed": "not in your list",
+			"ready": "Ready",
+			"noKey": "No key added yet",
+			"notUsed": "Not in your list",
 			"limit": "Daily limit reached until {{until}}",
 			"site": {
 				"subhd": "Chinese subtitles; no account.",
@@ -99,7 +103,7 @@
 		},
 		"telegram": {
 			"what": "Notices with buttons, and chat with the assistant. The Inbox in this app works without it.",
-			"unused": "Optional. The Inbox in this app works without it.",
+			"unused": "The Inbox in this app works without it.",
 			"step1": "Save the bot token",
 			"step2": "Check the bot",
 			"step3": "Link your Telegram account",
@@ -114,7 +118,7 @@
 		},
 		"magpie": {
 			"title": "magpie (model gateway)",
-			"unused": "Optional. A gateway that routes model calls between providers and holds spending limits.",
+			"unused": "A gateway that routes model calls between providers and holds spending limits.",
 			"what": "Address and key saved; test by refreshing this page.",
 			"urlHelp": "Its address as Reelix reaches it, for example http://magpie:3425.",
 			"key": "Gateway key",
@@ -129,7 +133,6 @@
 			"title": "Tracker accounts",
 			"what": "Keeps your private-tracker accounts alive: a daily visit, check-in, and the account's figures.",
 			"unused": "Not set up. Add a site with your account on it to keep it active.",
-			"rules": "Reelix signs in with your account in a browser profile of each site's own, only when the session has expired. Some sites forbid automated visits or check-ins: following each site's rules is up to you.",
 			"up": "Up",
 			"down": "Down",
 			"ratio": "Ratio",
@@ -168,8 +171,8 @@
 		"useFor": "Use it for",
 		"perService": "Per service",
 		"useForHelpNamed": "The services whose requests go through the proxy.",
-		"all": "All",
-		"none": "None",
+		"all": "Select all",
+		"none": "Clear all",
 		"group": {
 			"metadata": "Metadata",
 			"services": "Your services and trackers",
@@ -181,11 +184,11 @@
 	"models": {
 		"title": "Models",
 		"thinkingLevel": {
-			"off": "off",
-			"minimal": "minimal",
-			"low": "low",
-			"medium": "medium",
-			"high": "high"
+			"off": "Off",
+			"minimal": "Minimal",
+			"low": "Low",
+			"medium": "Medium",
+			"high": "High"
 		},
 		"role": {
 			"chat": "Chat",
@@ -225,8 +228,8 @@
 		"reasoning": "Reasoning effort",
 		"reasoningHelp": "How long a reasoning model thinks before it answers. Higher is slower and costs more.",
 		"translatorHelpShort": "Writes the lines of a subtitle translation. Searching and downloading subtitles work without it.",
-		"testRole": "Test the chat model",
-		"testRoleHelp": "One short question through the chat role: the answer, the model that gave it, and how long it took.",
+		"testRole": "Test a role",
+		"testRoleHelp": "One short question through the role you choose: the answer, the model that gave it, and how long it took.",
 		"providers": "Providers",
 		"providersHelp": "Where the models come from. Sign in or enter a key here; signing out stops its models.",
 		"restingWhy": "{{model}} rests until {{until}}: {{reason}}.",
@@ -240,7 +243,9 @@
 		"noModelFound": "No connected model has that name.",
 		"sameAs": "Same as {{role}}",
 		"customize": "Customize",
-		"useSame": "Use the same as {{role}}"
+		"useSame": "Use the same as {{role}}",
+		"noneConnected": "No model is connected yet: connect a provider above, and its models can be added here.",
+		"allAdded": "Every connected model is already in this list."
 	},
 	"limits": {
 		"title": "Limits and schedule",
@@ -256,14 +261,17 @@
 		"pluginDailyUsd": "A plugin's daily model budget (USD)",
 		"pluginDailyUsdHelp": "For each plugin that uses your models, unless you set its own on its page. Resets at midnight. 0 means unlimited; set a positive daily limit to control model use and cost.",
 		"suggestionsDailyUsd": "\"For you\" daily model budget (USD)",
-		"dailyHelp": "Background jobs pause when it is reached and go on the next day. Chat is not limited. 0 means unlimited; set a positive daily limit to control model use and cost.",
 		"suggestionsHelp": "For the \"For you\" suggestions, inside the background limit. 0 means unlimited; set a positive daily limit to control model use and cost.",
 		"stalledHelp": "A download with no progress for this long is reported as stalled.",
 		"trashHelp": "Removed files wait this long in the trash before they are deleted.",
 		"nightlyHelp": "When the nightly tidy-up and summary run.",
 		"unlimited": "Unlimited",
 		"usd": "${{n}}",
-		"noCap": "no limit"
+		"noCap": "no limit",
+		"dailyUsdHelp": "What background jobs may spend on models in a day, in US dollars. When it is reached they pause and go on the next day; chat is not limited. 0 means unlimited.",
+		"dailyTokensHelp": "How many tokens background jobs may use in a day, counted apart from the dollars: useful with a provider that does not report prices. Type the number without separators, for example 100000. 0 means unlimited.",
+		"badTime": "Type a time as hours and minutes, for example 03:30.",
+		"badTimezone": "This is not a time zone. Use a name such as Europe/Paris or Asia/Shanghai."
 	},
 	"agent": {
 		"editPrefsPrompt": "Show me my preferences note, then let's change it: "
@@ -280,17 +288,21 @@
 	"account": {
 		"title": "Account",
 		"tooShort": "Use at least 8 characters.",
+		"wrongCurrent": "That is not the current password.",
+		"failed": "The password was not changed: {{error}}",
 		"changed": "Password changed",
 		"current": "Current password",
-		"new": "New password (8+ characters)",
-		"change": "Change password"
+		"new": "New password",
+		"change": "Change password",
+		"description": "The password you sign in to Reelix with.",
+		"newHelp": "At least 8 characters."
 	},
 	"notifications": {
 		"title": "Notifications",
 		"description": "This device's own notifications when Reelix needs you. Tapping one opens the item in the Inbox.",
-		"on": "on for this device",
-		"off": "off for this device",
-		"notReady": "not available yet",
+		"on": "On for this device",
+		"off": "Off for this device",
+		"notReady": "Not available yet",
 		"enable": "Turn on notifications",
 		"disable": "Turn off",
 		"sendTest": "Send a test",
@@ -298,7 +310,7 @@
 		"failed": "Notifications",
 		"devices": "Devices with notifications",
 		"lastSent": "last delivered {{ago}}",
-		"notSentYet": "nothing sent yet",
+		"notSentYet": "Nothing sent yet",
 		"remove": "Remove this device",
 		"needsInstall": "On iPhone and iPad, first add Reelix to the Home Screen: Share → Add to Home Screen. Open it from there, sign in, and come back here.",
 		"unsupportedIos": "This needs iOS 16.4 or later.",
@@ -357,7 +369,7 @@
 		"trialFirst_other": "would have changed the first candidate {{count}} times",
 		"trialChanged_one": "would have changed something {{count}} time",
 		"trialChanged_other": "would have changed something {{count}} times",
-		"inTrial": "trial",
+		"inTrial": "Trial",
 		"tools": "Typed tools for the assistant",
 		"toolsHelp": "{{tools}}. Off: the assistant reaches its operations through the reelix tool only. Applies from the next conversation.",
 		"hookOrder": "Hook order",
@@ -450,9 +462,9 @@
 		"deleteData": "Also delete its settings, secrets and stored data",
 		"jobPrompt": "Prompt text in background jobs",
 		"jobPromptHelp": "What it adds to the assistant's instructions also reaches background jobs, where nobody is watching. Off unless you allow it.",
-		"skillPack": "skill pack",
-		"afterRestart": "after restart",
-		"updateStaged": "update {{version}} waiting",
+		"skillPack": "Skill pack",
+		"afterRestart": "After restart",
+		"updateStaged": "Update {{version}} waiting",
 		"skills": "Skills:",
 		"why": "Why: {{error}}",
 		"setupThread": "Set up {{id}}",
@@ -524,13 +536,14 @@
 		"examples_one": "Examples ({{count}} plugin)",
 		"examples_other": "Examples ({{count}} plugins)",
 		"examplesHelp": "Small reference plugins for people who write plugins. Each works, but none is needed.",
-		"connectionsHelp": "These are set up on their cards under Connections. Here you can only turn them on or off."
+		"connectionsHelp": "These are set up on their cards under Connections. Here you can only turn them on or off.",
+		"internals": "Internals"
 	},
 	"channels": {
 		"title": "Chat channels",
 		"empty": "No chat channel is set up. A chat app is set up on its plugin's page under Plugins (for Telegram: telegram).",
-		"linked": "linked to you",
-		"notLinked": "not linked",
+		"linked": "Linked to you",
+		"notLinked": "Not linked",
 		"mayApprove": "May approve destructive actions",
 		"mayApproveHelp": "When on, your answers in this chat count as your approval, for example of a change to magpie. When off, such approvals are given in the web app.",
 		"unlink": "Unlink",
@@ -554,7 +567,9 @@
 			"downloads": "Choose the folder your downloader saves into. It must be on the same disk and shared folder as the library, so files can be hard-linked.",
 			"library": "Choose the folder Jellyfin scans as this library: the one that holds a folder per title, not a title's own folder."
 		},
-		"tooDeep": "This is a single title's folder (or one of its season folders). Go up to the folder that holds all the titles."
+		"tooDeep": "This is a single title's folder (or one of its season folders). Go up to the folder that holds all the titles.",
+		"startOutside": "{{path}} could not be opened: it is not inside the media folder, or it no longer exists. Choose a folder inside the media folder.",
+		"openOne": "This is the media folder itself: open the folder you want inside it, then choose it."
 	},
 	"libraryFolders": {
 		"none": "No folder yet.",
@@ -599,13 +614,11 @@
 		"copy": "Copy",
 		"loading": "Loading…",
 		"optionsWhenOn": "The choices appear when the plugin is on",
-		"needed": "needed",
-		"optional": "optional",
+		"needed": "Needed",
 		"secretSaved": "Saved",
 		"secretRemoved": "Removed when you save",
 		"secretNew": "Type the new value",
 		"secretNeeded": "Needed: type it here",
-		"secretOptional": "Optional",
 		"replace": "Replace",
 		"remove": "Remove",
 		"cancel": "Cancel",
@@ -669,7 +682,6 @@
 		"description": "Which sites to ask, in order, and which languages you want.",
 		"sources": "Sites, in order",
 		"sourcesHelp": "The first site that has a good subtitle wins. Each site is only asked for the languages and kinds of title it covers.",
-		"needsAccount": "needs an account (Services → Subtitle sites)",
 		"notRunning": "not running",
 		"sitesOff": "The subtitle sites plugin is off (Plugins).",
 		"languages": "Languages, in order",
@@ -680,7 +692,8 @@
 			"fr": "French",
 			"ru": "Russian",
 			"ja": "Japanese"
-		}
+		},
+		"addKeys": "Add their keys in Connections → Subtitle sites"
 	},
 	"playback": {
 		"title": "Playback",
@@ -702,13 +715,14 @@
 	},
 	"advanced": {
 		"title": "Advanced",
-		"description": "Rarely needed: time limits of commands, proxies per service, the order of plugin steps.",
+		"description": "Rarely needed: how long a command the assistant runs may take.",
 		"shellHelp": "How long a command the assistant runs may take by default.",
 		"perServiceHelp": "A different proxy, or none, for one service.",
 		"service": "Service",
 		"chooseService": "Choose a service",
 		"noProxy": "Empty: no proxy",
-		"addService": "Add a service"
+		"addService": "Add a service",
+		"shellMaxHelp": "The longest a command may take when the assistant asks for more time than the default."
 	},
 	"groups": {
 		"label": "Settings groups",

@@ -80,6 +80,17 @@ test("input is validated against the schema", async () => {
 	app.close();
 });
 
+test("a number typed as text must be a plain one (UI audit M1)", async () => {
+	const { app } = tempApp();
+	const set = (value: string) => runOperation(app, "config.set", { path: "limits.background_daily_tokens", value }, { actor: "owner:cli" });
+	for (const v of ["100.000", "100,000", "1e3", "1.5"]) await assert.rejects(set(v), (e: any) => e.code === "bad_value", v);
+	await set("100000");
+	assert.equal(app.config.limits.background_daily_tokens, 100000);
+	await runOperation(app, "config.set", { path: "limits.background_daily_usd", value: "1.5" }, { actor: "owner:cli" });
+	assert.equal(app.config.limits.background_daily_usd, 1.5);
+	app.close();
+});
+
 test("the ledger never keeps a secret's value", async () => {
 	const { app } = tempApp();
 	await runOperation(app, "secret.set", { key: "plugins.jackett.api_key", value: "abcdef123456" }, { actor: "owner:cli", requestId: "s1" });

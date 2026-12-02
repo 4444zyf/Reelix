@@ -1,26 +1,27 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Captions, CheckCircle2, Map as MapIcon, Rss, Download as DownloadIcon, FileVideo, NotebookPen, Search, Star, Trash2, TriangleAlert, Wrench } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Captions, CheckCircle2, History as HistoryIcon, Map as MapIcon, Rss, Download as DownloadIcon, FileVideo, NotebookPen, Search, Star, Trash2, TriangleAlert, Wrench } from "lucide-react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { AskAbout, Why } from "../components/common/AskAbout";
 import { Badge, StateBadge } from "../components/common/Badge";
+import { LedgerEntry } from "../components/common/LedgerEntry";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { Poster } from "../components/common/Poster";
 import { Screen } from "../components/common/Screen";
-import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
+import { ErrorState, Loading, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Progress } from "../components/ui/progress";
-import { endpoints, runOp } from "../lib/api";
+import { ApiError, endpoints, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { FollowsPanel } from "../components/media/Follows";
 import { SeasonsAndEpisodes } from "../components/media/Seasons";
 import { SubtitlesPanel } from "../components/media/Subtitles";
 import type { PlayTarget, Title, TitleShow } from "../lib/types";
-import { cn, episodeLabel, formatDateTime, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
+import { cn, episodeLabel, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
 import { PlayButton } from "../components/media/PlayButton";
 import { useShortPath } from "../lib/paths";
 
@@ -47,6 +48,7 @@ function RemoveDialog({ data, open, onOpenChange }: { data: TitleShow; open: boo
 	const [level, setLevel] = useState<Level>("entry");
 	const [season, setSeason] = useState("");
 	const [episodes, setEpisodes] = useState("");
+	const field = useId();
 	const t = data.title;
 	const isShow = t.kind === "tv" || t.media_class === "show" || t.media_class === "anime";
 	const eps = episodes.trim() ? parseEpisodes(episodes) : [];
@@ -87,11 +89,20 @@ function RemoveDialog({ data, open, onOpenChange }: { data: TitleShow; open: boo
 					</label>
 				))}
 				{isShow && (
-					<div className="grid grid-cols-[100px_1fr] items-center gap-2 pt-1 text-sm">
-						<span className="text-muted-foreground">{tr("remove.season")}</span>
-						<Input value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} placeholder={tr("remove.seasonPlaceholder")} inputMode="numeric" className="h-9" />
-						<span className="text-muted-foreground">{tr("remove.episodes")}</span>
-						<Input value={episodes} onChange={(e) => setEpisodes(e.target.value)} placeholder={tr("remove.episodesPlaceholder")} className="h-9" disabled={!season} />
+					<div className="space-y-2 pt-1">
+						<div className="grid grid-cols-[100px_1fr] items-center gap-2 text-sm">
+							<label htmlFor={`${field}-season`} className="text-muted-foreground">
+								{tr("remove.season")}
+							</label>
+							<Input id={`${field}-season`} value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className="h-9" aria-describedby={`${field}-hint`} />
+							<label htmlFor={`${field}-episodes`} className="text-muted-foreground">
+								{tr("remove.episodes")}
+							</label>
+							<Input id={`${field}-episodes`} value={episodes} onChange={(e) => setEpisodes(e.target.value)} className="h-9" disabled={!season} aria-describedby={`${field}-hint`} />
+						</div>
+						<p id={`${field}-hint`} className="text-xs text-muted-foreground">
+							{tr("remove.scopeHint")}
+						</p>
 					</div>
 				)}
 				{eps === undefined && <p className="text-xs text-destructive-foreground">{tr("remove.episodesInvalid")}</p>}
@@ -228,12 +239,13 @@ function FilesOnDisk({ data, play }: { data: TitleShow; play?: PlayTarget }) {
 
 function NoteEditor({ t }: { t: Title }) {
 	const { t: tr } = useTranslation("library");
+	const film = t.kind !== "tv";
 	const qc = useQueryClient();
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	return (
 		<div className="space-y-2">
-			{t.notes ? <p className="whitespace-pre-wrap rounded-md bg-surface p-2 text-sm">{t.notes}</p> : <p className="text-sm text-muted-foreground">{tr("title.noNotes")}</p>}
+			{t.notes ? <p className="whitespace-pre-wrap rounded-md bg-surface p-2 text-sm">{t.notes}</p> : <p className="text-sm text-muted-foreground">{film ? tr("title.noNotesFilm") : tr("title.noNotes")}</p>}
 			<form
 				className="flex gap-2"
 				onSubmit={async (e) => {
@@ -251,7 +263,7 @@ function NoteEditor({ t }: { t: Title }) {
 					}
 				}}
 			>
-				<Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("title.addNote")} className="h-9" />
+				<Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("title.addNote")} aria-label={tr("title.addNote")} className="h-9" />
 				<Button type="submit" size="sm" className="h-9" disabled={busy || !note.trim()}>
 					{busy && <Spinner />}
 					{tr("title.add")}
@@ -317,11 +329,17 @@ export function TitleScreen() {
 	if (error || !data)
 		return (
 			<Screen title={tr("title.fallbackTitle")} back={back}>
-				<ErrorState error={error ?? tr("title.notFound")} onRetry={() => refetch()} />
+				{error instanceof ApiError && error.code === "unknown_title" ? (
+					<ErrorState error={tr("title.unknown")} />
+				) : (
+					<ErrorState error={error ?? tr("title.notFound")} onRetry={() => refetch()} />
+				)}
 			</Screen>
 		);
 	const t = data.title;
 	const desc = `${titleLabel(t)} [${t.id}]`;
+	// Remove works on the title's files; without any there is nothing for it to do (docs/title-page.md).
+	const removable = data.files.some((f) => f.exists || f.kind === "disc");
 	return (
 		<Screen
 			title={t.name}
@@ -332,13 +350,15 @@ export function TitleScreen() {
 					{play.data?.in_library && <PlayButton target={play.data} size={scrolled ? "sm" : "default"} />}
 					<Button asChild size={scrolled ? "sm" : "default"} variant="outline" className="hidden sm:inline-flex">
 						<Link to={`/trends?title=${encodeURIComponent(t.id)}`}>
-							<Search /> {tr("title.releases")}
+							<Search /> {tr("title.findReleases")}
 						</Link>
 					</Button>
-					<Button size={scrolled ? "sm" : "default"} variant="destructive" onClick={() => setRemove(true)}>
-						<Trash2 />
-						<span className="hidden sm:inline">{tr("title.remove")}</span>
-					</Button>
+					{removable && (
+						<Button size={scrolled ? "sm" : "default"} variant="destructive" onClick={() => setRemove(true)}>
+							<Trash2 />
+							<span className="sr-only sm:not-sr-only">{tr("title.remove")}</span>
+						</Button>
+					)}
 				</>
 			)}
 		>
@@ -387,7 +407,7 @@ export function TitleScreen() {
 					{!data.have.folder && data.library.folders.length > 1 && <LibraryFolderChoice id={t.id} library={data.library} />}
 					<FilesOnDisk data={data} play={play.data} />
 
-					<Section title={tr("title.downloads", { n: data.downloads.length })} icon={<DownloadIcon />} actions={<Link to="/downloads" className="text-xs text-primary hover:underline">{tr("title.allDownloads")}</Link>}>
+					<Section title={tr("title.downloads", { n: data.downloads.length })} icon={<DownloadIcon />} actions={<Link to={`/downloads?title=${encodeURIComponent(t.id)}`} className="text-xs text-primary hover:underline">{tr("title.allDownloads")}</Link>}>
 						{data.downloads.length === 0 ? (
 							<p className="text-sm text-muted-foreground">{tr("title.noDownloads")}</p>
 						) : (
@@ -424,23 +444,15 @@ export function TitleScreen() {
 						<NoteEditor t={t} />
 					</Section>
 
-					<Section title={tr("title.history")} icon={<NotebookPen />} actions={<Link to="/activity" className="text-xs text-primary hover:underline">{tr("title.activity")}</Link>}>
+					<Section title={tr("title.history")} icon={<HistoryIcon />} actions={<Link to={`/activity?title=${encodeURIComponent(t.id)}`} className="text-xs text-primary hover:underline">{tr("title.activity")}</Link>}>
 						{history.isLoading ? (
 							<Spinner />
 						) : !history.data?.length ? (
-							<Empty title={tr("title.noHistory")} />
+							<p className="text-sm text-muted-foreground">{tr("title.noHistory")}</p>
 						) : (
-							<div className="space-y-1 text-xs">
+							<div className="space-y-1.5">
 								{history.data.map((a) => (
-									<div key={a.id} className="flex flex-wrap items-center gap-2 rounded-md bg-surface px-2.5 py-1.5">
-										<StateBadge state={a.status} />
-										<span className="font-medium">{a.op}</span>
-										<span className="text-muted-foreground">{a.actor}</span>
-										<span className="ml-auto text-muted-foreground" title={formatDateTime(a.started_at)}>
-											{timeAgo(a.started_at)}
-										</span>
-										{a.error && <span className="w-full text-destructive-foreground">{a.error}</span>}
-									</div>
+									<LedgerEntry key={a.id} a={a} showTitle={false} />
 								))}
 							</div>
 						)}

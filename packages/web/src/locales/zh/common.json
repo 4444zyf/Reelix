@@ -63,6 +63,9 @@
 	},
 	"number": {
 		"increase": "增加",
-		"decrease": "减少"
+		"decrease": "减少",
+		"separator": "请输入不带分隔符或空格的数字。",
+		"notNumber": "请输入一个数字，例如 2.5。",
+		"notWhole": "请输入整数，例如 30。"
 	}
 }

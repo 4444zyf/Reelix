@@ -65,6 +65,9 @@
 	},
 	"number": {
 		"increase": "Augmenter",
-		"decrease": "Diminuer"
+		"decrease": "Diminuer",
+		"separator": "Tapez le nombre sans séparateurs ni espaces.",
+		"notNumber": "Tapez un nombre, par exemple 2,5.",
+		"notWhole": "Tapez un nombre entier, par exemple 30."
 	}
 }

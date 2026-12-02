@@ -102,6 +102,8 @@ Rules for components:
   - **Exception:** captcha images keep `bg-white`.
 - **Keep per-theme differences in tokens.** If a component should look different per theme, add a token and read it in a recipe. Do not write `[data-theme="paper"] .x` selectors: a descendant selector also matches previews nested inside another theme (Settings draws every theme's preview inside the current one with `themeAttrs(id)`).
 - **Recipes live in `@layer components`,** so utilities on an element still win.
+- **Contrast is part of a theme.** Text in `--primary`, `--success`, `--warning`, `--info` and `--rating` is used at 12 px, on the page and on its own 10–15 % tint (badges), so each must reach 4.5:1 there. `--input` is the border of fields and the track of an off switch: at least 3:1 against the page, cards and wells. Lists and panels use `--border`, not `--input`.
+- **Focus.** Every focusable element shows a 2 px `--ring` outline (`global.css`); a component that draws its own ring removes it with `focus-visible:outline-none`. Motion stops when the owner asks for reduced motion.
 - **When you add a token,** add it to `themes/tokens.json`, to both built-in themes and to this table. Installed themes with a `base` inherit it automatically.
 
 ## Fonts

@@ -125,11 +125,11 @@ export function webApp(d: ServerDeps): Hono {
 	});
 	api.post("/api/login", async (c) => {
 		const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? (c.env as any)?.incoming?.socket?.remoteAddress ?? "?";
-		if (!loginAllowed(ip)) return c.json({ error: "too many attempts; wait 15 minutes" }, 429);
+		if (!loginAllowed(ip)) return c.json({ error: "too many attempts; wait 15 minutes", code: "too_many_attempts" }, 429);
 		const { password } = await c.req.json().catch(() => ({}));
 		if (!verifyPassword(String(password ?? ""), app.secrets["web.password_hash"])) {
 			loginFailed(ip);
-			return c.json({ error: "wrong password" }, 401);
+			return c.json({ error: "wrong password", code: "wrong_password" }, 401);
 		}
 		loginSucceeded(ip);
 		c.header("set-cookie", makeSessionCookie(app, c.req.url.startsWith("https")));
@@ -141,8 +141,8 @@ export function webApp(d: ServerDeps): Hono {
 	});
 	api.post("/api/password", async (c) => {
 		const { current, password } = await c.req.json();
-		if (!verifyPassword(String(current ?? ""), app.secrets["web.password_hash"])) return c.json({ error: "wrong current password" }, 401);
-		if (typeof password !== "string" || password.length < 8) return c.json({ error: "use at least 8 characters" }, 400);
+		if (!verifyPassword(String(current ?? ""), app.secrets["web.password_hash"])) return c.json({ error: "wrong current password", code: "wrong_current_password" }, 401);
+		if (typeof password !== "string" || password.length < 8) return c.json({ error: "use at least 8 characters", code: "too_short" }, 400);
 		app.setSecret("web.password_hash", hashPassword(password));
 		c.header("set-cookie", makeSessionCookie(app, c.req.url.startsWith("https")));
 		return c.json({ ok: true });

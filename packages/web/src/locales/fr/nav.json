@@ -11,6 +11,8 @@
 		"settings": "Réglages"
 	},
 	"more": "Plus",
+	"mainNav": "Navigation principale",
+	"documentTitle": "{{page}} · Reelix",
 	"conversations": "Conversations",
 	"owner": "Propriétaire",
 	"signOut": "Se déconnecter",
@@ -30,11 +32,14 @@
 		"repeat": "Répétez-le",
 		"tooShort": "Au moins 8 caractères.",
 		"differ": "Les deux mots de passe diffèrent.",
+		"wrongPassword": "Mot de passe incorrect.",
+		"tooManyAttempts": "Trop de tentatives. Attendez 15 minutes avant de réessayer.",
 		"setPassword": "Définir le mot de passe",
 		"signIn": "Se connecter"
 	},
 	"devPlugin": "Développement de plugin : {{folder}} est chargé sans approbation ni contrôle des fichiers. Services simulés, données temporaires.",
 	"plugins": "Plugins",
-	"screenFailed": "L’écran de {{id}} n’a pas pu être affiché.",
-	"screenTitle": "{{title}} — un écran du plugin {{id}}"
+	"screenFailed": "L’écran de {{name}} n’a pas pu être affiché.",
+	"screenTitle": "{{title}} — un écran du plugin {{name}}",
+	"openPluginSettings": "Ouvrir Réglages → Plugins"
 }
