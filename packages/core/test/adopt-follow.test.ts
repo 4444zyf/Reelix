@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { runOperation } from "../src/registry.ts";
@@ -67,6 +68,24 @@ test("adopt: an existing finished torrent is identified, planned, and filed only
 	assert.ok([...(w.qb.torrents.get(hash)!.tags as Iterable<string>)].includes("reelix-filed"));
 	// a second scan no longer offers it
 	assert.equal(((await w.run("adopt.scan", { notify: false })).output as any).rows.length, 0);
+	} finally {
+		await w.close();
+	}
+});
+
+test("adopt: an existing torrent outside the download folder is not planned; both places are named (#24)", async () => {
+	const w = await world();
+	try {
+		const nested = join(w.downloads, "影视");
+		mkdirSync(nested);
+		w.app.setConfig("downloads", nested);
+		const hash = w.qb.addOutside(makeTorrent(SINTEL, [{ path: [`${SINTEL}.mkv`], length: 1.2 * GB }])); // in qBittorrent's default, the parent
+		w.qb.complete(hash);
+		const [row] = ((await w.run("adopt.scan", { notify: false })).output as any).rows;
+		assert.equal(row.confident, false);
+		assert.equal(row.plan, undefined, "nothing planned from there");
+		assert.deepEqual(row.problems, [`The files are at ${join(w.downloads, SINTEL)}, outside the download folder ${nested} (/downloads/影视 in qBittorrent (qbittorrent)); qBittorrent (qbittorrent) has them in /downloads. Move the transfer into the download folder in qBittorrent (qbittorrent) first.`]);
+		assert.equal(w.qb.torrents.get(hash)!.savePath, "/downloads", "left where it is");
 	} finally {
 		await w.close();
 	}

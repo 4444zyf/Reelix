@@ -1,6 +1,7 @@
 import { type AddOptions, type AddResult, isOutcome } from "@reelix/plugin";
 import type { Reelix } from "./app.ts";
-import { toOurs } from "./config.ts";
+import { toOurs, toTheirs, underPrefix } from "./config.ts";
+import { tr } from "./i18n.ts";
 import { type Provider, outcomeAsError } from "./seams.ts";
 import { ReelixError } from "./util.ts";
 
@@ -52,6 +53,20 @@ export async function addTransfer(p: Downloader, src: { torrent: Uint8Array } | 
 
 /** A path as the downloader names it, as Reelix can open it (the path map of that provider). */
 export const ourPath = (app: Reelix, providerId: string, theirs: string): string => toOurs(app.config.path_maps.downloaders[providerId] ?? [], theirs);
+
+/**
+ * The download folder as the downloader names it, given with every add so a transfer never lands in the downloader's own
+ * default (#24). Without a path map both sides use the same path; a map that has entries but none for the download folder
+ * is a mistake the owner fixes, not a path to guess.
+ */
+export function downloadFolderFor(app: Reelix, p: Downloader): string | undefined {
+	const ours = app.config.downloads;
+	if (!ours) return undefined;
+	const maps = app.config.path_maps.downloaders[p.id] ?? [];
+	if (maps.length && !maps.some((m) => underPrefix(ours, m.ours) !== undefined))
+		throw new ReelixError("path_map_missing", tr(app, "folder.mapMissing", { downloads: ours, downloader: p.label }));
+	return toTheirs(maps, ours);
+}
 
 /** Bytes free where the downloader saves, as it says; undefined when it cannot say. */
 export async function downloaderFreeSpace(app: Reelix): Promise<number | undefined> {

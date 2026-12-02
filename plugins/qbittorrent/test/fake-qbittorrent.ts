@@ -51,6 +51,8 @@ export type FakeQb = {
 	removeOutside(hash: string): void;
 	/** Add a .torrent as if someone did it in qBittorrent's own UI: started, untagged. Returns its hash. */
 	addOutside(torrent: Uint8Array): string;
+	/** A rule of qBittorrent's own that puts every new transfer here (theirs), whatever the add asked. */
+	moveNewTo?: string;
 	/** Names of the endpoints hit, in order (without `api/v2/`). */
 	hits(): string[];
 	close(): Promise<void>;
@@ -204,7 +206,9 @@ export async function startFakeQb(opts: {
 			case "torrents/add": {
 				const stopped = (v5 ? form.stopped : form.paused) === "true";
 				const tags = (form.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-				const savePath = (form.savepath || String(preferences.save_path)).replace(/\/+$/, "");
+				// As qBittorrent: with Automatic Torrent Management the save path comes from its own settings, not the add.
+				const auto = form.autoTMM !== undefined ? form.autoTMM === "true" : preferences.auto_tmm_enabled === true;
+				const savePath = (fake.moveNewTo ?? ((!auto && form.savepath) || String(preferences.save_path))).replace(/\/+$/, "");
 				let added = 0;
 				for (const file of fd.getAll("torrents")) {
 					if (typeof file === "string") continue;
@@ -318,7 +322,7 @@ export async function startFakeQb(opts: {
 
 	const server = await startServer(handle);
 
-	return {
+	const fake: FakeQb = {
 		url: server.url,
 		version,
 		username,
@@ -358,4 +362,5 @@ export async function startFakeQb(opts: {
 		hits: () => calls.map((c) => c.path),
 		close: server.close,
 	};
+	return fake;
 }

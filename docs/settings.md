@@ -270,6 +270,7 @@ They come from Doctor's existing checks: the hard-link test and Jellyfin's libra
 The editor checks each row:
 - **Case:** a path that matches an existing folder only in letter case is flagged ("did you mean /media/Torrents?").
 - **Missing folder:** a Reelix-side path that does not exist is flagged.
+- **The download folder needs a row** once the map has any: Reelix tells the downloader where to save every new transfer, in the downloader's own path (#24), and refuses to add one when no row covers the download folder.
 - **Same path, different folders:** when both sides use the same path (both `/media`) but Doctor's downloader check finds the files elsewhere, it says the two `/media` are different folders. (Built: Doctor looks for up to five of the downloader's finished downloads where the path map puts them; when none is there, the check fails with that cause, and the downloader's card shows it under its path map.)
 
 ## Subtitles, proxy, playback

@@ -541,7 +541,7 @@ export function saveSecrets(p: DataPaths, secrets: Secrets): void {
 
 export type PathMapEntry = { theirs: string; ours: string };
 
-function underPrefix(path: string, prefix: string): string | undefined {
+export function underPrefix(path: string, prefix: string): string | undefined {
 	const pre = prefix.replace(/\/+$/, "");
 	if (path === pre) return "";
 	if (path.startsWith(pre + "/")) return path.slice(pre.length);
@@ -555,7 +555,7 @@ export function toOurs(maps: PathMapEntry[], theirs: string): string {
 		const rest = underPrefix(theirs, m.theirs);
 		if (rest !== undefined && (!best || m.theirs.length > best.m.theirs.length)) best = { rest, m };
 	}
-	return best ? best.m.ours.replace(/\/+$/, "") + best.rest : theirs;
+	return best ? (best.m.ours.replace(/\/+$/, "") + best.rest || "/") : theirs;
 }
 
 export function toTheirs(maps: PathMapEntry[], ours: string): string {
@@ -564,7 +564,7 @@ export function toTheirs(maps: PathMapEntry[], ours: string): string {
 		const rest = underPrefix(ours, m.ours);
 		if (rest !== undefined && (!best || m.ours.length > best.m.ours.length)) best = { rest, m };
 	}
-	return best ? best.m.theirs.replace(/\/+$/, "") + best.rest : ours;
+	return best ? (best.m.theirs.replace(/\/+$/, "") + best.rest || "/") : ours;
 }
 
 /**

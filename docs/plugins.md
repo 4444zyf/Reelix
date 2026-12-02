@@ -511,7 +511,7 @@ Rules every provider follows, checked by the conformance suite:
 
 - **An empty list does nothing.** `ids: []` and `indexes: []` never reach the service, because on some clients an empty or missing list means "everything". `list({ ids: [] })` returns `[]`.
 - **`list`:** `ids` and `mark` combine with AND; neither means every transfer. Unknown ids are left out. A provider filters by `mark` itself if the service cannot.
-- **`add`:** when it returns, the transfer exists with `mark`. With `duplicate: true` the service ignored the options, so core treats it as adopting an existing transfer and calls `addMark`.
+- **`add`:** when it returns, the transfer exists with `mark`. With `duplicate: true` the service ignored the options, so core treats it as adopting an existing transfer and calls `addMark`. Core passes `folder` (the download folder through the path map) whenever the download folder is set; the provider saves there, overriding any rule of the service's own that would choose the folder (qBittorrent: `autoTMM=false`). Core reads `folder` back with `get` before starting the transfer and removes it if it is outside the download folder.
 - **`paused`:** no payload is requested until `start`. A paused magnet need not fetch metadata: core starts it, waits for `hasMetadata`, stops it, then applies the selection. Some payload may arrive in between.
 - **`done`:** metadata is present, no wanted data is missing, nothing is being checked or moved, and there is no local error. It does not mean a seed limit was reached. Core tests `done`, never `left === 0`.
 - **`state`:** `checking` covers verifying and moving data. `error` is only a local failure; a tracker message is a `problem` and the transfer keeps its state.

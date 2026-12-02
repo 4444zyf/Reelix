@@ -191,5 +191,15 @@
 		"zeroBody": "在此版本之前，每日上限设为 0 会停止模型调用；现在 0 表示不限。以下设为了 0：{{which}}。如果你本意是停止它们，请在 设置 → 限额与计划 或插件页面中设置一个较小的正数上限。",
 		"upgradeTitle": "每日模型上限：0 现在表示不限",
 		"changedBody": "以下上限原为旧的默认值，现在改为不限：{{which}}。如果其中有你特意设置的，请在 设置 → 限额与计划 中重新设置。"
+	},
+	"folder": {
+		"outside": "{{ours}}，不在下载文件夹 {{downloads}} 内",
+		"outsideThere": "{{ours}}，不在下载文件夹 {{downloads}}（在 {{downloader}} 中为 {{theirs}}）内",
+		"mapMissing": "下载文件夹 {{downloads}} 不在 {{downloader}} 的路径映射中，Reelix 无法告诉 {{downloader}} 保存到哪里。请在 设置 → 连接 → {{downloader}} → 它如何称呼这些文件夹 中为它添加一行。",
+		"wrongRemoved": "{{downloader}} 没有把任务保存到 Reelix 指定的位置，而是放在了 {{where}}。任务已在下载开始前移除。请检查 {{downloader}} 能否写入该文件夹，以及它自己的规则（分类、自动种子管理）是否会移动新任务。",
+		"wrongKept": "{{downloader}} 没有把任务保存到 Reelix 指定的位置，而是放在了 {{where}}。移除失败：任务仍在 {{downloader}} 中，处于停止状态。请检查 {{downloader}} 能否写入该文件夹，以及它自己的规则（分类、自动种子管理）是否会移动新任务。",
+		"adopted": "它保存在 {{where}}。Reelix 无法从那里归档：请先在 {{downloader}} 中移动它。",
+		"filing": "文件位于 {{where}}。请在下载器中把任务移到下载文件夹，然后再次归档。",
+		"scan": "文件位于 {{where}}；{{downloader}} 中的位置是 {{theirs}}。请先在 {{downloader}} 中把任务移到下载文件夹。"
 	}
 }
