@@ -24,14 +24,15 @@
 		"emptyHint": "让 Reelix 帮你找点想看的，或手动查找作品。",
 		"files_other": "{{count}} 个文件",
 		"followed": "追更中",
+		"noFollows": "还没有追更任何剧集",
 		"untracked_other": "媒体库中有 {{count}} 个文件夹未被 Reelix 跟踪",
 		"register": "匹配并原地登记"
 	},
 	"title": {
 		"fallbackTitle": "作品",
 		"notFound": "未找到",
+		"unknown": "Reelix 还不认识这部作品。请先在“热门”里找到它。",
 		"backToLibrary": "返回媒体库",
-		"releases": "资源",
 		"remove": "移除",
 		"runtime": "{{min}} 分钟",
 		"kind": "类型",
@@ -51,13 +52,14 @@
 		"noFiles": "媒体库中还没有内容。",
 		"missing": "缺失",
 		"downloads": "下载（{{n}}）",
-		"allDownloads": "全部下载",
+		"allDownloads": "这部作品的下载",
 		"noDownloads": "这部作品没有下载。",
 		"addedAgo": "添加于 {{ago}}",
 		"subtitles": "字幕",
 		"following": "追更",
 		"notes": "备注",
 		"noNotes": "暂无备注。备注是助手会读取的长期更正，例如“第 13 集是 S2E1”。",
+		"noNotesFilm": "暂无备注。备注是助手会读取的长期更正，例如“这是导演剪辑版”。",
 		"addNote": "添加备注",
 		"add": "添加",
 		"noteFailed": "备注未保存",
@@ -89,8 +91,7 @@
 		"done": "已移除",
 		"season": "季",
 		"episodes": "集",
-		"seasonPlaceholder": "全部",
-		"episodesPlaceholder": "全部，或 1,2,5-7",
+		"scopeHint": "季留空表示整部剧，集留空表示整季。集可填数字和范围，例如 1,2,5-7。",
 		"episodesInvalid": "集：请使用数字和范围，如 1,2,5-7。",
 		"levels": {
 			"entry": {
@@ -120,6 +121,7 @@
 		"uncertain": "不确定",
 		"videos_other": "{{count}} 个视频",
 		"setTitle": "指定作品",
+		"titleIdLabel": "这是哪部作品？",
 		"titleIdPlaceholder": "作品 ID，例如 tv:1399 或 movie:603",
 		"notSet": "未指定"
 	},
@@ -183,6 +185,8 @@
 		},
 		"none": "还不知道有哪些季。",
 		"noEpisodes": "TMDB 还没有列出这一季的集。",
-		"noneInFilter": "没有符合筛选的集。"
+		"noneInFilter": "没有符合筛选的集。",
+		"more": "展开",
+		"less": "收起"
 	}
 }

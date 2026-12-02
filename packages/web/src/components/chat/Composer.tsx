@@ -158,7 +158,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 	};
 
 	return (
-		<div className="raised rounded-[min(var(--radius-control),1.75rem)] p-2 pl-3">
+		<div className="raised rounded-[min(var(--radius-control),1.75rem)] p-2 pl-3 focus-within:ring-2 focus-within:ring-ring">
 			{(images.length > 0 || uploading > 0) && (
 				<div className="mb-2 flex flex-wrap gap-2 px-1">
 					{images.map((img, i) => (
@@ -177,7 +177,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 				</div>
 			)}
 			<div className="flex items-end gap-1">
-				<Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" title={t("composer.attach")} onClick={() => fileRef.current?.click()}>
+				<Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" title={t("composer.attach")} aria-label={t("composer.attach")} onClick={() => fileRef.current?.click()}>
 					<Paperclip />
 				</Button>
 				<input
@@ -198,6 +198,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 					onChange={(e) => setDraft(e.target.value)}
 					onKeyDown={onKey}
 					onPaste={onPaste}
+					aria-label={t("composer.label")}
 					placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
 					className="max-h-60 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
 				/>
@@ -208,6 +209,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						size="icon"
 						className="h-9 w-9 shrink-0"
 						title={t("composer.stop")}
+						aria-label={t("composer.stop")}
 						disabled={stopping}
 						onClick={() => {
 							setStopping(true);
@@ -217,7 +219,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						{stopping ? <Spinner /> : <Square className="fill-current" />}
 					</Button>
 				)}
-				<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} disabled={sending || uploading > 0 || (!draft.trim() && !images.length)} onClick={() => void submit()}>
+				<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || uploading > 0 || (!draft.trim() && !images.length)} onClick={() => void submit()}>
 					{sending ? <Spinner /> : <Send />}
 				</Button>
 			</div>

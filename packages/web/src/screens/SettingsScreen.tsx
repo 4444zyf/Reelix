@@ -18,12 +18,13 @@ import { ModelPicker } from "../components/settings/ModelPicker";
 import { ModelSetup, ModelTest } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
-import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft, usdCap } from "../components/settings/form";
+import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NumberField } from "../components/ui/number-field";
 import { Select } from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
+import { useFieldHelp } from "../components/ui/field-help";
 import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
@@ -57,12 +58,12 @@ function DraftForm({ draft, children }: { draft: ConfigDraft; children: React.Re
 	);
 }
 
-/** A text field of a config draft. */
-function TextField({ draft, path, label, help, placeholder }: { draft: ConfigDraft; path: string; label: string; help?: string; placeholder?: string }) {
+/** A text field of a config draft; `folder`: a path, in the same type as the library folders' paths. */
+function TextField({ draft, path, label, help, placeholder, width, folder }: { draft: ConfigDraft; path: string; label: string; help?: string; placeholder?: string; width?: "short" | "medium"; folder?: boolean }) {
 	const v = draft.get(path);
 	return (
-		<Row label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]}>
-			<Input id={path} type="text" value={v === undefined || v === null ? "" : String(v)} placeholder={placeholder} onChange={(e) => draft.set(path, e.target.value === "" ? undefined : e.target.value)} />
+		<Row label={label} htmlFor={path} help={help} technical={path} error={draft.errors[path]} width={width}>
+			<Input id={path} type="text" value={v === undefined || v === null ? "" : String(v)} placeholder={placeholder} className={cn(folder && "font-mono text-xs")} onChange={(e) => draft.set(path, e.target.value === "" ? undefined : e.target.value)} />
 		</Row>
 	);
 }
@@ -103,15 +104,20 @@ function StatusSection({ warning }: { warning?: string }) {
 	const shown = new Set([...items.map((i) => i.key), "tmdb"]);
 	const checks = (quick.data ?? []).filter((c) => (c.state === "failed" || c.state === "degraded") && !shown.has(c.name) && !c.also?.some((n) => shown.has(n)));
 	const roles = status?.model.roles;
+	const available = status?.models ?? [];
+	// A model the settings name that no connected provider offers is said to be so: this never contradicts "No model connected".
+	const named = (models: string[] | undefined) => models?.map((m) => (available.includes(m) ? modelLabel(m) : t("status.modelOff", { model: modelLabel(m) }))).join(" › ");
+	const spend = status?.spend;
 	return (
 		<Section id="status" icon={<Gauge />} title={t("status.title")} keywords={[t("attention.title")]}>
-			<Searchable text={[t("attention.title"), ...items.map((i) => i.cause), ...checks.map((c) => c.name)]} attention={items.length + checks.length > 0}>
+			<Searchable text={[t("attention.title"), ...items.map((i) => i.cause), ...checks.map((c) => c.name)]} attention={items.length + checks.length > 0} count={items.length + checks.length}>
 				{items.length + checks.length ? (
 					<ul className="space-y-2">
 						{items.map((i) => (
-							<li key={i.key} className="flex flex-wrap items-start gap-3 rounded-md bg-warning/10 px-3 py-2">
+							<li key={i.key} className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-md bg-warning/10 px-3 py-2">
 								<AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-								<div className="min-w-0 flex-1 text-sm">
+								{/* Wide enough to read before the button wraps under it (a phone). */}
+								<div className="min-w-0 flex-1 basis-52 text-sm">
 									<p className="font-medium">{i.cause}</p>
 									<p className="text-xs text-muted-foreground">{i.effect}</p>
 								</div>
@@ -136,15 +142,17 @@ function StatusSection({ warning }: { warning?: string }) {
 				<div className="grid gap-2 text-sm sm:grid-cols-2">
 					<p>
 						<span className="text-muted-foreground">{t("status.mainModel")} </span>
-						{roles?.chat?.uses.map(modelLabel).join(" › ") || t("status.notSet")}
+						{named(roles?.chat?.uses) || t("status.notSet")}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.backgroundModel")} </span>
-						{roles?.background?.own.map(modelLabel).join(" › ") || t("status.sameAsMain")}
+						{named(roles?.background?.own) || t("status.sameAsMain")}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.spendToday")} </span>
-						{t("status.spendValue", { usd: formatNumber(status?.spend.usd ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), capUsd: usdCap(status?.spend.capUsd), tokens: (status?.spend.tokens ?? 0).toLocaleString(intlLocale()), capTokens: status?.spend.capTokens ? status.spend.capTokens.toLocaleString(intlLocale()) : t("limits.noCap") })}
+						{t(spend?.capUsd ? "status.spendOf" : "status.spendNoCap", { spent: usd(spend?.usd ?? 0), cap: usd(spend?.capUsd ?? 0) })}
+						{" · "}
+						{t(spend?.capTokens ? "status.tokensOf" : "status.tokensNoCap", { spent: formatNumber(spend?.tokens ?? 0), cap: formatNumber(spend?.capTokens ?? 0) })}
 					</p>
 					<p>
 						<span className="text-muted-foreground">{t("status.jobs")} </span>
@@ -202,7 +210,8 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 							help={
 								<>
 									{t(`models.roleHelp.${r}`)} {r === "chat" && !value.length && uses.length > 0 && t("models.uses", { models: uses.map(modelLabel).join(" › ") })}
-									{resting.map((m) => (
+									{/* A resting model is explained in the role that lists it, not again in each role that inherits it. */}
+									{resting.filter((m) => r === "chat" || value.includes(m)).map((m) => (
 										<RestingNote key={m} model={m} rest={status?.model.rests.find((x) => x.model === m)} />
 									))}
 								</>
@@ -246,7 +255,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 						<ModelTest key={testRole} role={testRole} disabled={!available.length} className="min-w-0 flex-1" />
 					</div>
 				</Row>
-				<Row label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
+				<Row width="medium" label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
 					<Select
 						id="models.thinking"
 						value={(draft.get("models.thinking") as string | undefined) ?? ""}
@@ -254,7 +263,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 						options={[{ value: "", label: t("field.notSet") }, ...(["off", "minimal", "low", "medium", "high"] as const).map((v) => ({ value: v, label: t(`models.thinkingLevel.${v}`) }))]}
 					/>
 				</Row>
-				<Row label={t("models.translator")} htmlFor="translator" help={t("models.translatorHelpShort")} technical="translator" error={draft.errors.translator}>
+				<Row width="medium" label={t("models.translator")} htmlFor="translator" help={t("models.translatorHelpShort")} technical="translator" error={draft.errors.translator}>
 					{translators.data ? (
 						<Select id="translator" value={(draft.get("translator") as string | undefined) ?? translators.data.active} onValueChange={(v) => draft.set("translator", v)} options={translators.data.providers.map((p) => ({ value: p.id, label: p.label }))} />
 					) : (
@@ -302,10 +311,10 @@ function FoldersSection({ config }: { config: Record<string, unknown> }) {
 	return (
 		<Section id="folders" icon={<FolderTree />} title={t("folders.title")} description={t("folders.description")}>
 			<DraftForm draft={draft}>
-				<TextField draft={draft} path="media_root" label={t("folders.mediaRoot")} help={t("folders.mediaRootHelp")} />
+				<TextField draft={draft} path="media_root" label={t("folders.mediaRoot")} help={t("folders.mediaRootHelp")} folder />
 				<Row label={t("folders.downloads")} htmlFor="downloads" help={t("folders.downloadsHelp")} technical="downloads" error={draft.errors.downloads} attention={!downloads}>
 					<div className="flex gap-2">
-						<Input id="downloads" value={downloads} onChange={(e) => draft.set("downloads", e.target.value || undefined)} />
+						<Input id="downloads" value={downloads} className="font-mono text-xs" onChange={(e) => draft.set("downloads", e.target.value || undefined)} />
 						<Button type="button" variant="outline" className="shrink-0" onClick={() => setPicking(true)}>
 							<FolderOpen />
 							{t("folderPicker.browse")}
@@ -342,17 +351,25 @@ function SubtitlesSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const sites = useQuery({ queryKey: ["site.status"], queryFn: () => op<Site[]>("site.status"), retry: false });
 	const draft = useConfigDraft(config, ["subtitles.sources", "subtitles.languages"]);
+	const keyless = sites.data?.some((s) => s.ready !== "ready");
 	return (
 		<Section id="subtitles" icon={<Subtitles />} title={t("subtitles.title")} description={t("subtitles.description")}>
 			<DraftForm draft={draft}>
 				<Row label={t("subtitles.sources")} help={t("subtitles.sourcesHelp")} technical="subtitles.sources" error={draft.errors["subtitles.sources"]}>
 					{sites.data ? (
-						<OrderedPicker
-							items={sites.data.map((s) => ({ id: s.id, label: s.label, note: s.ready === "ready" ? undefined : t("subtitles.needsAccount"), warn: s.ready !== "ready" }))}
-							value={(draft.get("subtitles.sources") as string[] | undefined) ?? []}
-							onChange={(v) => draft.set("subtitles.sources", v)}
-							unknownNote={t("subtitles.notRunning")}
-						/>
+						<div className="space-y-1">
+							<OrderedPicker
+								items={sites.data.map((s) => ({ id: s.id, label: s.label, note: s.ready === "ready" ? undefined : t("services.subtitles.noKey"), warn: s.ready !== "ready" }))}
+								value={(draft.get("subtitles.sources") as string[] | undefined) ?? []}
+								onChange={(v) => draft.set("subtitles.sources", v)}
+								unknownNote={t("subtitles.notRunning")}
+							/>
+							{keyless && (
+								<Button type="button" variant="link" size="sm" className="h-auto px-0 py-1" onClick={() => goTo("service-subtitle-sites")}>
+									{t("subtitles.addKeys")}
+								</Button>
+							)}
+						</div>
 					) : isPluginOff(sites.error) ? (
 						<p className="text-sm text-muted-foreground">{t("subtitles.sitesOff")}</p>
 					) : (
@@ -417,11 +434,12 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 				<TextField draft={draft} path="proxy.default" label={t("proxy.url")} placeholder={t("proxy.urlPlaceholder")} />
 				<Row label={t("proxy.useFor")} help={t("proxy.useForHelpNamed")} technical="proxy.use_for" error={draft.errors["proxy.use_for"]} search={listed.map((s) => s.label)}>
 					<div className="space-y-3">
-						<div className="flex gap-1">
-							<Button type="button" variant="ghost" size="sm" disabled={listed.every((s) => useFor.includes(s.id))} onClick={() => setUseFor(listed.map((s) => s.id))}>
+						{/* Two actions, not a toggle: each says what it does to the boxes below. */}
+						<div className="flex flex-wrap gap-2">
+							<Button type="button" variant="outline" size="sm" disabled={listed.every((s) => useFor.includes(s.id))} onClick={() => setUseFor(listed.map((s) => s.id))}>
 								{t("proxy.all")}
 							</Button>
-							<Button type="button" variant="ghost" size="sm" disabled={!useFor.length} onClick={() => setUseFor([])}>
+							<Button type="button" variant="outline" size="sm" disabled={!useFor.length} onClick={() => setUseFor([])}>
 								{t("proxy.none")}
 							</Button>
 						</div>
@@ -480,7 +498,11 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 function LimitsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
-	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone"]);
+	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone"], {}, {
+		// As the job scheduler reads it ("daily H:MM"), and a zone the runtime knows.
+		"schedule.nightly_at": (v) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? undefined : t("limits.badTime")),
+		"schedule.timezone": (v) => (isTimeZone(String(v)) ? undefined : t("limits.badTimezone")),
+	});
 	return (
 		<Section id="limits" icon={<Gauge />} title={t("limits.title")} description={t("limits.description")}>
 			{status?.spend.reached && (
@@ -489,17 +511,27 @@ function LimitsSection({ config }: { config: Record<string, unknown> }) {
 				</p>
 			)}
 			<DraftForm draft={draft}>
-				<NumberRow draft={draft} path="limits.background_daily_usd" step={0.5} zeroLabel={t("limits.unlimited")} label={t("limits.dailyUsd")} help={t("limits.dailyHelp")} />
-				<NumberRow draft={draft} path="limits.background_daily_tokens" step={100_000} integer zeroLabel={t("limits.unlimited")} label={t("limits.dailyTokens")} help={t("limits.dailyHelp")} />
+				<NumberRow draft={draft} path="limits.background_daily_usd" step={0.5} zeroLabel={t("limits.unlimited")} label={t("limits.dailyUsd")} help={t("limits.dailyUsdHelp")} />
+				<NumberRow draft={draft} path="limits.background_daily_tokens" step={100_000} integer zeroLabel={t("limits.unlimited")} label={t("limits.dailyTokens")} help={t("limits.dailyTokensHelp")} />
 				<NumberRow draft={draft} path="limits.plugin_daily_usd" step={0.05} zeroLabel={t("limits.unlimited")} label={t("limits.pluginDailyUsd")} help={t("limits.pluginDailyUsdHelp")} />
 				<NumberRow draft={draft} path="limits.suggestions_daily_usd" step={0.05} zeroLabel={t("limits.unlimited")} label={t("limits.suggestionsDailyUsd")} help={t("limits.suggestionsHelp")} />
 				<NumberRow draft={draft} path="limits.stalled_after_h" min={1} label={t("limits.stalledAfter")} help={t("limits.stalledHelp")} />
 				<NumberRow draft={draft} path="limits.trash_days" integer label={t("limits.trashDays")} help={t("limits.trashHelp")} />
-				<TextField draft={draft} path="schedule.nightly_at" label={t("limits.nightlyAt")} placeholder="03:30" help={t("limits.nightlyHelp")} />
-				<TextField draft={draft} path="schedule.timezone" label={t("limits.timezone")} placeholder="Asia/Shanghai" />
+				<TextField draft={draft} path="schedule.nightly_at" label={t("limits.nightlyAt")} placeholder="03:30" help={t("limits.nightlyHelp")} width="short" />
+				<TextField draft={draft} path="schedule.timezone" label={t("limits.timezone")} placeholder="Asia/Shanghai" width="medium" />
 			</DraftForm>
 		</Section>
 	);
+}
+
+/** A time zone name the runtime knows (IANA, such as Europe/Paris). */
+function isTimeZone(v: string) {
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: v });
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 function AdvancedSection({ config, summary }: { config: Record<string, unknown>; summary?: string }) {
@@ -509,7 +541,7 @@ function AdvancedSection({ config, summary }: { config: Record<string, unknown>;
 		<Section id="advanced" icon={<SlidersHorizontal />} title={t("advanced.title")} description={t("advanced.description")}>
 			<DraftForm draft={draft}>
 				<NumberRow draft={draft} path="limits.shell_timeout_s" min={1} step={30} integer label={t("limits.shellTimeout")} help={t("advanced.shellHelp")} />
-				<NumberRow draft={draft} path="limits.shell_timeout_max_s" min={1} step={60} integer label={t("limits.shellTimeoutMax")} />
+				<NumberRow draft={draft} path="limits.shell_timeout_max_s" min={1} step={60} integer label={t("limits.shellTimeoutMax")} help={t("advanced.shellMaxHelp")} />
 			</DraftForm>
 			{summary && (
 				<Searchable text={[t("status.summary")]}>
@@ -589,7 +621,7 @@ function Notifications() {
 									<p className="font-medium">{d.label}</p>
 									<p className={cn("break-words text-muted-foreground", d.last_error && "text-warning")}>{d.last_error ?? (d.last_ok_at ? t("notifications.lastSent", { ago: timeAgo(d.last_ok_at) }) : t("notifications.notSentYet"))}</p>
 								</div>
-								<Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("notifications.remove")} title={t("notifications.remove")} disabled={!!busy} onClick={() => run(d.id, () => endpoints.pushUnsubscribe({ id: d.id }))}>
+								<Button variant="ghost" size="icon" className="h-8 w-8 pointer-coarse:size-11" aria-label={t("notifications.remove")} title={t("notifications.remove")} disabled={!!busy} onClick={() => run(d.id, () => endpoints.pushUnsubscribe({ id: d.id }))}>
 									<Trash2 />
 								</Button>
 							</div>
@@ -651,11 +683,11 @@ function Channels() {
 							<span className="text-sm font-medium">{c.label}</span>
 							<Badge tone={c.linked ? "success" : "muted"}>{c.linked ? t("channels.linked") : t("channels.notLinked")}</Badge>
 							{c.linked ? (
-								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" disabled={!!busy} onClick={() => setUnlink(c.id)}>
+								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs pointer-coarse:h-11" disabled={!!busy} onClick={() => setUnlink(c.id)}>
 									{t("channels.unlink")}
 								</Button>
 							) : (
-								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => goTo(`service-${c.id}`)}>
+								<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs pointer-coarse:h-11" onClick={() => goTo(`service-${c.id}`)}>
 									{t("channels.link")}
 								</Button>
 							)}
@@ -704,10 +736,9 @@ function Preferences() {
 		}
 	};
 	return (
-		<Row label={t("assistant.preferences")} htmlFor="preferences" search={[t("assistant.preferencesHelp")]}>
+		<Row label={t("assistant.preferences")} htmlFor="preferences" help={t("assistant.preferencesHelp")}>
 			<form className="space-y-2" onSubmit={(e) => (e.preventDefault(), void save())}>
-				<p className="text-xs text-muted-foreground">{t("assistant.preferencesHelp")}</p>
-				<textarea id="preferences" value={text ?? ""} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(4, (text ?? "").split("\n").length + 1))} placeholder={t("assistant.preferencesEmpty")} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+				<NoteField id="preferences" value={text ?? ""} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(4, (text ?? "").split("\n").length + 1))} placeholder={t("assistant.preferencesEmpty")} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
 				{!!status?.models.length && (
 					<Button type="button" variant="ghost" size="sm" onClick={() => askAbout(t("agent.editPrefsPrompt"))}>
 						<MessageSquare /> {t("assistant.editInChat")}
@@ -717,6 +748,11 @@ function Preferences() {
 			</form>
 		</Row>
 	);
+}
+
+/** A text area described by the help of the row it is in, as `Input` is. */
+function NoteField(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+	return <textarea aria-describedby={useFieldHelp()} {...props} />;
 }
 
 /** Skills the assistant wrote: the description first; the name and body under Technical details. */
@@ -738,11 +774,11 @@ function Learned() {
 						<p className="text-sm">{s.description}</p>
 						<div className="flex flex-wrap gap-1">
 							{!!status?.models.length && (
-								<Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => askAbout(t("learned.changePrompt", { name: s.name }))}>
+								<Button variant="ghost" size="sm" className="h-7 px-2 text-xs pointer-coarse:h-11" onClick={() => askAbout(t("learned.changePrompt", { name: s.name }))}>
 									<MessageSquare /> {t("learned.changeInChat")}
 								</Button>
 							)}
-							<Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive-foreground" onClick={() => setRemove(s.name)}>
+							<Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive-foreground pointer-coarse:h-11" onClick={() => setRemove(s.name)}>
 								<Trash2 /> {t("learned.delete")}
 							</Button>
 						</div>
@@ -769,48 +805,54 @@ function Learned() {
 	);
 }
 
+/** The sign-in password: each field with its own label, and each error under the field it is about. */
 function PasswordForm() {
 	const { t } = useTranslation("settings");
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<{ field: "current" | "next" | "form"; text: string }>();
 	return (
-		<Row label={t("account.change")}>
-			<form
-				className="grid max-w-md gap-3"
-				onSubmit={async (e) => {
-					e.preventDefault();
-					setError(undefined);
-					if (next.length < 8) return setError(t("account.tooShort"));
-					setBusy(true);
-					try {
-						await endpoints.changePassword(current, next);
-						setCurrent("");
-						setNext("");
-						toast({ title: t("account.changed") });
-					} catch (err) {
-						setError(message(err));
-					} finally {
-						setBusy(false);
-					}
-				}}
-			>
-				<label className="grid gap-1 text-sm">
-					{t("account.current")}
-					<Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-				</label>
-				<label className="grid gap-1 text-sm">
-					{t("account.new")}
-					<Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-				</label>
-				{error && <p className="text-xs text-destructive-foreground">{error}</p>}
-				<Button type="submit" disabled={busy || !current || !next} className="justify-self-end">
+		<form
+			className="space-y-4"
+			noValidate
+			onSubmit={async (e) => {
+				e.preventDefault();
+				setError(undefined);
+				if (next.length < 8) return setError({ field: "next", text: t("account.tooShort") });
+				setBusy(true);
+				try {
+					await endpoints.changePassword(current, next);
+					setCurrent("");
+					setNext("");
+					toast({ title: t("account.changed") });
+				} catch (err) {
+					// The server names its two refusals with a code, each said under its field; anything else (no connection) under the form.
+					const code = err instanceof ApiError ? err.code : undefined;
+					setError(code === "wrong_current_password" ? { field: "current", text: t("account.wrongCurrent") } : code === "too_short" ? { field: "next", text: t("account.tooShort") } : { field: "form", text: t("account.failed", { error: message(err) }) });
+				} finally {
+					setBusy(false);
+				}
+			}}
+		>
+			<Row width="medium" label={t("account.current")} htmlFor="password-current" error={error?.field === "current" ? error.text : undefined}>
+				<Input id="password-current" type="password" autoComplete="current-password" aria-invalid={error?.field === "current" || undefined} value={current} onChange={(e) => setCurrent(e.target.value)} />
+			</Row>
+			<Row width="medium" label={t("account.new")} htmlFor="password-new" help={t("account.newHelp")} error={error?.field === "next" ? error.text : undefined}>
+				<Input id="password-new" type="password" autoComplete="new-password" aria-invalid={error?.field === "next" || undefined} value={next} onChange={(e) => setNext(e.target.value)} />
+			</Row>
+			<div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+				{error?.field === "form" && (
+					<p role="alert" className="mr-auto text-xs text-destructive-foreground">
+						{error.text}
+					</p>
+				)}
+				<Button type="submit" disabled={busy || !current || !next}>
 					{busy && <Spinner />}
 					{t("account.change")}
 				</Button>
-			</form>
-		</Row>
+			</div>
+		</form>
 	);
 }
 
@@ -841,8 +883,9 @@ function useGroupCounts(body: React.RefObject<HTMLDivElement | null>, filtering:
 			for (const g of el.querySelectorAll<HTMLElement>("[data-group]")) {
 				next[g.dataset.group!] = filtering
 					? [...g.querySelectorAll<HTMLElement>("section[id]")].filter((s) => !s.hidden).length
-					: // What "Needs attention" would show: flagged, inside nothing unflagged, and counted once (not again for what it holds).
-						[...g.querySelectorAll<HTMLElement>("[data-attention]")].filter((a) => !a.parentElement?.closest("[data-attention], [data-searchable]:not([data-attention])")).length;
+					: // What "Needs attention" would show: flagged, inside nothing unflagged, and counted once (not again for what it
+						// holds); a list of them (Status) counts what it lists.
+						[...g.querySelectorAll<HTMLElement>("[data-attention]")].filter((a) => !a.parentElement?.closest("[data-attention], [data-searchable]:not([data-attention])")).reduce((n, a) => n + Number(a.dataset.attentionCount ?? 1), 0);
 			}
 			setCounts((c) => (JSON.stringify(c) === JSON.stringify(next) ? c : next));
 		};
@@ -863,7 +906,8 @@ function GroupTabs({ active, counts, filtering, onPick }: { active: GroupId; cou
 		ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 	}, [active]);
 	return (
-		<nav ref={ref} aria-label={t("groups.label")} className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6">
+		// Where the row scrolls (a phone), its right edge fades, so a cut-off tab reads as more to scroll to.
+		<nav ref={ref} aria-label={t("groups.label")} className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)] md:-mx-6 md:px-6 md:[mask-image:none]">
 			{GROUPS.map(({ id, icon: Icon }) => {
 				const n = counts[id] ?? 0;
 				const current = !filtering && id === active;
@@ -877,23 +921,22 @@ function GroupTabs({ active, counts, filtering, onPick }: { active: GroupId; cou
 							onPick(id);
 						}}
 						className={cn(
-							"flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm transition-colors",
+							"flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
 							current ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-							filtering && !n && "opacity-60",
 						)}
 					>
 						<Icon className="size-4 shrink-0" />
 						<span className="whitespace-nowrap">{t(`groups.${id}`)}</span>
 						{n > 0 && (
-							<span className={cn("ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold tabular-nums leading-5", filtering ? "bg-primary/15 text-primary" : "bg-warning/15 text-warning")} aria-label={t(filtering ? "groups.matches" : "groups.attention", { count: n })}>
+							<span className={cn("ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold tabular-nums leading-5", filtering ? "bg-primary/10 text-primary" : "bg-warning/15 text-warning")} aria-label={t(filtering ? "groups.matches" : "groups.attention", { count: n })}>
 								{n}
 							</span>
 						)}
 					</a>
 				);
 			})}
-			{/* A scrolled row of tabs keeps room after its last one. */}
-			<span aria-hidden className="w-2 shrink-0" />
+			{/* A scrolled row of tabs keeps room after its last one, clear of the fade. */}
+			<span aria-hidden className="w-8 shrink-0 md:w-2" />
 		</nav>
 	);
 }
@@ -1029,7 +1072,7 @@ export function SettingsScreen() {
 					<Preferences />
 					<Learned />
 				</Section>
-				<Section id="account" icon={<Lock />} title={t("account.title")}>
+				<Section id="account" icon={<Lock />} title={t("account.title")} description={t("account.description")}>
 					<PasswordForm />
 				</Section>
 				<AdvancedSection config={c} summary={config.data?.summary} />
@@ -1050,7 +1093,8 @@ export function SettingsScreen() {
 				<SettingsViewProvider value={view}>
 					{/* One readable column, however wide the screen (#14). */}
 					<div className="max-w-5xl">
-						<div ref={body} className="min-w-0 space-y-8">
+						{/* While a form's Save bar sticks to the bottom, a field focused in that form scrolls clear of it (WCAG 2.4.11). */}
+						<div ref={body} className="min-w-0 space-y-8 [&_form:has([data-save-bar])_*]:scroll-mb-24">
 							{GROUPS.map((g) => (
 								<div key={g.id} data-group={g.id} hidden={!filtering && g.id !== active} className="scroll-mt-40 space-y-4">
 									{filtering && !!counts[g.id] && <h2 className="display text-xl">{t(`groups.${g.id}`)}</h2>}

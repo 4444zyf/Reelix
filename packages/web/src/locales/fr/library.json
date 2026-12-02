@@ -30,6 +30,7 @@
 		"files_many": "{{count}} de fichiers",
 		"files_other": "{{count}} fichiers",
 		"followed": "suivi",
+		"noFollows": "Vous ne suivez encore aucune série",
 		"untracked_one": "{{count}} dossier de la bibliothèque n’est pas suivi par Reelix",
 		"untracked_many": "{{count}} de dossiers de la bibliothèque ne sont pas suivis par Reelix",
 		"untracked_other": "{{count}} dossiers de la bibliothèque ne sont pas suivis par Reelix",
@@ -38,8 +39,8 @@
 	"title": {
 		"fallbackTitle": "Titre",
 		"notFound": "Introuvable",
+		"unknown": "Reelix ne connaît pas encore ce titre. Cherchez-le d’abord dans Tendances.",
 		"backToLibrary": "Retour à la bibliothèque",
-		"releases": "Versions",
 		"remove": "Supprimer",
 		"runtime": "{{min}} min",
 		"kind": "Type",
@@ -61,13 +62,14 @@
 		"noFiles": "Rien dans la bibliothèque pour l’instant.",
 		"missing": "manquant",
 		"downloads": "Téléchargements ({{n}})",
-		"allDownloads": "Tous les téléchargements",
+		"allDownloads": "Ses téléchargements",
 		"noDownloads": "Aucun téléchargement pour ce titre.",
 		"addedAgo": "ajouté {{ago}}",
 		"subtitles": "Sous-titres",
 		"following": "Suivi",
 		"notes": "Notes",
 		"noNotes": "Aucune note. Les notes sont des corrections durables que l’agent lit, par ex. « l’épisode 13 est S2E1 ».",
+		"noNotesFilm": "Aucune note. Les notes sont des corrections durables que l’agent lit, par ex. « c’est la version du réalisateur ».",
 		"addNote": "Ajouter une note",
 		"add": "Ajouter",
 		"noteFailed": "Note non enregistrée",
@@ -99,8 +101,7 @@
 		"done": "Supprimé",
 		"season": "Saison",
 		"episodes": "Épisodes",
-		"seasonPlaceholder": "toutes",
-		"episodesPlaceholder": "tous, ou 1,2,5-7",
+		"scopeHint": "Laissez Saison vide pour toute la série, et Épisodes vide pour toute la saison. Les épisodes acceptent des numéros et des plages, par ex. 1,2,5-7.",
 		"episodesInvalid": "Épisodes : utilisez des numéros et des plages comme 1,2,5-7.",
 		"levels": {
 			"entry": {
@@ -132,6 +133,7 @@
 		"videos_many": "{{count}} de vidéos",
 		"videos_other": "{{count}} vidéos",
 		"setTitle": "Définir le titre",
+		"titleIdLabel": "De quel titre s’agit-il ?",
 		"titleIdPlaceholder": "Identifiant du titre, par ex. tv:1399 ou movie:603",
 		"notSet": "Non défini"
 	},
@@ -199,6 +201,8 @@
 		},
 		"none": "Aucune saison n’est encore connue.",
 		"noEpisodes": "TMDB ne liste encore aucun épisode pour cette saison.",
-		"noneInFilter": "Aucun épisode ne correspond à ce filtre."
+		"noneInFilter": "Aucun épisode ne correspond à ce filtre.",
+		"more": "Plus",
+		"less": "Moins"
 	}
 }

@@ -6,7 +6,7 @@ export type Tone = "default" | "primary" | "success" | "warning" | "danger" | "i
 
 const tones: Record<Tone, string> = {
 	default: "bg-surface-hover text-foreground",
-	primary: "bg-primary/20 text-primary",
+	primary: "bg-primary/10 text-primary",
 	success: "bg-success/15 text-success",
 	warning: "bg-warning/15 text-warning",
 	danger: "bg-destructive/30 text-destructive-foreground",

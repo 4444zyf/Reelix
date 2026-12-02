@@ -122,7 +122,8 @@
 		"following": "已追更",
 		"notFollowed": "追更失败",
 		"instructionPlaceholder": "例如：每周 1080p，与第 1 季同一字幕组",
-		"quickPlaceholder": "快速接受（可选）：字幕组 X、1080p、WEB",
+		"newInstruction": "用你自己的话说明怎么追更",
+		"seasonLabel": "季（可选）",
 		"follow": "追更",
 		"finished": "已完成",
 		"filedOf": "已入库 {{filed}} / {{total}} 集",
@@ -148,7 +149,7 @@
 	},
 	"following": {
 		"title": "追更",
-		"subtitle_other": "正在追更 {{count}} 部剧",
+		"subtitle_other": "追更 {{count}} 部剧，{{active}} 部进行中",
 		"subtitleEmpty": "Reelix 会自动获取新剧集的剧",
 		"check": "立即检查",
 		"add": "追更一部剧",
@@ -161,12 +162,17 @@
 		"search": "按剧名搜索",
 		"empty": "还没有追更任何剧",
 		"emptyHint": "在聊天里用自己的话告诉 Reelix：“追更《葬送的芙莉莲》第 2 季，4K，HDR 或杜比视界。”",
-		"noMatch": "没有符合的追更",
+		"noMatch": "没有符合搜索的追更",
 		"checked": "已检查",
 		"checkedDetail": "已开始下载：{{grabbed}}。交给智能体：{{agent}}。暂未找到：{{nothing}}。",
 		"nothingDue": "没有到期的剧集。",
 		"notChecked": "检查失败",
-		"refreshFailed_other": "{{count}} 个剧集列表无法从 TMDB 刷新；已检查已知的集。"
+		"refreshFailed_other": "{{count}} 个剧集列表无法从 TMDB 刷新；已检查已知的集。",
+		"tabsLabel": "筛选追更",
+		"emptyTab": {
+			"active": "目前没有进行中的追更",
+			"done": "没有已暂停或已完结的追更"
+		}
 	},
 	"downloads": {
 		"title": "下载",
@@ -176,7 +182,10 @@
 		"tabHistory": "全部历史",
 		"nothingDownloading": "没有正在下载的内容",
 		"noDownloads": "没有下载",
-		"emptyHint": "向 Reelix 提个需求，或在搜索中挑选一个资源。"
+		"emptyHint": "向 Reelix 提个需求，或在热门中挑选一个资源。",
+		"tabsLabel": "筛选下载",
+		"titleOnly": "仅 {{title}}",
+		"showAll": "显示全部下载"
 	},
 	"search": {
 		"sortBest": "最佳匹配",
@@ -199,7 +208,15 @@
 		"find": "查找",
 		"clear": "清除",
 		"lookingUp": "正在查找…",
-		"matchedBy": "匹配方式：{{how}}。"
+		"matchedBy": "匹配方式：{{how}}。",
+		"label": "查找条目",
+		"foundNone": "TMDB 上没有找到。试试原名或英文名，或者 IMDb、TMDB ID。",
+		"pick": "请选出你要找的那一部。",
+		"how": {
+			"tmdbId": "TMDB ID",
+			"imdbId": "IMDb ID",
+			"nameYear": "名称与年份完全一致"
+		}
 	},
 	"trends": {
 		"title": "热门",
@@ -221,12 +238,15 @@
 		"nothingKnown": "推荐来自你的笔记和媒体库。先告诉助手你喜欢什么吧。",
 		"tellTaste": "告诉助手我的喜好",
 		"tellTastePrompt": "这是我喜欢看的内容，请记下来用于推荐：",
-		"noModel": "没有可用的模型来挑选推荐。请在 设置 → 模型 中设置。",
+		"noModel": "没有可用的模型来挑选推荐。",
 		"failed": "这次没能生成推荐：{{error}}",
 		"noneFits": "本周榜单里没有合你口味的，稍后再试。",
 		"askSuggestion": "你推荐了 {{name}}（{{year}}）[{{id}}]，理由是：{{reason}} ",
 		"fromHistory_other": "已参考 {{users}} 在媒体服务器上的观看记录（{{count}} 部）。",
-		"historyError": "无法读取媒体服务器的观看记录，本次未使用：{{error}}"
+		"historyError": "无法读取媒体服务器的观看记录，本次未使用：{{error}}",
+		"noModelLink": "在 设置 → 模型 中设置",
+		"kindLabel": "类型",
+		"spanLabel": "时间范围"
 	},
 	"player": {
 		"play": "播放",

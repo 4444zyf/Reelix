@@ -7,6 +7,7 @@ Status: asked for by the owner on 2026-11-18; built the same day (see Implementa
 
 - The page is called **Trends** (`/trends`; `/search` still opens it, so old links work).
 - The search box stays at the top, and works as before: a name, link or ID → the title → its releases.
+- When a search does not settle on one title, the page says so in the owner's words, by the number of candidates: none (try another name or an ID), one (pick it if it is the one), several (pick one). The `note` in `title.find`'s result is for the agent and never reaches the page. "Matched by …" is shown, translated, only for a search the owner typed.
 - With nothing searched, the page shows:
   1. **For you** (§2), when there is something to suggest;
   2. **Trending** from TMDB, as a poster wall: All / Films / Shows, Today / This week. After TMDB's list come the titles the trends sources (`reelix:trends.source@1`, [plugins.md](plugins.md) §7.10) add, found in TMDB, without duplicates: from the `bangumi` plugin, the anime airing now, by how many people on Bangumi watch them (§3).

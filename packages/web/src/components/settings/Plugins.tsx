@@ -147,7 +147,7 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 								type="button"
 								variant="ghost"
 								size="sm"
-								className="h-7 px-2 text-xs"
+								className="h-7 px-2 text-xs pointer-coarse:h-11"
 								onClick={() => {
 									onChange(entries.filter((_, j) => j !== i));
 									setUids(uids.filter((_, j) => j !== i));
@@ -277,6 +277,8 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 	};
 	const grouped = (s: PluginSettings["secrets"][number]) => !!groups?.some((g) => g.owns(s.name));
 	const field = ([k, s]: [string, SettingSchema]) => <SettingField key={k} ctx={ctx} path={[k]} schema={s} value={values[k]} siblings={values} onChange={(v) => setValues((old) => ({ ...old, [k]: v }))} />;
+	// Fields marked advanced fold under Advanced only below others: alone (Bangumi's, Browser's), they are the settings.
+	const foldAdvanced = fields.some(([, s]) => !s[ADVANCED]) || plain.some((s) => !s.managed) || !!also || !!groups?.length;
 	const advanced = fields.filter(([, s]) => s[ADVANCED]);
 	if (!fields.length && !data.secrets.length) return data.note ? <p className="text-xs text-muted-foreground">{data.note}</p> : null;
 	return (
@@ -303,7 +305,7 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 					</div>
 				</Searchable>
 			))}
-			{advanced.length > 0 && <Disclosure title={t("form.advanced")}>{advanced.map(field)}</Disclosure>}
+			{advanced.length > 0 && (foldAdvanced ? <Disclosure title={t("form.advanced")}>{advanced.map(field)}</Disclosure> : advanced.map(field))}
 			{errors["/"] && <p className="text-xs text-destructive-foreground">{errors["/"]}</p>}
 			{footer}
 			{(fields.length > 0 || plain.some((s) => !s.managed) || also) && (
@@ -393,20 +395,25 @@ function Toggle({ id, on, disabled, onChange, title, help, children }: { id: str
 	);
 }
 
-/** How a plugin runs, for those who need it: trial, prompt text in jobs, models, its own process, typed tools (docs/plugins.md §12.1). */
-export function PluginAdvanced({ p }: { p: PluginInfo }) {
-	const { t } = useTranslation("settings");
+/** Change how a plugin runs: what the change does is told, and the lists read again. */
+function usePluginChange(p: PluginInfo) {
 	const qc = useQueryClient();
-	const change = async (fn: () => Promise<{ next: string }>) => {
+	return async (fn: () => Promise<{ next: string }>) => {
 		try {
-			toast({ title: p.id, description: (await fn()).next });
+			toast({ title: p.name, description: (await fn()).next });
 		} catch (e) {
-			toast({ title: p.id, description: message(e), variant: "destructive" });
+			toast({ title: p.name, description: message(e), variant: "destructive" });
 		} finally {
 			await qc.invalidateQueries({ queryKey: ["plugins"] });
 			qc.invalidateQueries({ queryKey: ["plugin-hooks"] });
 		}
 	};
+}
+
+/** How a plugin runs, for those who need it: trial, prompt text in jobs, its own process, typed tools (docs/plugins.md §12.1). */
+export function PluginAdvanced({ p }: { p: PluginInfo }) {
+	const { t } = useTranslation("settings");
+	const change = usePluginChange(p);
 	const parts = [
 		p.hooks.length > 0 && (
 			<Toggle key="trial" id={`trial-${p.id}`} on={p.trial} onChange={(on) => void change(() => endpoints.setPluginTrial(p.id, on))} title={t("plugins.trial")} help={t("plugins.trialHelp")}>
@@ -414,7 +421,6 @@ export function PluginAdvanced({ p }: { p: PluginInfo }) {
 			</Toggle>
 		),
 		p.jobPrompt !== undefined && <Toggle key="job" id={`job-prompt-${p.id}`} on={p.jobPrompt} onChange={(on) => void change(() => endpoints.setPluginJobPrompt(p.id, on))} title={t("plugins.jobPrompt")} help={t("plugins.jobPromptHelp")} />,
-		p.model && <ModelUse key="model" p={p} change={change} />,
 		p.kind === "plugin" && (
 			<Toggle
 				key="runtime"
@@ -447,7 +453,8 @@ export function PluginTechnical({ p }: { p: PluginInfo }) {
 		[t("plugins.hooksLabel"), p.hooks],
 	] as const;
 	return (
-		<Disclosure title={t("form.technical")}>
+		// Not "Technical details": that is the page's own switch, one level up.
+		<Disclosure title={t("plugins.internals")}>
 			<dl className="grid gap-1 text-xs sm:grid-cols-[160px_1fr]">
 				{rows
 					.filter(([, v]) => v.length)
@@ -464,9 +471,13 @@ export function PluginTechnical({ p }: { p: PluginInfo }) {
 
 const ROLES = ["chat", "background", "glossary", "translate", "review"] as const;
 
-/** A plugin's use of the owner's models: spend today, its daily budget, the roles it may use (docs/plugins.md §10.2). */
-function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ next: string }>) => Promise<void> }) {
+/**
+ * A plugin's use of the owner's models: spend today, its daily budget, the roles it may use (docs/plugins.md §10.2).
+ * Shown with its settings, not under How it runs: for a plugin such as Subtitle translation it is the setting.
+ */
+export function ModelUse({ p }: { p: PluginInfo }) {
 	const { t } = useTranslation("settings");
+	const change = usePluginChange(p);
 	const m = p.model!;
 	const { data: status } = useStatus();
 	const [budget, setBudget] = useState<number | string | undefined>(m.budgetUsd);
@@ -501,10 +512,10 @@ function ModelUse({ p, change }: { p: PluginInfo; change: (fn: () => Promise<{ n
 					</Button>
 				</form>
 			)}
-			<div className="flex flex-wrap items-center gap-3 text-xs">
+			<div className="flex flex-wrap items-center gap-x-4 text-xs">
 				<span>{t("plugins.model.roles")}</span>
 				{ROLES.filter((r) => r !== "background").map((r) => (
-					<label key={r} className="flex min-h-11 items-center gap-2 text-sm">
+					<label key={r} className="flex min-h-9 items-center gap-2 text-sm pointer-coarse:min-h-11">
 						<Checkbox checked={m.roles.includes(r)} onChange={(e) => void set({ roles: e.target.checked ? [...m.roles, r] : m.roles.filter((x) => x !== r) })} />
 						{t(`models.role.${r}`)}
 					</label>
@@ -552,10 +563,10 @@ export function HookOrder() {
 										<span className="w-5 text-right text-xs text-muted-foreground">{i + 1}.</span>
 										<span>{x.plugin}</span>
 										{x.trial && <Badge tone="warning">{t("plugins.inTrial")}</Badge>}
-										<Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("plugins.moveUp", { id: x.plugin })} disabled={busy || i === 0} onClick={() => swap(i, i - 1)}>
+										<Button variant="ghost" size="icon" className="h-7 w-7 pointer-coarse:size-11" aria-label={t("plugins.moveUp", { id: x.plugin })} disabled={busy || i === 0} onClick={() => swap(i, i - 1)}>
 											<ArrowUp />
 										</Button>
-										<Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("plugins.moveDown", { id: x.plugin })} disabled={busy || i === h.plugins.length - 1} onClick={() => swap(i, i + 1)}>
+										<Button variant="ghost" size="icon" className="h-7 w-7 pointer-coarse:size-11" aria-label={t("plugins.moveDown", { id: x.plugin })} disabled={busy || i === h.plugins.length - 1} onClick={() => swap(i, i + 1)}>
 											<ArrowDown />
 										</Button>
 									</li>
@@ -589,8 +600,9 @@ function SetupOffer({ p, offered }: { p: PluginInfo; offered: boolean }) {
 	};
 	return (
 		<div className={`mt-1 flex flex-wrap items-center gap-2 ${offered ? "rounded-md bg-info/10 px-3 py-2" : ""}`} data-testid={`setup-${p.id}`}>
-			{offered && <span className="text-sm">{t("plugins.setupOffer", { id: p.id })}</span>}
-			<Button size="sm" variant={offered ? "default" : "ghost"} className={offered ? "" : "h-7 px-2 text-xs"} disabled={busy} onClick={start}>
+			{offered && <span className="text-sm">{t("plugins.setupOffer", { id: p.name })}</span>}
+			{/* Unoffered, it is a line action like Settings below it: same height, same edge. */}
+			<Button size="sm" variant={offered ? "default" : "ghost"} className={offered ? "" : "-ml-2 h-9 px-2 pointer-coarse:h-11"} disabled={busy} onClick={start}>
 				{busy ? <Spinner /> : <MessageSquare />}
 				{t("plugins.setupStart")}
 			</Button>
@@ -623,16 +635,21 @@ export function PluginProblem({ p, setup = true }: { p: PluginInfo; setup?: bool
 	);
 }
 
-/** One plugin's page: its form, its buttons, how it runs, what it is. */
+/** One plugin's page: its form and its use of your models, its buttons, how it runs, what it is. */
 function PluginPanel({ p }: { p: PluginInfo }) {
 	const { data, isLoading, error, refetch } = usePluginSettings(p.id);
 	if (isLoading) return <Spinner />;
 	if (error || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
+	// "This plugin has no settings" would be wrong beside its model budget.
+	const hasForm = Object.keys(data.schema?.properties ?? {}).length > 0 || data.secrets.length > 0;
 	return (
 		<div className="mt-3 space-y-4 border-t border-border pt-3">
-			<FormName value={p.name}>
-				<PluginForm data={data} />
-			</FormName>
+			{(hasForm || !p.model) && (
+				<FormName value={p.name}>
+					<PluginForm data={data} />
+				</FormName>
+			)}
+			{p.model && <ModelUse p={p} />}
 			<PluginButtons data={data} />
 			<PluginAdvanced p={p} />
 			<PluginTechnical p={p} />
@@ -723,7 +740,7 @@ export function Plugins() {
 							<PluginProblem p={p} />
 							{p.source && <InstalledActions p={p} onReview={setReview} />}
 							{p.setup && p.state === "active" && <SetupOffer p={p} offered={setupOffer === p.id} />}
-							<Button variant="ghost" size="sm" className="-ml-2 mt-1 h-9 px-2 text-xs" aria-expanded={elsewhere ? undefined : open === p.id} onClick={details}>
+							<Button variant="ghost" size="sm" className="-ml-2 mt-1 h-9 px-2 pointer-coarse:h-11" aria-expanded={elsewhere ? undefined : open === p.id} onClick={details}>
 								{elsewhere ? <ArrowRight /> : open === p.id ? <ChevronDown /> : <ChevronRight />}
 								{elsewhere ? t("plugins.setUpInConnections") : p.hasSettings ? t("plugins.open") : t("plugins.details")}
 							</Button>
@@ -741,7 +758,7 @@ export function Plugins() {
 			<RestartBanner plugins={data ?? []} />
 			<div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("plugins.show")}>
 				{(["all", "on", "off"] as const).map((s) => (
-					<Button key={s} type="button" size="sm" variant={show === s ? "secondary" : "ghost"} aria-pressed={show === s} className="h-9 px-3 text-xs" onClick={() => setShow(s)}>
+					<Button key={s} type="button" size="sm" variant={show === s ? "secondary" : "ghost"} aria-pressed={show === s} className="h-9 px-3 text-xs pointer-coarse:h-11" onClick={() => setShow(s)}>
 						{t(`plugins.showWhich.${s}`, { count: (data ?? []).filter((p) => s === "all" || (s === "on") === isOn(p)).length })}
 					</Button>
 				))}

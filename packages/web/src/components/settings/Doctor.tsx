@@ -16,11 +16,15 @@ import { goTo } from "./form";
 const RANK: Record<CheckState, number> = { failed: 0, degraded: 1, not_tested: 2, skipped: 3, not_used: 4, passed: 5 };
 const needsAttention = (s: CheckState) => s === "failed" || s === "degraded";
 
-/** Words a Doctor message in the UI language: a plugin's message comes worded; Reelix's are keys in the `doctor` strings. */
+/**
+ * Words a Doctor message in the UI language: a plugin's message comes worded; Reelix's are keys in the `doctor`
+ * strings. A check is headed by its name in those strings, else by its plugin's readable name, never by its id.
+ */
 function useWording() {
 	const { t } = useTranslation("doctor");
+	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
 	const word = (m: CheckMessage) => m.text ?? t(m.key as "check_failed", { ...m.values, defaultValue: t("check_failed") });
-	const title = (name: string) => t(`checks.${name.replace(/ /g, "_")}` as "checks.tools", { defaultValue: name });
+	const title = (name: string, plugin?: string) => t(`checks.${name.replace(/ /g, "_")}` as "checks.tools", { defaultValue: "" }) || plugins.data?.find((p) => p.id === (plugin ?? name))?.name || name;
 	return { t, word, title };
 }
 
@@ -78,7 +82,7 @@ export function CheckRow({ check, onRerun }: { check: DoctorCheck; onRerun: () =
 			<StateIcon state={check.state} className="mt-0.5" />
 			<div className="min-w-0 flex-1 space-y-1">
 				<p>
-					<span className="font-medium">{title(check.name)}</span>
+					<span className="font-medium">{title(check.name, check.plugin)}</span>
 					<span className="ml-2 text-xs text-muted-foreground">{t(`state.${check.state}`)}</span>
 				</p>
 				<p className="break-words">{word(check.cause)}</p>
@@ -88,7 +92,7 @@ export function CheckRow({ check, onRerun }: { check: DoctorCheck; onRerun: () =
 					<details className="text-xs">
 						<summary className="cursor-pointer text-muted-foreground">{t("ui.details")}</summary>
 						<div className="mt-1 space-y-1 rounded-md bg-well p-2 text-muted-foreground">
-							{check.also?.length ? <p>{t("ui.also", { names: check.also.map(title).join(", ") })}</p> : null}
+							{check.also?.length ? <p>{t("ui.also", { names: check.also.map((n) => title(n)).join(", ") })}</p> : null}
 							{check.raw && <pre className="max-h-56 min-w-0 overflow-auto whitespace-pre-wrap break-all font-mono">{check.raw}</pre>}
 							{check.cli && (
 								<p className="break-words">
@@ -143,7 +147,7 @@ export function Doctor() {
 					{t("ui.quick")}
 				</Button>
 				{modelUsable && problems.length > 0 && (
-					<Button variant="ghost" onClick={() => askAbout(t("ui.askFixPrompt", { count: problems.length, list: problems.map((c) => `${title(c.name)}: ${word(c.cause)}${c.raw ? ` (${c.raw})` : ""}`).join("; ") }))}>
+					<Button variant="ghost" onClick={() => askAbout(t("ui.askFixPrompt", { count: problems.length, list: problems.map((c) => `${title(c.name, c.plugin)}: ${word(c.cause)}${c.raw ? ` (${c.raw})` : ""}`).join("; ") }))}>
 						<MessageSquare /> {t("ui.askFix")}
 					</Button>
 				)}

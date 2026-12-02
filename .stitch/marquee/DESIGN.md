@@ -11,7 +11,7 @@ colors:
   on-surface: '#efe7dc'
   on-surface-variant: '#a89c8c'
   surface-variant: '#221c15'
-  outline: '#3a3127'
+  outline: '#776a5b'
   outline-variant: '#2e271f'
   primary: '#f2b84b'
   on-primary: '#1a1208'
@@ -125,7 +125,7 @@ Display type sits tight (line-height ~1.1); body text breathes (1.5; prose 1.75)
 ## 4. Component Stylings
 
 ### Buttons
-Fully rounded pills (`9999px`). Heights 40px (default), 36px (small), 44px (large); 16px horizontal padding. Primary: amber fill, umber text, subtle shadow, amber glow on hover. Outline: 1px warm border `#3a3127`, transparent. Ghost: no chrome until hover (Tobacco). Destructive: Oxblood fill, Coral text. 200ms transitions; focus = 2px amber ring with offset.
+Fully rounded pills (`9999px`). Heights 40px (default), 36px (small), 44px (large), all 44px on touch screens; 16px horizontal padding. Primary: amber fill, umber text, subtle shadow, amber glow on hover. Outline: 1px warm border `#776a5b`, transparent. Ghost: no chrome until hover (Tobacco). Destructive: Oxblood fill, Coral text. 200ms transitions; focus = 2px amber ring with offset.
 
 ### Cards & Containers
 12px radius. Warm translucent gradient fill, 1px border at 7% warm white, long soft shadow `0 10px 40px rgb(0 0 0 / 35%)`. The featured title in a conversation is a larger card with a 24px radius.
@@ -134,7 +134,7 @@ Fully rounded pills (`9999px`). Heights 40px (default), 36px (small), 44px (larg
 Left sidebar of glass (blur 18px) with icon + label rows; the active item is an amber pill with umber text. On phones: a bottom bar with a "More" sheet.
 
 ### Inputs & Forms
-40px height, pill-or-rounded (control radius), 1px `#3a3127` border, transparent on the dark page, amber focus ring. Help text in Dusty Linen at 12px.
+40px height, pill-or-rounded (control radius), 1px `#776a5b` border, transparent on the dark page, amber focus ring. Help text in Dusty Linen at 12px.
 
 ### Chat
 The owner's message is a Tobacco bubble with an asymmetric radius (`1.1rem 1.1rem 0.3rem 1.1rem`). The agent's reply is not in a bubble — it is plain prose on the page, with tool results as cards.
@@ -154,7 +154,7 @@ Sidebar + main column. Content columns max ~64rem (`max-w-5xl`) for lists, wider
 Left-aligned throughout. Screen header: display title left, actions right, a toolbar (tabs, search) below.
 
 ### Responsive Behavior & Touch
-Mobile-first. Below `sm`, action buttons collapse to icons (with accessible labels), posters in lists hide, navigation moves to the bottom bar. Minimum touch target 36px.
+Mobile-first. Below `sm`, action buttons collapse to icons (with accessible labels), posters in lists hide, navigation moves to the bottom bar. On touch screens buttons and targets are at least 44px. Field borders and off switches reach 3:1 against the dark.
 
 ### Background light
 The page carries an ambient backdrop: a teal-blue radial wash `rgb(70 140 170 / 28%)` from top-left and an amber wash `rgb(242 184 75 / 12%)` from top-right, both fading out within the first screen.

@@ -151,7 +151,8 @@
 		"processChoiceLost": "你选择让 {{id}} 在独立进程中运行，但这个版本不能在那里运行（它带有原始 pi 扩展或编译的依赖）。在你于它的页面上选择让它在 Reelix 内运行之前，它保持关闭。",
 		"runtimeProcess": "它现在在独立进程中运行，只有自己的上下文：Node 阻止它访问 Reelix 的文件和启动程序，那里的 Reelix 代码把它的网络限制在 Reelix 的 fetch 上。恶意插件可能绕过后一部分（docs/plugins.md §11.7）。",
 		"runtimeInProcess": "它现在在 Reelix 内部运行，它的代码可以做 Reelix 能做的任何事。",
-		"screenOff": "{{id}} 没有运行；请在“设置 → 插件”中开启它，再打开它的页面。",
+		"screenOff": "{{name}} 没有运行；请在“设置 → 插件”中开启它，再打开它的页面。",
+		"noScreen": "{{name}} 没有自己的页面。它的设置在“设置 → 插件”中。",
 		"processEnded": "它的进程已结束（{{error}}）；{{seconds}} 秒后重新启动。"
 	},
 	"hooks": {

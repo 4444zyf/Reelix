@@ -40,7 +40,7 @@
 		"magpieTitle": "Utiliser une passerelle magpie",
 		"magpieHelp": "Si vous utilisez magpie, connectez-le ici et ses modèles deviennent disponibles.",
 		"magpieButton": "Connecter magpie",
-		"waiting": "En attente d'un fournisseur de modèles…",
+		"waiting": "Pas encore connecté. Dès qu'un fournisseur est connecté, ses modèles s'affichent ici d'eux-mêmes.",
 		"connected_one": "Connecté : {{count}} modèle disponible.",
 		"connected_many": "Connecté : {{count}} modèles disponibles.",
 		"connected_other": "Connecté : {{count}} modèles disponibles.",
@@ -61,7 +61,7 @@
 		"providerHelp": "Avec la connexion du fournisseur, ou sa clé API. Rien à lancer sur le NAS."
 	},
 	"providers": {
-		"signedIn": "connecté",
+		"signedIn": "Connecté",
 		"models_one": "{{count}} modèle",
 		"models_other": "{{count}} modèles",
 		"signIn": "Se connecter",
@@ -82,6 +82,9 @@
 		"models_many": "{{count}} modèles",
 		"find": "Chercher un fournisseur ({{count}})",
 		"none": "Aucun fournisseur de ce nom.",
-		"connectAnother": "Connecter un autre fournisseur"
+		"connectAnother": "Connecter un autre fournisseur",
+		"signInTo": "Se connecter à {{name}}",
+		"enterKeyFor": "Saisir une clé API pour {{name}}",
+		"signOutOf": "Se déconnecter de {{name}}"
 	}
 }

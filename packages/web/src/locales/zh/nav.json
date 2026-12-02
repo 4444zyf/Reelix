@@ -11,6 +11,8 @@
 		"settings": "设置"
 	},
 	"more": "更多",
+	"mainNav": "主导航",
+	"documentTitle": "{{page}} · Reelix",
 	"conversations": "对话记录",
 	"owner": "主人",
 	"signOut": "退出登录",
@@ -30,11 +32,14 @@
 		"repeat": "再输入一次",
 		"tooShort": "至少需要 8 个字符。",
 		"differ": "两次输入的密码不一致。",
+		"wrongPassword": "密码错误。",
+		"tooManyAttempts": "尝试次数过多。请等 15 分钟后再试。",
 		"setPassword": "设置密码",
 		"signIn": "登录"
 	},
 	"devPlugin": "插件开发模式：{{folder}} 未经批准和文件校验即被加载。服务均为模拟，数据为临时数据。",
 	"plugins": "插件",
-	"screenFailed": "无法显示 {{id}} 的页面。",
-	"screenTitle": "{{title}} — 插件 {{id}} 的页面"
+	"screenFailed": "无法显示 {{name}} 的页面。",
+	"screenTitle": "{{title}} — 插件 {{name}} 的页面",
+	"openPluginSettings": "打开 设置 → 插件"
 }

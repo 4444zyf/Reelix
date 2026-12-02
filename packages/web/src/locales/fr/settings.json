@@ -13,10 +13,14 @@
 		"backgroundModel": "Modèle d’arrière-plan :",
 		"sameAsMain": "identique au principal",
 		"spendToday": "Dépenses en arrière-plan aujourd’hui :",
-		"spendValue": "{{usd}} $ / {{capUsd}} · {{tokens}} / {{capTokens}} jetons",
 		"jobs": "Tâches :",
 		"jobsValue": "{{running}} en cours · {{queued}} en file · {{parked}} en attente de vous",
-		"summary": "Résumé tel que l’agent le voit"
+		"summary": "Résumé tel que l’agent le voit",
+		"modelOff": "{{model}} (non connecté)",
+		"spendOf": "{{spent}} sur {{cap}}",
+		"spendNoCap": "{{spent}}, sans limite",
+		"tokensOf": "jetons : {{spent}} sur {{cap}}",
+		"tokensNoCap": "jetons : {{spent}}, sans limite"
 	},
 	"doctor": {
 		"title": "Diagnostic",
@@ -47,13 +51,13 @@
 		},
 		"mediaServer": {
 			"ok": "Liens de lecture, historique et suggestions « Pour vous » l'utilisent ; la bibliothèque est rafraîchie après classement.",
-			"off": "Facultatif. Le classement continue ; les liens de lecture qui en dépendent, l'historique, les suggestions et le rafraîchissement sont arrêtés.",
+			"off": "Le classement continue ; les liens de lecture qui en dépendent, l'historique, les suggestions et le rafraîchissement sont arrêtés.",
 			"broken": "Le classement continue ; les liens de lecture qui en dépendent, l'historique, les suggestions « Pour vous » et le rafraîchissement sont arrêtés."
 		},
 		"indexers": {
 			"title": "Indexeurs (Jackett)",
 			"what": "Là où les releases sont cherchées. Sans lui, rien de nouveau ne peut être trouvé.",
-			"notEachTested": "Connecté. Ses indexeurs ne sont pas testés un par un ; demandez-le à l'assistant."
+			"notEachTested": "Connecté. Ses indexeurs n'ont pas encore été testés un par un."
 		},
 		"tmdb": {
 			"title": "Métadonnées (TMDB)",
@@ -66,9 +70,9 @@
 			"title": "Sites de sous-titres",
 			"what": "D'où viennent les sous-titres. Les sites sans compte fonctionnent tels quels ; un compte ajoute des téléchargements par jour.",
 			"off": "Aucun sous-titre n'est cherché tant qu'il n'est pas activé.",
-			"ready": "prêt",
-			"noKey": "aucune clé ajoutée",
-			"notUsed": "pas dans votre liste",
+			"ready": "Prêt",
+			"noKey": "Aucune clé ajoutée",
+			"notUsed": "Pas dans votre liste",
 			"limit": "Limite du jour atteinte jusqu'à {{until}}",
 			"site": {
 				"subhd": "Sous-titres chinois ; sans compte.",
@@ -81,7 +85,7 @@
 		},
 		"telegram": {
 			"what": "Notifications avec boutons, et discussion avec l'assistant. La boîte de réception de l'application fonctionne sans.",
-			"unused": "Facultatif. La boîte de réception de l'application fonctionne sans.",
+			"unused": "La boîte de réception de l'application fonctionne sans.",
 			"step1": "Enregistrer le jeton du bot",
 			"step2": "Vérifier le bot",
 			"step3": "Lier votre compte Telegram",
@@ -96,7 +100,7 @@
 		},
 		"magpie": {
 			"title": "magpie (passerelle de modèles)",
-			"unused": "Facultatif. Une passerelle qui répartit les appels de modèles entre fournisseurs et tient les plafonds de dépense.",
+			"unused": "Une passerelle qui répartit les appels de modèles entre fournisseurs et tient les plafonds de dépense.",
 			"what": "Adresse et clé enregistrées ; rechargez la page pour tester.",
 			"urlHelp": "Son adresse telle que Reelix l'atteint, par exemple http://magpie:3425.",
 			"key": "Clé de passerelle",
@@ -111,7 +115,6 @@
 			"title": "Comptes de trackers",
 			"what": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte.",
 			"unused": "Pas configuré. Ajoutez un site où vous avez un compte pour le garder actif.",
-			"rules": "Reelix se connecte avec votre compte dans un profil de navigateur propre à chaque site, seulement quand la session a expiré. Certains sites interdisent les visites ou le pointage automatiques : respecter les règles de chaque site vous revient.",
 			"up": "Envoyé",
 			"down": "Reçu",
 			"ratio": "Ratio",
@@ -153,8 +156,8 @@
 		"useFor": "L’utiliser pour",
 		"perService": "Par service",
 		"useForHelpNamed": "Les services dont les requêtes passent par le proxy.",
-		"all": "Tout",
-		"none": "Aucun",
+		"all": "Tout cocher",
+		"none": "Tout décocher",
 		"group": {
 			"metadata": "Fiches",
 			"services": "Vos services et trackers",
@@ -166,11 +169,11 @@
 	"models": {
 		"title": "Modèles",
 		"thinkingLevel": {
-			"off": "désactivée",
-			"minimal": "minimale",
-			"low": "faible",
-			"medium": "moyenne",
-			"high": "élevée"
+			"off": "Désactivée",
+			"minimal": "Minimale",
+			"low": "Faible",
+			"medium": "Moyenne",
+			"high": "Élevée"
 		},
 		"role": {
 			"chat": "Conversation",
@@ -211,8 +214,8 @@
 		"reasoning": "Effort de raisonnement",
 		"reasoningHelp": "Combien de temps un modèle de raisonnement réfléchit avant de répondre. Plus haut est plus lent et coûte plus.",
 		"translatorHelpShort": "Écrit les lignes d'une traduction de sous-titres. Chercher et télécharger des sous-titres fonctionne sans.",
-		"testRole": "Tester le modèle de chat",
-		"testRoleHelp": "Une courte question par le rôle chat : la réponse, le modèle qui l'a donnée et le temps qu'il a pris.",
+		"testRole": "Tester un rôle",
+		"testRoleHelp": "Une courte question par le rôle choisi : la réponse, le modèle qui l'a donnée et le temps qu'il a pris.",
 		"providers": "Fournisseurs",
 		"providersHelp": "D'où viennent les modèles. Connectez-vous ou saisissez une clé ici ; se déconnecter arrête ses modèles.",
 		"restingWhy": "{{model}} est au repos jusqu'à {{until}} : {{reason}}.",
@@ -227,7 +230,9 @@
 		"noModelFound": "Aucun modèle connecté ne porte ce nom.",
 		"sameAs": "Comme {{role}}",
 		"customize": "Personnaliser",
-		"useSame": "Revenir à {{role}}"
+		"useSame": "Revenir à {{role}}",
+		"noneConnected": "Aucun modèle n'est encore connecté : connectez un fournisseur ci-dessus, et ses modèles pourront être ajoutés ici.",
+		"allAdded": "Tous les modèles connectés sont déjà dans cette liste."
 	},
 	"limits": {
 		"title": "Limites et planification",
@@ -243,14 +248,17 @@
 		"pluginDailyUsd": "Budget quotidien de modèle par extension (USD)",
 		"pluginDailyUsdHelp": "Pour chaque extension qui utilise vos modèles, sauf si vous lui en fixez un sur sa page. Repart à minuit. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
 		"suggestionsDailyUsd": "Budget quotidien de modèle de « Pour vous » (USD)",
-		"dailyHelp": "Une fois atteint, les tâches de fond s'arrêtent et reprennent le lendemain. Le chat n'est pas limité. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
 		"suggestionsHelp": "Pour les suggestions « Pour vous », dans la limite de fond. 0 signifie illimité ; fixez une limite quotidienne positive pour maîtriser l’usage et le coût du modèle.",
 		"stalledHelp": "Un téléchargement sans progrès pendant cette durée est signalé comme bloqué.",
 		"trashHelp": "Les fichiers supprimés attendent ce délai dans la corbeille avant d'être effacés.",
 		"nightlyHelp": "Quand le rangement et le résumé nocturnes ont lieu.",
 		"unlimited": "Illimité",
 		"usd": "{{n}} $",
-		"noCap": "sans limite"
+		"noCap": "sans limite",
+		"dailyUsdHelp": "Ce que les tâches de fond peuvent dépenser en modèles par jour, en dollars US. Une fois atteint, elles s'arrêtent et reprennent le lendemain ; le chat n'est pas limité. 0 signifie illimité.",
+		"dailyTokensHelp": "Combien de jetons les tâches de fond peuvent utiliser par jour, compté à part des dollars : utile avec un fournisseur qui n'indique pas ses prix. Tapez le nombre sans séparateurs, par exemple 100000. 0 signifie illimité.",
+		"badTime": "Indiquez une heure en heures et minutes, par exemple 03:30.",
+		"badTimezone": "Ce n'est pas un fuseau horaire. Utilisez un nom comme Europe/Paris ou Asia/Shanghai."
 	},
 	"agent": {
 		"editPrefsPrompt": "Montre-moi ma note de préférences, puis modifions-la : "
@@ -267,17 +275,21 @@
 	"account": {
 		"title": "Compte",
 		"tooShort": "Utilisez au moins 8 caractères.",
+		"wrongCurrent": "Ce n’est pas le mot de passe actuel.",
+		"failed": "Le mot de passe n’a pas été changé : {{error}}",
 		"changed": "Mot de passe modifié",
 		"current": "Mot de passe actuel",
-		"new": "Nouveau mot de passe (8 caractères min.)",
-		"change": "Changer le mot de passe"
+		"new": "Nouveau mot de passe",
+		"change": "Changer le mot de passe",
+		"description": "Le mot de passe avec lequel vous vous connectez à Reelix.",
+		"newHelp": "Au moins 8 caractères."
 	},
 	"notifications": {
 		"title": "Notifications",
 		"description": "Les notifications de cet appareil quand Reelix a besoin de vous. Un appui ouvre l'élément dans la boîte de réception.",
-		"on": "activées sur cet appareil",
-		"off": "désactivées sur cet appareil",
-		"notReady": "pas encore disponibles",
+		"on": "Activées sur cet appareil",
+		"off": "Désactivées sur cet appareil",
+		"notReady": "Pas encore disponibles",
 		"enable": "Activer les notifications",
 		"disable": "Désactiver",
 		"sendTest": "Envoyer un test",
@@ -285,7 +297,7 @@
 		"failed": "Notifications",
 		"devices": "Appareils avec notifications",
 		"lastSent": "dernier envoi reçu {{ago}}",
-		"notSentYet": "rien d'envoyé pour l'instant",
+		"notSentYet": "Rien d'envoyé pour l'instant",
 		"remove": "Retirer cet appareil",
 		"needsInstall": "Sur iPhone et iPad, ajoutez d'abord Reelix à l'écran d'accueil : Partager → Sur l'écran d'accueil. Ouvrez-le depuis là, connectez-vous, puis revenez ici.",
 		"unsupportedIos": "iOS 16.4 ou plus récent est nécessaire.",
@@ -349,7 +361,7 @@
 		"trialChanged_one": "aurait changé quelque chose {{count}} fois",
 		"trialChanged_many": "aurait changé quelque chose {{count}} de fois",
 		"trialChanged_other": "aurait changé quelque chose {{count}} fois",
-		"inTrial": "essai",
+		"inTrial": "Essai",
 		"tools": "Outils dédiés pour l’assistant",
 		"toolsHelp": "{{tools}}. Désactivé : l’assistant n’atteint ses opérations que par l’outil reelix. S’applique dès la prochaine conversation.",
 		"hookOrder": "Ordre des hooks",
@@ -442,9 +454,9 @@
 		"deleteData": "Supprimer aussi ses réglages, secrets et données",
 		"jobPrompt": "Texte de prompt dans les tâches de fond",
 		"jobPromptHelp": "Ce qu'il ajoute aux instructions de l'assistant atteint aussi les tâches de fond, que personne ne surveille. Désactivé sauf si vous l'autorisez.",
-		"skillPack": "pack de compétences",
-		"afterRestart": "après redémarrage",
-		"updateStaged": "mise à jour {{version}} en attente",
+		"skillPack": "Pack de compétences",
+		"afterRestart": "Après redémarrage",
+		"updateStaged": "Mise à jour {{version}} en attente",
 		"skills": "Compétences :",
 		"why": "Pourquoi : {{error}}",
 		"setupThread": "Configurer {{id}}",
@@ -517,13 +529,14 @@
 		"examples_many": "Exemples ({{count}} plugins)",
 		"examples_other": "Exemples ({{count}} plugins)",
 		"examplesHelp": "De petits plugins de référence pour qui écrit des plugins. Chacun fonctionne, aucun n'est nécessaire.",
-		"connectionsHelp": "Ils se configurent sur leur carte dans Connexions. Ici, vous pouvez seulement les activer ou les désactiver."
+		"connectionsHelp": "Ils se configurent sur leur carte dans Connexions. Ici, vous pouvez seulement les activer ou les désactiver.",
+		"internals": "Détails internes"
 	},
 	"channels": {
 		"title": "Canaux de discussion",
 		"empty": "Aucun canal de discussion n’est configuré. Une messagerie se configure sur la page de son extension, dans Plugins (pour Telegram : telegram).",
-		"linked": "lié à vous",
-		"notLinked": "non lié",
+		"linked": "Lié à vous",
+		"notLinked": "Non lié",
 		"mayApprove": "Peut approuver les actions destructives",
 		"mayApproveHelp": "Activé, vos réponses dans cette conversation valent approbation, par exemple pour une modification de magpie. Désactivé, ces approbations se donnent dans l’application web.",
 		"unlink": "Délier",
@@ -547,7 +560,9 @@
 			"downloads": "Choisissez le dossier où votre client de téléchargement enregistre. Il doit être sur le même disque et le même dossier partagé que la bibliothèque, pour que les fichiers puissent être liés physiquement.",
 			"library": "Choisissez le dossier que Jellyfin analyse comme cette bibliothèque : celui qui contient un dossier par titre, pas le dossier d'un titre."
 		},
-		"tooDeep": "Ceci est le dossier d'un seul titre (ou d'une de ses saisons). Remontez jusqu'au dossier qui contient tous les titres."
+		"tooDeep": "Ceci est le dossier d'un seul titre (ou d'une de ses saisons). Remontez jusqu'au dossier qui contient tous les titres.",
+		"startOutside": "Impossible d'ouvrir {{path}} : il n'est pas dans le dossier média, ou n'existe plus. Choisissez un dossier dans le dossier média.",
+		"openOne": "C'est le dossier média lui-même : ouvrez le dossier voulu à l'intérieur, puis choisissez-le."
 	},
 	"libraryFolders": {
 		"none": "Aucun dossier pour l'instant.",
@@ -592,13 +607,11 @@
 		"copy": "Copier",
 		"loading": "Chargement…",
 		"optionsWhenOn": "Les choix apparaissent quand le plugin est activé",
-		"needed": "requis",
-		"optional": "facultatif",
+		"needed": "Requis",
 		"secretSaved": "Enregistré",
 		"secretRemoved": "Supprimé à l'enregistrement",
 		"secretNew": "Saisissez la nouvelle valeur",
 		"secretNeeded": "Requis : saisissez-le ici",
-		"secretOptional": "Facultatif",
 		"replace": "Remplacer",
 		"remove": "Supprimer",
 		"cancel": "Annuler",
@@ -680,7 +693,6 @@
 		"description": "Quels sites interroger, dans quel ordre, et quelles langues vous voulez.",
 		"sources": "Sites, dans l'ordre",
 		"sourcesHelp": "Le premier site qui a un bon sous-titre l'emporte. Chaque site n'est interrogé que pour les langues et types de titre qu'il couvre.",
-		"needsAccount": "compte requis (Services → Sites de sous-titres)",
 		"notRunning": "non lancé",
 		"sitesOff": "Le plugin des sites de sous-titres est désactivé (Plugins).",
 		"languages": "Langues, dans l'ordre",
@@ -691,7 +703,8 @@
 			"fr": "Français",
 			"ru": "Russe",
 			"ja": "Japonais"
-		}
+		},
+		"addKeys": "Ajoutez leurs clés dans Connexions → Sites de sous-titres"
 	},
 	"playback": {
 		"title": "Lecture",
@@ -713,13 +726,14 @@
 	},
 	"advanced": {
 		"title": "Avancé",
-		"description": "Rarement utile : durée des commandes, proxys par service, ordre des étapes des plugins.",
+		"description": "Rarement utile : combien de temps une commande lancée par l'assistant peut durer.",
 		"shellHelp": "Durée maximale par défaut d'une commande lancée par l'assistant.",
 		"perServiceHelp": "Un autre proxy, ou aucun, pour un service.",
 		"service": "Service",
 		"chooseService": "Choisir un service",
 		"noProxy": "Vide : pas de proxy",
-		"addService": "Ajouter un service"
+		"addService": "Ajouter un service",
+		"shellMaxHelp": "La durée maximale d'une commande quand l'assistant demande plus que la durée par défaut."
 	},
 	"groups": {
 		"label": "Groupes de réglages",

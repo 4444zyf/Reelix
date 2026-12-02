@@ -224,6 +224,7 @@ test("a structured check is worded from the plugin's strings; plugin.check runs 
 		const checks = await doctor(t.app, { quick: true });
 		assert.deepEqual(checks.find((c) => c.name === "svc"), {
 			name: "svc",
+			plugin: "svc",
 			state: "failed",
 			cause: { key: "svc:checks.no_key", values: { n: 1 }, text: "缺少密钥（1）" },
 			impact: { key: "svc:checks.off", text: "Nothing works" },
@@ -262,7 +263,7 @@ test("checks reach Doctor and leave with the plugin; ctx.agent.run works only in
 	const t = await startPlugins([dir, noAgent], { agent: (p) => ({ state: "done", text: `agent got ${p}` }) });
 	try {
 		const quick = await doctor(t.app, { quick: true });
-		assert.deepEqual(quick.find((c) => c.name === "watcher-x"), { name: "watcher-x", state: "failed", cause: { key: "check_failed" }, raw: "looked" }, "the earlier shape still works");
+		assert.deepEqual(quick.find((c) => c.name === "watcher-x"), { name: "watcher-x", plugin: "watcher-x", state: "failed", cause: { key: "check_failed" }, raw: "looked" }, "the earlier shape still works");
 		assert.match(t.kv("watcher-x", "outside"), /only inside one of this plugin's jobs/);
 		assert.equal((await t.runJob("watcher-x.turn")).summary, "agent got say hi");
 		assert.match((await t.runJob("no-agent.turn")).summary!, /not declared/);

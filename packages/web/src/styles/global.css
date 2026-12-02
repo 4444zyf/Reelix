@@ -95,20 +95,19 @@
   details[open] > summary::before {
     transform: rotate(90deg);
   }
-  summary:focus-visible {
+  /* Every focusable control shows the theme's ring, not the browser's own outline. A component that draws
+   * its own ring (focus-visible:ring-*) turns this off with focus-visible:outline-none. */
+  :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
+  }
+  summary:focus-visible {
     border-radius: var(--radius-sm);
   }
   /* Check boxes and radio buttons in the theme's colour, one size. */
   input[type="checkbox"],
   input[type="radio"] {
     accent-color: var(--color-primary);
-  }
-  input[type="checkbox"]:focus-visible,
-  input[type="radio"]:focus-visible {
-    outline: 2px solid var(--color-ring);
-    outline-offset: 2px;
   }
 }
 
@@ -296,4 +295,16 @@ body {
 }
 .typing-dot {
   animation: reelix-blink 1.2s infinite;
+}
+
+/* Owners who ask for less motion get none: no shrinking header, sliding sidebar, pulses or typing dots. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

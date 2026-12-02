@@ -43,6 +43,7 @@ import {
 	setTrial,
 	trialPlugins,
 	trialSummary,
+	translate,
 	tr,
 	typedToolsOff,
 	withSchemaDefaults,
@@ -594,8 +595,9 @@ export class PluginManager implements PluginControl {
 
 	screen(id: string, lang: Language): { title: string; html: string } {
 		const p = this.get(id);
-		if (!p.manifest?.screen) throw new ReelixError("not_found", `${id} has no screen.`);
-		if (p.state !== "active") throw new ReelixError("not_found", tr(this.app, "plugins.screenOff", { id }));
+		const name = messageFrom(p.messages, lang, "name") ?? p.id;
+		if (!p.manifest?.screen) throw new ReelixError("not_found", translate(lang, "plugins.noScreen", { name }));
+		if (p.state !== "active") throw new ReelixError("not_found", translate(lang, "plugins.screenOff", { name }));
 		this.assertApproved(p);
 		return { title: messageFrom(p.messages, lang, "screen.title") ?? p.manifest.screen.title, html: screenDocument(p.dir, p.manifest.screen.entry, lang) };
 	}

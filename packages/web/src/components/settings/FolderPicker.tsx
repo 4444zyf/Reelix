@@ -22,12 +22,20 @@ function trail(here: Listing): { name: string; path: string }[] {
 	return steps;
 }
 
-/** Browse the folders inside the media folder (operation media.folders) and choose one. */
-export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { open: boolean; onOpenChange: (open: boolean) => void; start?: string; onChoose: (path: string) => void; level: "downloads" | "library" }) {
+/**
+ * Browse the folders inside the media folder (operation media.folders) and choose one. `rootAllowed`: the media folder
+ * itself may be chosen (a path map's side); a download or library folder is always one inside it.
+ */
+export function FolderPicker({ open, onOpenChange, start, onChoose, level, rootAllowed }: { open: boolean; onOpenChange: (open: boolean) => void; start?: string; onChoose: (path: string) => void; level: "downloads" | "library"; rootAllowed?: boolean }) {
 	const { t } = useTranslation(["settings", "common"]);
 	const [path, setPath] = useState<string | undefined>(start || undefined);
+	// A starting folder that could not be opened: said, not silently replaced by the media folder.
+	const [lost, setLost] = useState<string>();
 	useEffect(() => {
-		if (open) setPath(start || undefined);
+		if (open) {
+			setPath(start || undefined);
+			setLost(undefined);
+		}
 	}, [open, start]);
 	const listing = useQuery({
 		queryKey: ["media.folders", path ?? ""],
@@ -35,11 +43,16 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 		enabled: open,
 		retry: false,
 	});
-	// A starting folder that no longer exists (or lies outside the media folder): start at the top instead.
+	// A starting folder that no longer exists (or lies outside the media folder): start at the top instead, and say why.
 	useEffect(() => {
-		if (listing.error && path && path === start) setPath(undefined);
+		if (listing.error && path && path === start) {
+			setLost(start);
+			setPath(undefined);
+		}
 	}, [listing.error, path, start]);
 	const here = listing.data;
+	// The media folder itself is never a download or library folder: it holds them.
+	const atRoot = !rootAllowed && !!here && !here.parent;
 	// A title's own folder ([tmdbid-N]) or a season folder is never a download or library folder.
 	const tooDeep = !!here && /\[tmdbid-\d+\]|^(Season \d+|extras)$/i.test(here.path.split("/").pop() ?? "");
 
@@ -51,6 +64,7 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 					<DialogDescription>{t("folderPicker.description", { root: here?.root ?? "/media" })}</DialogDescription>
 				</DialogHeader>
 				<p className="text-sm">{t(`folderPicker.level.${level}`)}</p>
+				{lost && <p className="break-words text-sm text-warning">{t("folderPicker.startOutside", { path: lost })}</p>}
 				{/* Outside the scrolling list, so going up stays in reach however far the list is scrolled. */}
 				<div className="flex items-start gap-2">
 					<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={!here?.parent} onClick={() => here?.parent && setPath(here.parent)}>
@@ -78,7 +92,7 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 						)}
 					</nav>
 				</div>
-				<div className="max-h-80 min-h-40 overflow-y-auto rounded-md border border-input">
+				<div className="max-h-80 min-h-40 overflow-y-auto rounded-md border border-border">
 					{listing.isLoading ? (
 						<div className="flex justify-center p-6">
 							<Spinner />
@@ -102,12 +116,13 @@ export function FolderPicker({ open, onOpenChange, start, onChoose, level }: { o
 					)}
 				</div>
 				{tooDeep && <p className="text-sm text-destructive-foreground">{t("folderPicker.tooDeep")}</p>}
+				{atRoot && <p className="text-sm text-muted-foreground">{t("folderPicker.openOne")}</p>}
 				<DialogFooter className="gap-2">
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
 						{t("common:actions.cancel")}
 					</Button>
 					<Button
-						disabled={!here || tooDeep}
+						disabled={!here || tooDeep || atRoot}
 						onClick={() => {
 							onChoose(here!.path);
 							onOpenChange(false);

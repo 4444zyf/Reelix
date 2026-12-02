@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Search, Send, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { ProposalCard } from "../components/cards/ProposalCard";
@@ -46,14 +46,23 @@ function dayOf(iso: string): "today" | "yesterday" | "earlier" {
 	return t >= start.getTime() - 86_400_000 ? "yesterday" : "earlier";
 }
 
-const WIDE = "(min-width: 1024px)";
-const subscribe = (on: () => void) => {
-	const m = window.matchMedia(WIDE);
-	m.addEventListener("change", on);
-	return () => m.removeEventListener("change", on);
-};
-/** Wide enough for the list and the open item side by side. */
-const useWide = () => useSyncExternalStore(subscribe, () => window.matchMedia(WIDE).matches, () => true);
+/** The list (20rem) and a readable item side by side need this much of the page's own width (px). */
+const WIDE = 760;
+/**
+ * Whether the Inbox's own pane, not the window, is wide enough for the list and the open item side by side: the
+ * chat dock beside it narrows the pane without changing the window.
+ */
+function useWide(): [boolean, (el: HTMLDivElement | null) => void] {
+	const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= 1024);
+	const observer = useRef<ResizeObserver>(undefined);
+	const ref = useCallback((el: HTMLDivElement | null) => {
+		observer.current?.disconnect();
+		if (!el) return;
+		observer.current = new ResizeObserver(() => setWide(el.clientWidth >= WIDE));
+		observer.current.observe(el);
+	}, []);
+	return [wide, ref];
+}
 
 /** One item, opened: what it asks, its answers and actions, the folded original. */
 function InboxItemView({ item }: { item: InboxItem }) {
@@ -156,7 +165,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			{!proposal && item.summary && item.body && (
 				<details className="rounded-md border border-line">
 					<summary className="min-h-9 select-none px-3 text-xs text-muted-foreground hover:text-foreground">{ORIGINAL.has(item.kind) ? t("inbox.viewOriginal") : t("inbox.technicalDetails")}</summary>
-					<div className="max-h-[32rem] overflow-auto border-t border-line px-3 py-2 text-sm">
+					<div className="overflow-x-auto border-t border-line px-3 py-2 text-sm">
 						<Markdown text={item.body} />
 					</div>
 				</details>
@@ -231,7 +240,7 @@ export function InboxScreen() {
 	const { t } = useTranslation("activity");
 	const [params, setParams] = useSearchParams();
 	const wanted = params.get("item");
-	const wide = useWide();
+	const [wide, pane] = useWide();
 	const [status, setStatus] = useState("open");
 	const [query, setQuery] = useState("");
 	const [kinds, setKinds] = useState<Set<string>>(new Set());
@@ -296,7 +305,7 @@ export function InboxScreen() {
 						>
 							<Icon className="size-4" />
 							{t(`inbox.kinds.${k}`)}
-							<span className="text-xs tabular-nums opacity-70">{count(k)}</span>
+							<span className="text-xs tabular-nums text-muted-foreground">{count(k)}</span>
 						</button>
 					);
 				})}
@@ -310,12 +319,12 @@ export function InboxScreen() {
 	);
 
 	const list = (
-		<nav aria-label={t("inbox.listLabel")} className="surface-card overflow-hidden rounded-xl lg:sticky lg:top-[calc(var(--screen-header,11rem)+0.5rem)] lg:max-h-[calc(100dvh-var(--screen-header,11rem)-1.5rem)] lg:overflow-y-auto">
+		<nav aria-label={t("inbox.listLabel")} className="surface-card overflow-clip rounded-xl lg:sticky lg:top-[var(--screen-header,11rem)] lg:max-h-[calc(100dvh-var(--screen-header,11rem)-1.5rem)] lg:overflow-y-auto">
 			{groups.map((g) => (
 				<section key={g.id} aria-labelledby={`inbox-group-${g.id}`}>
-					<h2 id={`inbox-group-${g.id}`} className={cn("sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-card px-3 py-2 text-xs font-semibold", g.id === "needsYou" ? "text-primary" : "text-muted-foreground")}>
+					<h2 id={`inbox-group-${g.id}`} className={cn("sticky top-[var(--screen-header,0px)] z-[1] lg:top-0 flex items-center gap-2 border-b border-line bg-card px-3 py-2 text-xs font-semibold", g.id === "needsYou" ? "text-primary" : "text-muted-foreground")}>
 						{t(`inbox.groups.${g.id}`)}
-						<span className="tabular-nums opacity-70">{g.items.length}</span>
+						<span className="tabular-nums text-muted-foreground">{g.items.length}</span>
 					</h2>
 					<ul>
 						{g.items.map((it) => (
@@ -328,7 +337,9 @@ export function InboxScreen() {
 	);
 
 	return (
-		<Screen title={t("inbox.title")} subtitle={t("inbox.subtitle")} toolbar={filters}>
+		// On a narrow screen an opened item has the page to itself: the filters return with the list (design §7.1).
+		<Screen title={t("inbox.title")} subtitle={t("inbox.subtitle")} toolbar={!wide && selected ? undefined : filters}>
+			<div ref={pane}>
 			{isLoading ? (
 				<Loading />
 			) : error ? (
@@ -358,6 +369,7 @@ export function InboxScreen() {
 			) : (
 				list
 			)}
+			</div>
 		</Screen>
 	);
 }

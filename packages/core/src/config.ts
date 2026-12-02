@@ -174,7 +174,7 @@ export const ConfigSchema = Type.Object({
 		{
 			/** Daily caps on background model use (§4.5); 0 is no cap, and each positive one is checked on its own (#23). */
 			background_daily_usd: Type.Number({ default: 0 }),
-			background_daily_tokens: Type.Number({ default: 0 }),
+			background_daily_tokens: Type.Integer({ default: 0, minimum: 0 }),
 			/** A plugin's daily model budget unless the owner set its own (docs/plugins.md §10.2); 0 is no cap. */
 			plugin_daily_usd: Type.Number({ default: 0, minimum: 0 }),
 			/** What making "For you" may spend on the model in a day (docs/trends.md §2); 0 is no cap. */
@@ -393,16 +393,21 @@ const isUnsafePath = (keys: string[]) => keys.some((k) => UNSAFE_SEGMENTS.has(k)
 
 /** Whether a dotted path names a real setting (records accept any key below them). */
 export function isKnownConfigPath(path: string): boolean {
+	return configSchemaAt(path) !== undefined;
+}
+
+/** The schema of a setting: `"open"` inside a map whose keys are free (a plugin's settings), `undefined` when there is none. */
+function configSchemaAt(path: string): { type?: string } | "open" | undefined {
 	const keys = path.split(".");
-	if (isUnsafePath(keys)) return false;
+	if (isUnsafePath(keys)) return undefined;
 	let s: any = ConfigSchema;
 	for (const k of keys) {
 		if (s?.type === "object" && s.properties && Object.hasOwn(s.properties, k)) s = s.properties[k];
-		else if (s?.patternProperties || (s?.type === "object" && s.additionalProperties && typeof s.additionalProperties === "object")) return true;
+		else if (s?.patternProperties || (s?.type === "object" && s.additionalProperties && typeof s.additionalProperties === "object")) return "open";
 		else if (s?.type === "array" && /^\d+$/.test(k)) s = s.items;
-		else return false;
+		else return undefined;
 	}
-	return true;
+	return s;
 }
 
 /** Get a value by dotted path, e.g. "limits.shell_timeout_s". */
@@ -463,6 +468,10 @@ function settingNeedsOwner(c: ConfigAndSecrets, path: string, value: unknown): b
 export function configChange(c: ConfigAndSecrets & { plugins?: { list(): { secrets: string[]; managedSecrets: string[] }[] } }, i: { path: string; value?: unknown }): { value: unknown; needsOwner: boolean } {
 	if (i.path.startsWith("secrets") || Object.hasOwn(KNOWN_SECRETS, i.path) || c.plugins?.list().some((p) => p.secrets.includes(i.path) || p.managedSecrets.includes(i.path))) throw new ReelixError("use_secret", `"${i.path}" is a secret; use secret.set (the secret field), not config.`);
 	if (!isKnownConfigPath(i.path)) throw new ReelixError("unknown_setting", `There is no setting "${i.path}". See \`reelix config show\`.`);
+	const schema = configSchemaAt(i.path);
+	const numeric = typeof schema === "object" && (schema.type === "number" || schema.type === "integer");
+	// A number typed as text must be a plain one: "100.000", "100,000" or "1e3" would otherwise parse as some other number.
+	if (numeric && typeof i.value === "string" && i.value.trim() && !(schema.type === "integer" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(i.value.trim())) throw new ReelixError("bad_value", `"${i.value}" is not a ${schema.type === "integer" ? "whole number" : "number"} for "${i.path}".`);
 	const value = i.value === "" || i.value === null ? undefined : typeof i.value === "string" ? parseLooseValue(i.value) : i.value;
 	return { value, needsOwner: settingNeedsOwner(c, i.path, value) };
 }

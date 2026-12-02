@@ -11,6 +11,8 @@
 		"settings": "Settings"
 	},
 	"more": "More",
+	"mainNav": "Main navigation",
+	"documentTitle": "{{page}} · Reelix",
 	"conversations": "Conversations",
 	"owner": "Owner",
 	"signOut": "Sign out",
@@ -30,11 +32,14 @@
 		"repeat": "Repeat it",
 		"tooShort": "Use at least 8 characters.",
 		"differ": "The two passwords differ.",
+		"wrongPassword": "Wrong password.",
+		"tooManyAttempts": "Too many attempts. Wait 15 minutes and try again.",
 		"setPassword": "Set password",
 		"signIn": "Sign in"
 	},
 	"devPlugin": "Plugin development: {{folder}} is loaded without approval or file checks. Fake services, temporary data.",
 	"plugins": "Plugins",
-	"screenFailed": "The screen of {{id}} could not be shown.",
-	"screenTitle": "{{title}} — a screen of the plugin {{id}}"
+	"screenFailed": "The screen of {{name}} could not be shown.",
+	"screenTitle": "{{title}} — a screen of the plugin {{name}}",
+	"openPluginSettings": "Open Settings → Plugins"
 }

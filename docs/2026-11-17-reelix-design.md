@@ -414,7 +414,7 @@ Optional. **(agreed)** The library folder is the truth. With a Jellyfin address 
 - **A row** is the show's poster and name, the season if the follow has one, a state (active, paused, finished), the instruction as the owner wrote it (set as the owner's words, the way the theme sets their chat messages: a quotation in Paper), the quick-accept pattern, how many episodes are filed out of how many, and what comes next: the next episode with its air date, or when the next check is.
 - **Episodes** unfold under the row into one inset block, by season, one mark per episode with its state in words in a legend: filed, grabbed, wanted (aired and being searched for), not aired yet.
 - **Actions** on a row: edit the instruction and the quick-accept pattern in place (one Save), pause or resume, stop following, ask about this. The same row, without the poster, is what a title's own page shows.
-- **The page** has tabs (Active, Paused and finished, All, each with its count), a search by show name, **Check now** (refresh the episode lists from TMDB and run what is due) and **Follow a show**, which opens the chat with the request started: following starts in the owner's words, and the agent is the one that finds the title.
+- **The page** has tabs (Active, Paused and finished, All, each with its count, and each with its own empty message; "no match" only while something is typed in the search), a search by show name, **Check now** (refresh the episode lists from TMDB and run what is due) and **Follow a show**, which opens the chat with the request started: following starts in the owner's words, and the agent is the one that finds the title.
 - A finished follow is a one-season follow that is no longer active and has every episode filed (Reelix ends those itself). Any other follow that is not active is paused, a whole-show follow between seasons too, so it can always be resumed.
 
 **After downtime.** A run is held on a lease that expires, so a run that crashed midway is taken up again and one that finished is never repeated. Missed checks run on the next start. (MoviePilot needed a fix for exactly this.)
@@ -470,6 +470,9 @@ Every `write` and `destructive` operation is recorded **before** it runs and set
 
 The **Activity** view is the ledger plus job runs, newest first: what was done, by whom (the owner through the UI, the agent in which thread, or a background job), with what result.
 
+- **In the owner's words (UI audit, 2026-12-02).** Operations, actors, job kinds and schedules are shown as words in the UI language ("Follow a show", "You", "Assistant", "Check followed shows", "Every 10 minutes"), never as ids (`follow.add`, `owner:web`, `follow_tick`); a title by its name, not `tv:95396`. A job run is named by the title it was queued with. An id nothing names yet gets a readable fallback. The raw error and the recorded input sit behind a **Details** disclosure ("Why it failed" when it failed); an input of `{}` is not offered. The same row (`components/common/LedgerEntry.tsx`, words in `lib/ledger.ts`) is used wherever ledger entries are listed. "Ask about this" still sends the ids, which the agent understands.
+- **Filters.** The view switch (Ledger, Jobs) and the ledger's status filter (All, Failed, Unsettled) are both in the sticky toolbar and look different: the status filter is a labelled row of chips. `/activity?title=<id>` shows one title's entries, with a chip to show everything again; `/downloads?title=<id>` does the same for downloads.
+
 ## 7. Web UI
 
 **Stack and look (agreed):** the same as MovieCopilot-Frontend: Astro 5, React 19, Tailwind 4, shadcn/Radix, TanStack Query, lucide icons; dark only; one blue accent; the glass sidebar; the poster grid; sticky headers that shrink on scroll; English interface text with Chinese titles from metadata.
@@ -501,10 +504,18 @@ Dropped: **Dashboard** (merged into Library), **Explore** (trending is out of v1
 
 On desktop the sidebar carries navigation and the thread list, and the chat is one click away from any screen as a dock. On a phone the bottom bar leads with Chat and Inbox.
 
+**The shell (UI audit, 2026-12-02).**
+
+- **Where you are.** The navigation item of the current page is marked, for the eye and for screen readers (`aria-current`), in the sidebar, the bottom bar, its More menu and the thread list. `/search` belongs to Trends. A plugin's page belongs to its own item when the plugin has a screen in the navigation, and to Settings otherwise. The browser tab names the page ("Inbox · Reelix").
+- **The sidebar** remembers in this browser whether it was collapsed; until it is first toggled it starts collapsed on a window narrower than 1100 px.
+- **The dock.** Opening it puts the cursor in its composer; Escape closes it and returns to what was focused before. From 1280 px the page beside it narrows so the dock does not cover it; on a narrower desktop window it lies over the page.
+- **The phone's More menu** ends with **Sign out**, as the sidebar's owner menu does.
+- **A plugin's page** (`/plugins/<id>`) is headed by the plugin's readable name. When the plugin has no screen of its own, or is switched off, the page says so in the owner's language and offers **Open Settings → Plugins**; it is not shown as an error.
+
 **Wide screens (#6, 2026-11-28).** One alignment rule for every screen: the header, its tabs and the body start at the same left edge and the body spans the main pane; no screen body has a fixed maximum width. What fills the width depends on the content:
 
 - **Collections of cards** (Downloads) are a grid of columns as many as fit (downloads at least 30rem wide), one column on a phone.
-- **The Inbox** is a mailbox: the list beside the open item from 1024 px, the list alone and the item on its own page below that (see "The Inbox as a mailbox").
+- **The Inbox** is a mailbox: the list beside the open item when its pane is at least 760 px wide (the chat dock beside it counts), the list alone and the item on its own page below that (see "The Inbox as a mailbox").
 - **Tables and lists** (Activity's ledger and jobs, Adopt existing downloads) span the pane.
 - **Forms** (Settings) are one column of at most 64rem (`max-w-5xl`), left-aligned with the header: a form on a 2560 px screen stays readable (#14, 2026-11-30). Connections' cards are one column, never two to a row (uneven cards left voids).
 - **The browser workspace** spans the pane; the live page keeps its shape and is as large as the window's height allows, centred.
@@ -512,13 +523,13 @@ On desktop the sidebar carries navigation and the thread list, and the chat is o
 - **Posters** (Library, Search) fill the pane with as many columns as fit at a set poster width, instead of growing past six columns; a title's overview keeps a readable line length.
 - **Plugins' own screens** span the pane; their layout inside is the plugin's.
 
-**The screen header (#16, 2026-11-30).** Each screen's title, subtitle and toolbar stick to the top and get smaller once the page is scrolled. Getting smaller makes the page shorter, so on a page only a little taller than the window the browser pulled the scroll back and the header grew again, over and over. The header now gets smaller past 48 px of scroll and grows again only above 12 px, and only on a page with room to stay scrolled after it lost its height (more than about 150 px to scroll); only its padding and colour are animated, not heights (`components/common/Screen.tsx`).
+**The screen header (#16, 2026-11-30).** Each screen's title, subtitle and toolbar stick to the top and get smaller once the page is scrolled. Getting smaller makes the page shorter, so on a page only a little taller than the window the browser pulled the scroll back and the header grew again, over and over. The header now gets smaller past 48 px of scroll and grows again only above 12 px. What it loses is added below the content as a spacer, so the page keeps its height and the scroll position stays put; only its padding and colour are animated, not heights (`components/common/Screen.tsx`). The back arrow and the actions line up with the top of the title, a long title wraps to two lines instead of being cut off, and when the actions would squeeze the title under about 14rem they move below it. On a phone the toolbar (filters, tabs, search) folds away once the page scrolls, unless it holds the focus, so the sticky header stays one line tall (UI audit, 2026-12-02).
 
 **The Inbox as a mailbox (2026-11-30).** The owner asked for the Inbox to work like a mailbox, with a filter, and chose the layout with a filter bar over a list and a reading pane, with what waits for them first (`packages/web/src/screens/InboxScreen.tsx`).
 
 - **Filter bar.** The status tabs (Open, Answered, Dismissed, All), a search of titles, summaries, bodies, senders and answers, a sender menu (shown when there is more than one sender), and one chip per kind (Questions, Plans, Verification, Proposals, Summaries, Notices) with its count; kinds with nothing in them have no chip. Chips combine with each other and with the sender and search; **Clear filters** shows while any is on.
 - **The list.** One row per item: a dot while it is open, the kind's icon, the sender, the title, its first line (the summary, without Markdown) or its answer, its age, and the state of a handled one. Open questions, plans, verifications and proposals come first, as the group **Needs you**; the rest is grouped Today, Yesterday, Earlier. Group headings stick while the list scrolls.
-- **The open item.** From 1024 px the chosen item is shown beside the list (the first one when none is chosen); below that, choosing an item opens it on its own, with **Back to the inbox**. The item's address is `/inbox?item=<id>`, the same one notifications open; an item already handled opens under All.
+- **The open item.** With a pane at least 760 px wide the chosen item is shown beside the list (the first one when none is chosen); below that, choosing an item opens it on its own, without the filter bar, with **Back to the inbox**. The item's address is `/inbox?item=<id>`, the same one notifications open; an item already handled opens under All.
 - **The item** is the card described below, without a card around it: its title in the display face, the summary, the answers (the first one as the main button), the folded original, then Continue in chat, Done or Dismiss, and Ask about this.
 
 **An Inbox item leads with a short summary (#7, 2026-11-28).** An item's body can be long: a nightly summary with an indexer's stack trace, a question that quotes an error. The card, and the notice sent to the owner's devices, lead with a short plain summary instead, and keep the original for inspection.

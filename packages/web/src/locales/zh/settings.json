@@ -13,10 +13,14 @@
 		"backgroundModel": "后台模型：",
 		"sameAsMain": "与主模型相同",
 		"spendToday": "今日后台花费：",
-		"spendValue": "${{usd}} / {{capUsd}} · {{tokens}} / {{capTokens}} tokens",
 		"jobs": "任务：",
 		"jobsValue": "{{running}} 个运行中 · {{queued}} 个排队中 · {{parked}} 个等你处理",
-		"summary": "助手看到的配置摘要"
+		"summary": "助手看到的配置摘要",
+		"modelOff": "{{model}}（未连接）",
+		"spendOf": "{{spent}} / {{cap}}",
+		"spendNoCap": "{{spent}}，不限",
+		"tokensOf": "token：{{spent}} / {{cap}}",
+		"tokensNoCap": "token：{{spent}}，不限"
 	},
 	"doctor": {
 		"title": "自检",
@@ -47,13 +51,13 @@
 		},
 		"mediaServer": {
 			"ok": "播放链接、观看记录和“为你推荐”使用它；整理后会刷新媒体库。",
-			"off": "可选。整理照常；需要它的播放链接、观看记录、推荐和媒体库刷新都已停止。",
+			"off": "整理照常；需要它的播放链接、观看记录、推荐和媒体库刷新都已停止。",
 			"broken": "整理照常；需要它的播放链接、观看记录、“为你推荐”和媒体库刷新都已停止。"
 		},
 		"indexers": {
 			"title": "索引器（Jackett）",
 			"what": "在这里搜索资源。没有它就找不到新资源。",
-			"notEachTested": "已连接。它的索引器没有逐个测试；可以让助手测试。"
+			"notEachTested": "已连接。它的索引器还没有逐个测试过。"
 		},
 		"tmdb": {
 			"title": "元数据（TMDB）",
@@ -81,7 +85,7 @@
 		},
 		"telegram": {
 			"what": "带按钮的通知，以及和助手聊天。没有它，本应用的收件箱也能用。",
-			"unused": "可选。没有它，本应用的收件箱也能用。",
+			"unused": "没有它，本应用的收件箱也能用。",
 			"step1": "保存机器人令牌",
 			"step2": "检查机器人",
 			"step3": "关联你的 Telegram 账号",
@@ -96,7 +100,7 @@
 		},
 		"magpie": {
 			"title": "magpie（模型网关）",
-			"unused": "可选。一个在多个服务商之间转发模型调用并管理花费上限的网关。",
+			"unused": "一个在多个服务商之间转发模型调用并管理花费上限的网关。",
 			"what": "地址和密钥已保存；刷新本页即可测试。",
 			"urlHelp": "Reelix 访问它的地址，例如 http://magpie:3425。",
 			"key": "网关密钥",
@@ -111,7 +115,6 @@
 			"title": "PT 账号",
 			"what": "维护你的 PT 站账号：每天访问、签到，并记录账号数据。",
 			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。",
-			"rules": "Reelix 在每个站点专用的浏览器配置文件里用你的账号登录，只在会话过期时才登录。有些站点禁止自动访问或签到：是否遵守各站规则由你负责。",
 			"up": "上传",
 			"down": "下载",
 			"ratio": "分享率",
@@ -151,7 +154,7 @@
 		"perService": "按服务设置",
 		"useForHelpNamed": "请求经过代理的服务。",
 		"all": "全选",
-		"none": "全不选",
+		"none": "全部取消",
 		"group": {
 			"metadata": "影视资料",
 			"services": "你的服务和站点",
@@ -206,8 +209,8 @@
 		"reasoning": "推理强度",
 		"reasoningHelp": "推理模型回答前思考多久。越高越慢，也越贵。",
 		"translatorHelpShort": "负责写出字幕翻译的每一行。搜索和下载字幕不需要它。",
-		"testRole": "测试聊天模型",
-		"testRoleHelp": "通过聊天角色问一个简短问题：回答、回答的模型和用时。",
+		"testRole": "测试一个角色",
+		"testRoleHelp": "通过你选的角色问一个简短问题：回答、回答的模型和用时。",
 		"providers": "服务商",
 		"providersHelp": "模型的来源。在这里登录或输入密钥；退出登录后它的模型停止使用。",
 		"restingWhy": "{{model}} 暂停使用到 {{until}}：{{reason}}。",
@@ -220,7 +223,9 @@
 		"noModelFound": "已连接的模型里没有这个名字。",
 		"sameAs": "与“{{role}}”相同",
 		"customize": "单独设置",
-		"useSame": "改回与“{{role}}”相同"
+		"useSame": "改回与“{{role}}”相同",
+		"noneConnected": "还没有连接任何模型：先在上面连接一个服务商，它的模型就能加到这里。",
+		"allAdded": "所有已连接的模型都已在这个列表里。"
 	},
 	"limits": {
 		"title": "限额与计划",
@@ -236,14 +241,17 @@
 		"pluginDailyUsd": "单个插件每日模型预算（美元）",
 		"pluginDailyUsdHelp": "适用于每个使用你模型的插件，除非你在插件页面单独设置。午夜重置。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
 		"suggestionsDailyUsd": "“为你推荐”每日模型预算（美元）",
-		"dailyHelp": "达到后后台任务暂停，第二天继续。聊天不受限制。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
 		"suggestionsHelp": "用于“为你推荐”，包含在后台限额内。 0 表示不限；设置一个正数每日上限来控制模型用量和费用。",
 		"stalledHelp": "下载在这段时间内没有进度就报告为停滞。",
 		"trashHelp": "删除的文件在回收站中保留这么久，然后才真正删除。",
 		"nightlyHelp": "每晚整理和总结的时间。",
 		"unlimited": "不限",
 		"usd": "${{n}}",
-		"noCap": "不限"
+		"noCap": "不限",
+		"dailyUsdHelp": "后台任务每天在模型上最多可花的金额（美元）。达到后暂停，第二天继续；聊天不受限制。0 表示不限。",
+		"dailyTokensHelp": "后台任务每天最多可用的 token 数，与金额分开计算：适合不报价格的服务商。数字不要加分隔符，例如 100000。0 表示不限。",
+		"badTime": "请按“时:分”输入时间，例如 03:30。",
+		"badTimezone": "这不是一个时区。请使用 Europe/Paris 或 Asia/Shanghai 这样的名称。"
 	},
 	"agent": {
 		"editPrefsPrompt": "给我看看我的偏好笔记，然后我们来修改："
@@ -260,10 +268,14 @@
 	"account": {
 		"title": "账户",
 		"tooShort": "至少需要 8 个字符。",
+		"wrongCurrent": "当前密码不正确。",
+		"failed": "密码未更改：{{error}}",
 		"changed": "密码已修改",
 		"current": "当前密码",
-		"new": "新密码（至少 8 个字符）",
-		"change": "修改密码"
+		"new": "新密码",
+		"change": "修改密码",
+		"description": "你登录 Reelix 用的密码。",
+		"newHelp": "至少 8 个字符。"
 	},
 	"notifications": {
 		"title": "通知",
@@ -498,7 +510,8 @@
 		},
 		"examples_other": "示例（{{count}} 个插件）",
 		"examplesHelp": "给插件作者参考的小插件。每个都能用，但都不是必需的。",
-		"connectionsHelp": "这些在“连接”里各自的卡片上设置；这里只能开关。"
+		"connectionsHelp": "这些在“连接”里各自的卡片上设置；这里只能开关。",
+		"internals": "内部信息"
 	},
 	"channels": {
 		"title": "聊天渠道",
@@ -528,7 +541,9 @@
 			"downloads": "选择下载器保存文件的文件夹。它必须和媒体库在同一块磁盘、同一个共享文件夹里，文件才能硬链接。",
 			"library": "选择 Jellyfin 作为这个媒体库扫描的文件夹：里面每部影片各有一个文件夹，而不是某一部影片自己的文件夹。"
 		},
-		"tooDeep": "这是某一部影片自己的文件夹（或它的某一季）。请返回上一级，选择存放所有影片的那个文件夹。"
+		"tooDeep": "这是某一部影片自己的文件夹（或它的某一季）。请返回上一级，选择存放所有影片的那个文件夹。",
+		"startOutside": "无法打开 {{path}}：它不在媒体文件夹里，或已不存在。请在媒体文件夹里选择一个文件夹。",
+		"openOne": "这是媒体文件夹本身：打开里面你要的文件夹，再选择它。"
 	},
 	"libraryFolders": {
 		"none": "还没有文件夹。",
@@ -574,12 +589,10 @@
 		"loading": "加载中…",
 		"optionsWhenOn": "插件开启后显示可选项",
 		"needed": "必填",
-		"optional": "可选",
 		"secretSaved": "已保存",
 		"secretRemoved": "保存时删除",
 		"secretNew": "输入新值",
 		"secretNeeded": "必填：在这里输入",
-		"secretOptional": "可选",
 		"replace": "替换",
 		"remove": "删除",
 		"cancel": "取消",
@@ -661,7 +674,6 @@
 		"description": "按顺序询问哪些站点，以及你想要哪些语言。",
 		"sources": "站点（按顺序）",
 		"sourcesHelp": "第一个有合适字幕的站点胜出。每个站点只被询问它覆盖的语言和影片类型。",
-		"needsAccount": "需要账号（服务 → 字幕站点）",
 		"notRunning": "未运行",
 		"sitesOff": "字幕站点插件已关闭（插件）。",
 		"languages": "语言（按顺序）",
@@ -672,7 +684,8 @@
 			"fr": "法文",
 			"ru": "俄文",
 			"ja": "日文"
-		}
+		},
+		"addKeys": "在 连接 → 字幕站点 中添加它们的密钥"
 	},
 	"playback": {
 		"title": "播放",
@@ -694,13 +707,14 @@
 	},
 	"advanced": {
 		"title": "高级",
-		"description": "很少需要：命令的时间限制、按服务设置的代理、插件步骤的顺序。",
+		"description": "很少需要：助手运行的命令最多可以运行多久。",
 		"shellHelp": "助手运行的命令默认最多运行多久。",
 		"perServiceHelp": "为某个服务使用不同的代理，或不用代理。",
 		"service": "服务",
 		"chooseService": "选择服务",
 		"noProxy": "留空：不用代理",
-		"addService": "添加服务"
+		"addService": "添加服务",
+		"shellMaxHelp": "助手要求比默认更长的时间时，一条命令最多可以运行多久。"
 	},
 	"groups": {
 		"label": "设置分组",

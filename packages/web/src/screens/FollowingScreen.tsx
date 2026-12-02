@@ -53,7 +53,7 @@ export function FollowingScreen() {
 	return (
 		<Screen
 			title={t("following.title")}
-			subtitle={data ? t("following.subtitle", { count: active }) : t("following.subtitleEmpty")}
+			subtitle={data?.length ? t("following.subtitle", { count: total, active }) : t("following.subtitleEmpty")}
 			actions={(scrolled) => (
 				<>
 					<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={check} disabled={checking} aria-label={t("following.check")}>
@@ -67,13 +67,13 @@ export function FollowingScreen() {
 				</>
 			)}
 			toolbar={
-				<div className="flex max-w-5xl flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					<Tabs value={tab} onValueChange={setTab}>
-						<TabsList>
+						<TabsList aria-label={t("following.tabsLabel")}>
 							{(["active", "done", "all"] as const).map((k) => (
 								<TabsTrigger key={k} value={k}>
 									{t(`following.tabs.${k}`)}
-									{data && <span className="ml-1.5 tabular-nums opacity-60">{counts[k]}</span>}
+									{data && <span className="ml-1.5 tabular-nums text-muted-foreground">{counts[k]}</span>}
 								</TabsTrigger>
 							))}
 						</TabsList>
@@ -87,11 +87,11 @@ export function FollowingScreen() {
 			) : error ? (
 				<ErrorState error={error} onRetry={() => refetch()} />
 			) : list.length === 0 ? (
-				<Empty icon={<Rss />} title={data?.length ? t("following.noMatch") : t("following.empty")}>
+				<Empty icon={<Rss />} title={!data?.length ? t("following.empty") : q.trim() ? t("following.noMatch") : t(`following.emptyTab.${tab as "active" | "done"}`)}>
 					{!data?.length && t("following.emptyHint")}
 				</Empty>
 			) : (
-				<ul className="max-w-5xl divide-y divide-line">
+				<ul className="divide-y divide-line">
 					{list.map((f) => (
 						<li key={f.id} className="flex gap-4 py-4 first:pt-1">
 							<Link to={`/library/${encodeURIComponent(f.title_id)}`} className="hidden w-20 shrink-0 self-start sm:block" tabIndex={-1} aria-hidden>

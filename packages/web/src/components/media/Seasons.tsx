@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Captions, Check, Search, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { endpoints } from "../../lib/api";
@@ -59,8 +59,8 @@ function SeasonCard({ s, title, have, active, onSelect }: { s: SeasonRow; title:
 	const name = s.name || (s.number === 0 ? t("seasons.specials") : t("seasons.season", { n: s.number }));
 	const complete = s.total > 0 && have >= s.total;
 	return (
-		<button type="button" aria-pressed={active} onClick={onSelect} className="group w-28 shrink-0 text-left sm:w-32">
-			<div className={cn("relative overflow-hidden rounded-lg ring-2 ring-offset-2 ring-offset-background transition-all", active ? "ring-primary" : "ring-transparent group-hover:ring-line")}>
+		<button type="button" aria-pressed={active} onClick={onSelect} className="group w-28 shrink-0 text-left focus-visible:outline-none sm:w-32">
+			<div className={cn("relative overflow-hidden rounded-lg ring-2 ring-offset-2 ring-offset-background transition-all group-focus-visible:ring-ring", active ? "ring-primary" : "ring-transparent group-hover:ring-line")}>
 				<Poster path={s.poster ?? title.poster_path} alt="" size="w342" className="rounded-none" />
 				{!s.poster && (
 					<span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-2 pt-6">
@@ -68,7 +68,8 @@ function SeasonCard({ s, title, have, active, onSelect }: { s: SeasonRow; title:
 					</span>
 				)}
 			</div>
-			<span className={cn("mt-2 block truncate text-sm font-medium", active && "text-primary")}>{name}</span>
+			{/* Without its own poster the name is already over the picture; the caption keeps its line so the strip stays aligned. */}
+			<span className={cn("mt-2 block truncate text-sm font-medium", active && "text-primary", !s.poster && "invisible")}>{name}</span>
 			<span className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
 				{[year(s.air), s.total ? t("seasons.have", { have, total: s.total }) : t("seasons.haveOnly", { count: have })].filter(Boolean).join(" · ")}
 				{complete && <Check className="size-3.5 text-success" aria-label={t("seasons.complete")} />}
@@ -78,7 +79,6 @@ function SeasonCard({ s, title, have, active, onSelect }: { s: SeasonRow; title:
 }
 
 function Still({ e, poster }: { e: Ep; poster?: string | null }) {
-	const { t } = useTranslation("library");
 	const [failed, setFailed] = useState(false);
 	const src = !failed && e.still_path ? posterUrl(e.still_path, "w300") : undefined;
 	return (
@@ -89,17 +89,43 @@ function Still({ e, poster }: { e: Ep; poster?: string | null }) {
 				) : (
 					<div className="flex size-full items-center justify-center bg-cover bg-center" style={poster ? { backgroundImage: `url(${posterUrl(poster, "w185")})` } : undefined}>
 						<span className="absolute inset-0 bg-muted/85 backdrop-blur-sm" />
-						<span className="display relative text-3xl text-muted-foreground">E{pad(e.episode)}</span>
+						<span className="display relative text-xl text-muted-foreground sm:text-3xl">E{pad(e.episode)}</span>
 					</div>
 				)}
 			</div>
-			{src && <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30" />}
-			<span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">E{pad(e.episode)}</span>
-			{e.runtime ? <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{t("seasons.minutes", { n: e.runtime })}</span> : null}
 			{e.play && (
 				<span className="absolute inset-0 flex items-center justify-center opacity-90 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-					<PlayButton target={e.play} compact className="size-12" />
+					<PlayButton target={e.play} compact className="size-11 sm:size-12" />
 				</span>
+			)}
+		</div>
+	);
+}
+
+/** The synopsis, clamped to two lines; a More button opens it only when there is more to show. */
+function Synopsis({ text }: { text: string }) {
+	const { t } = useTranslation("library");
+	const ref = useRef<HTMLParagraphElement>(null);
+	const [open, setOpen] = useState(false);
+	const [clamped, setClamped] = useState(false);
+	useEffect(() => {
+		const el = ref.current;
+		if (!el || open) return;
+		const check = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+		check();
+		const ro = new ResizeObserver(check);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [open, text]);
+	return (
+		<div className="mt-1.5 max-w-prose text-sm text-muted-foreground">
+			<p ref={ref} className={cn(!open && "line-clamp-2")}>
+				{text}
+			</p>
+			{(clamped || open) && (
+				<button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-0.5 rounded-sm text-xs font-medium text-foreground hover:underline">
+					{open ? t("seasons.less") : t("seasons.more")}
+				</button>
 			)}
 		</div>
 	);
@@ -107,13 +133,12 @@ function Still({ e, poster }: { e: Ep; poster?: string | null }) {
 
 function EpisodeCard({ e, season, titleId, poster }: { e: Ep; season: number; titleId: string; poster?: string | null }) {
 	const { t } = useTranslation("library");
-	const [open, setOpen] = useState(false);
 	const meta = [e.air_date ? formatAirDate(e.air_date) : null, e.runtime ? t("seasons.minutes", { n: e.runtime }) : null].filter(Boolean).join(" · ");
 	return (
-		<li className="group grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:gap-4">
+		<li className="group grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:gap-4">
 			<Still e={e} poster={poster} />
 			<div className="min-w-0">
-				<h3 className="font-medium leading-snug">
+				<h3 className="text-sm font-medium leading-snug sm:text-base">
 					{e.episode}. {e.name || t("seasons.episode", { n: e.episode })}
 				</h3>
 				<p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground">
@@ -126,11 +151,7 @@ function EpisodeCard({ e, season, titleId, poster }: { e: Ep; season: number; ti
 						</span>
 					)}
 				</p>
-				{e.overview && (
-					<button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn("mt-1.5 block max-w-prose text-left text-sm text-muted-foreground hover:text-foreground", !open && "line-clamp-2")}>
-						{e.overview}
-					</button>
-				)}
+				{e.overview && <Synopsis text={e.overview} />}
 				{e.state !== "have" && (
 					<div className="mt-2 flex flex-wrap items-center gap-2">
 						{e.state === "downloading" && <Badge tone="primary">{t("seasons.state.downloading")}</Badge>}
@@ -210,10 +231,10 @@ export function SeasonsAndEpisodes({ data, play }: { data: TitleShow; play?: Pla
 							type="button"
 							aria-pressed={filter === f}
 							onClick={() => setFilter(f)}
-							className={cn("inline-flex h-8 items-center gap-1.5 rounded-control border px-3 text-sm transition-colors", filter === f ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:bg-surface-hover hover:text-foreground")}
+							className={cn("inline-flex h-8 items-center gap-1.5 rounded-control border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", filter === f ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:bg-surface-hover hover:text-foreground")}
 						>
 							{t(`seasons.filters.${f}`)}
-							<span className="text-xs tabular-nums opacity-70">{count(f)}</span>
+							<span className={cn("text-xs tabular-nums", filter === f ? "text-foreground" : "text-muted-foreground")}>{count(f)}</span>
 						</button>
 					))}
 				</div>

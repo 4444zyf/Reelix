@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Captions, Check, Download, Search, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { endpoints, runOp } from "../../lib/api";
 import type { SubtitleCandidate, SubtitleSearch, Title } from "../../lib/types";
@@ -45,7 +45,7 @@ function CandidateRow({ c, onFetch, fetchLabel }: { c: SubtitleCandidate; onFetc
 					</div>
 					<p className="text-muted-foreground">
 						{[c.uploader && t("subtitles.by", { uploader: c.uploader }), c.downloads != null && t("subtitles.downloads", { count: c.downloads }), c.date && formatDateTime(c.date)].filter(Boolean).join(" · ")}
-						<span className="ml-2 font-mono text-[10px] opacity-70">{c.ref}</span>
+						<span className="ml-2 font-mono text-[10px]">{c.ref}</span>
 					</p>
 				</div>
 				{onFetch && (
@@ -115,6 +115,7 @@ export function SubtitlesPanel({ title }: { title: Title }) {
 	const [result, setResult] = useState<SubtitleSearch>();
 	const [busy, setBusy] = useState<string>();
 	const fileRef = useRef<HTMLInputElement>(null);
+	const seasonField = useId();
 	const placed = useQuery({ queryKey: ["subtitles", title.id], queryFn: () => endpoints.subtitleList(title.id) });
 	const seasonNum = season ? Number(season) : undefined;
 
@@ -164,16 +165,25 @@ export function SubtitlesPanel({ title }: { title: Title }) {
 			) : (
 				<p className="text-sm text-muted-foreground">{placed.isLoading ? t("common:loading") : t("subtitles.nonePlaced")}</p>
 			)}
-			<div className="flex flex-wrap items-center gap-2">
-				{isShow && <Input value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} placeholder={t("shared.season")} inputMode="numeric" className="h-9 w-24" />}
-				<Button size="sm" variant="outline" className="h-9" disabled={!!busy} onClick={search}>
-					{busy === "search" ? <Spinner /> : <Search />}
-					{t("subtitles.search")}
-				</Button>
-				<Button size="sm" variant="ghost" className="h-9" disabled={!!busy} onClick={() => fileRef.current?.click()}>
-					{busy === "place" ? <Spinner /> : <Upload />}
-					{t("subtitles.placeFile")}
-				</Button>
+			<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+				<div className="flex flex-wrap items-center gap-2">
+					{isShow && (
+						<>
+							<label htmlFor={seasonField} className="text-sm text-muted-foreground">
+								{t("shared.season")}
+							</label>
+							<Input id={seasonField} value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className="h-9 w-16" />
+						</>
+					)}
+					<Button size="sm" variant="outline" className="h-9" disabled={!!busy} onClick={search}>
+						{busy === "search" ? <Spinner /> : <Search />}
+						{t("subtitles.search")}
+					</Button>
+					<Button size="sm" variant="ghost" className="h-9" disabled={!!busy} onClick={() => fileRef.current?.click()}>
+						{busy === "place" ? <Spinner /> : <Upload />}
+						{t("subtitles.placeFile")}
+					</Button>
+				</div>
 				<input
 					ref={fileRef}
 					type="file"
@@ -185,8 +195,10 @@ export function SubtitlesPanel({ title }: { title: Title }) {
 						if (f) void place(f);
 					}}
 				/>
-				<AskAbout className="ml-auto" text={seasonNum ? t("subtitles.askTranslateSeason", { name: title.name, id: title.id, season: seasonNum }) : t("subtitles.askTranslate", { name: title.name, id: title.id })} label={t("subtitles.translate")} />
-				<AskAbout text={seasonNum ? t("subtitles.askFindSeason", { name: title.name, id: title.id, season: seasonNum }) : t("subtitles.askFind", { name: title.name, id: title.id })} label={t("shared.letAgentChoose")} />
+				<div className="flex flex-wrap items-center gap-1 sm:ml-auto">
+					<AskAbout text={seasonNum ? t("subtitles.askTranslateSeason", { name: title.name, id: title.id, season: seasonNum }) : t("subtitles.askTranslate", { name: title.name, id: title.id })} label={t("subtitles.translate")} />
+					<AskAbout text={seasonNum ? t("subtitles.askFindSeason", { name: title.name, id: title.id, season: seasonNum }) : t("subtitles.askFind", { name: title.name, id: title.id })} label={t("shared.letAgentChoose")} />
+				</div>
 			</div>
 			{result && (
 				<SubtitleResults

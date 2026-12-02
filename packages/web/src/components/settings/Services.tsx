@@ -14,7 +14,7 @@ import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Disclosure, FormName, GO_TO, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft, useSettingsView } from "./form";
-import { type AlsoInForm, PluginAdvanced, PluginForm, PluginProblem, PluginTechnical, type SecretGroup, usePluginSettings, usePluginSwitch } from "./Plugins";
+import { type AlsoInForm, ModelUse, PluginAdvanced, PluginForm, PluginProblem, PluginTechnical, type SecretGroup, usePluginSettings, usePluginSwitch } from "./Plugins";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -88,6 +88,7 @@ function HowItRuns({ p }: { p: PluginInfo }) {
 	if (!useSettingsView().technical) return null;
 	return (
 		<>
+			{p.model && <ModelUse p={p} />}
 			<PluginAdvanced p={p} />
 			<PluginTechnical p={p} />
 		</>
@@ -126,9 +127,10 @@ function TestResults({ results, rerun }: { results?: DoctorCheck[]; rerun: () =>
 
 /**
  * A connection that a plugin makes (qBittorrent, Jackett, Jellyfin, subtitle sites): its form and secrets in one,
- * Test connection, and when it is off, the switch. `effect`: what its state means for the owner.
+ * Test connection, and when it is off, the switch. `effect`: what its state means for the owner; `testable`: false
+ * while it has nothing saved to test yet (tracker accounts without a site).
  */
-export function PluginService({ plugin, title, effect, children, also, groups }: { plugin: string; title: string; effect: (state: ServiceState) => ReactNode; children?: ReactNode; also?: AlsoInForm; groups?: SecretGroup[] }) {
+export function PluginService({ plugin, title, effect, children, also, groups, testable = true }: { plugin: string; title: string; effect: (state: ServiceState) => ReactNode; children?: ReactNode; also?: AlsoInForm; groups?: SecretGroup[]; testable?: boolean }) {
 	const { t } = useTranslation("settings");
 	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
 	const p = plugins.data?.find((x) => x.id === plugin);
@@ -170,11 +172,11 @@ export function PluginService({ plugin, title, effect, children, also, groups }:
 						onSaved={(s) => s === "active" && void test.run()}
 						footer={
 							<div className="space-y-2">
-								<Button type="button" variant="outline" disabled={test.busy || p.needsSetup.length > 0} onClick={() => void test.run()}>
+								<Button type="button" variant="outline" disabled={test.busy || p.needsSetup.length > 0 || !testable} onClick={() => void test.run()}>
 									{test.busy && <Spinner />}
 									{t("services.test")}
 								</Button>
-								{p.needsSetup.length > 0 && <p className="text-xs text-muted-foreground">{t("services.testAfterSetup")}</p>}
+								{(p.needsSetup.length > 0 || !testable) && <p className="text-xs text-muted-foreground">{t("services.testAfterSetup")}</p>}
 								<TestResults results={test.results ?? p.lastCheck?.results} rerun={() => void test.run()} />
 							</div>
 						}
@@ -399,7 +401,7 @@ function MagpieCard({ config }: { config: Record<string, unknown> }) {
 	};
 	const key = (k: string, label: string, help: string) => (
 		<Row width="medium" label={label} htmlFor={`secret-${k}`} help={help} technical={k} badge={<SecretBadge set={isSet(k)} required={k === "magpie.api_key"} />}>
-			<SecretInput id={`secret-${k}`} set={isSet(k)} value={keys[k]} onChange={(v) => setKeys((x) => ({ ...x, [k]: v }))} />
+			<SecretInput id={`secret-${k}`} set={isSet(k)} value={keys[k]} required={k === "magpie.api_key"} onChange={(v) => setKeys((x) => ({ ...x, [k]: v }))} />
 		</Row>
 	);
 	return (
@@ -441,7 +443,8 @@ function TelegramCard() {
 	const state: ServiceState = p.state === "disabled" || p.unused ? "unused" : p.needsSetup.length ? "needs_setup" : s?.error ? "unreachable" : s?.bot && s.linked ? "connected" : pluginServiceState(p);
 	const steps: { done: boolean; title: string; body: ReactNode }[] = [
 		// Each step's result moves the card on at once.
-		{ done: !p.needsSetup.length, title: t("services.telegram.step1"), body: settings.data && <PluginForm data={settings.data} onSaved={() => void status.refetch()} /> },
+		// Done once nothing is missing, its token included (a needed secret is not always in `needsSetup`).
+		{ done: !p.needsSetup.length && !!settings.data?.secrets.every((x) => !x.required || x.set), title: t("services.telegram.step1"), body: settings.data && <PluginForm data={settings.data} onSaved={() => void status.refetch()} /> },
 		{ done: !!s?.bot, title: t("services.telegram.step2"), body: settings.data && <TelegramStep data={settings.data} name="status" onDone={() => void status.refetch()} /> },
 		{ done: !!s?.linked, title: t("services.telegram.step3"), body: settings.data && <TelegramStep data={settings.data} name="link" onDone={() => void status.refetch()} /> },
 		{ done: false, title: t("services.telegram.step4"), body: settings.data && <TelegramStep data={settings.data} name="test" /> },
@@ -616,8 +619,7 @@ function TrackerAccountsCard() {
 	};
 	const accounts = status.data?.sites ?? [];
 	return (
-		<PluginService plugin="sites" title={t("services.trackers.title")} effect={(state) => (state === "unused" || state === "off" ? t("services.trackers.unused") : t("services.trackers.what"))}>
-			<p className="text-xs text-muted-foreground">{t("services.trackers.rules")}</p>
+		<PluginService plugin="sites" title={t("services.trackers.title")} effect={(state) => (state === "unused" || state === "off" ? t("services.trackers.unused") : t("services.trackers.what"))} testable={Array.isArray(saved) && saved.length > 0}>
 			{accounts.length > 0 && (
 				<ul className="space-y-2">
 					{accounts.map((a) => (

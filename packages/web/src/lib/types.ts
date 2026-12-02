@@ -62,7 +62,7 @@ export type Suggestions = {
 	working: boolean;
 };
 
-export type TitleFind = { resolved?: Title; how?: string; candidates: Candidate[]; note?: string };
+export type TitleFind = { resolved?: Title; how?: string; candidates: Candidate[] };
 
 export type Episode = { season: number; episode: number };
 
@@ -166,7 +166,7 @@ export type Download = {
 
 export type PlanItem = { source: string; dest: string; kind?: string; reason?: string; episodes?: Episode[] };
 
-export type LedgerRow = { id: number; op: string; actor: string; status: string; error?: string | null; title_id?: string | null; started_at: string; finished_at?: string | null; input_json: string };
+export type LedgerRow = { id: number; op: string; actor: string; status: string; error?: string | null; title_id?: string | null; title_name?: string | null; started_at: string; finished_at?: string | null; input_json: string };
 
 export type InboxItem = {
 	id: string;
@@ -219,7 +219,7 @@ export type CheckState = "passed" | "failed" | "skipped" | "not_tested" | "not_u
 export type CheckMessage = { key: string; values?: Record<string, string | number>; text?: string };
 /** `anchor`: a section id, `field-<config path>`, `secret-<secret key>` or `plugin-<id>`. */
 export type CheckAction = { label: CheckMessage; anchor: string } | { label: CheckMessage; operation: string; input?: Record<string, unknown> };
-export type DoctorCheck = { name: string; state: CheckState; cause: CheckMessage; impact?: CheckMessage; action?: CheckAction; cli?: string; raw?: string; cause_id?: string; also?: string[] };
+export type DoctorCheck = { name: string; plugin?: string; state: CheckState; cause: CheckMessage; impact?: CheckMessage; action?: CheckAction; cli?: string; raw?: string; cause_id?: string; also?: string[] };
 export type FolderResult = { state: CheckState; cause: CheckMessage; raw?: string };
 export type FolderCheck = { path: string; kind: "downloads" | "library" | "other"; label: string; exists: FolderResult; writable: FolderResult; hardlink: FolderResult; media_server: FolderResult };
 

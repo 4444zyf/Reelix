@@ -6,8 +6,8 @@ Served by `packages/server/src/http.ts`. All `/api/*` routes except session/logi
 - `GET /api/session` → `{ authenticated, needsPassword, language }` (needsPassword = first run: show "set a password"; language = the owner's language `en|zh|fr|ru` or null, public so the sign-in page is translated).
 - `GET /api/themes` → installed theme manifests that pass `theme.check` (public). `GET /api/themes/:id/:file` → a file of that theme folder (CSS, fonts, PNG/JPEG/WebP only; public).
 - `POST /api/setup-password { password }` (first run only, ≥ 8 chars) → sets the cookie.
-- `POST /api/login { password }` → sets the cookie; 401 wrong, 429 rate-limited.
-- `POST /api/logout`; `POST /api/password { current, password }`.
+- `POST /api/login { password }` → sets the cookie; 401 wrong (`code: "wrong_password"`), 429 rate-limited (`code: "too_many_attempts"`). The sign-in page shows its own words for these codes.
+- `POST /api/logout`; `POST /api/password { current, password }` → 401 wrong current password (`code: "wrong_current_password"`), 400 shorter than 8 characters (`code: "too_short"`).
 
 ## Operations (one registry, three faces)
 - `GET /api/ops` → `[{ name, summary, description, effect: "read"|"write"|"destructive"|"admin", input: JSONSchema, tool?, positional?, agentMay?, plugin? }]` (every operation of the running server, plugins' included; the CLI lists and parses from this). `admin` operations answer 403 with code `owner_only` to a caller who may not run them (`docs/plugins.md` §11.2).

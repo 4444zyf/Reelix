@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { Puzzle } from "lucide-react";
+import { Link, useParams } from "react-router";
 import { Screen } from "../components/common/Screen";
-import { ErrorState, Spinner } from "../components/common/States";
+import { Empty, ErrorState, Spinner } from "../components/common/States";
+import { Button } from "../components/ui/button";
 import { ApiError, endpoints } from "../lib/api";
 import { findTheme, useTheme } from "../lib/theme";
 
@@ -28,6 +30,7 @@ export function PluginScreen() {
 	const frame = useRef<HTMLIFrameElement | null>(null);
 	const bridge = useRef<Bridge>({ loads: 0, closed: false });
 	const { data, dataUpdatedAt, error, isLoading, refetch } = useQuery({ queryKey: ["plugin-screen", id, i18n.language], queryFn: () => endpoints.pluginScreen(id, i18n.language) });
+	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins, staleTime: 30_000 });
 
 	const context = useCallback(() => {
 		const style = getComputedStyle(document.documentElement);
@@ -83,17 +86,23 @@ export function PluginScreen() {
 		bridge.current.port?.postMessage(context());
 	}, [context]);
 
+	const name = plugins.data?.find((p) => p.id === id)?.name ?? id;
 	return (
-		<Screen title={data?.title ?? id} subtitle={id}>
-			<div className="px-4 pb-6 md:px-6">
-				{isLoading ? (
-					<Spinner />
-				) : error || !data ? (
-					<ErrorState error={error ?? new Error(t("screenFailed", { id }))} onRetry={() => refetch()} />
-				) : (
-					<iframe key={dataUpdatedAt} ref={mount} onLoad={loaded} title={t("screenTitle", { title: data.title, id })} sandbox="allow-scripts" srcDoc={data.html} referrerPolicy="no-referrer" className="h-[calc(100vh-11rem)] w-full rounded-lg border border-border bg-background" data-testid="plugin-screen" />
-				)}
-			</div>
+		<Screen title={data?.title ?? name} subtitle={data && data.title !== name ? name : undefined}>
+			{isLoading ? (
+				<Spinner />
+			) : error instanceof ApiError && error.status === 404 ? (
+				// No screen, or the plugin is off: not a failure, and trying again would not help.
+				<Empty icon={<Puzzle />} title={error.message}>
+					<Button asChild variant="outline" className="mt-2">
+						<Link to="/settings/plugins">{t("openPluginSettings")}</Link>
+					</Button>
+				</Empty>
+			) : error || !data ? (
+				<ErrorState error={error ?? new Error(t("screenFailed", { name }))} onRetry={() => refetch()} />
+			) : (
+				<iframe key={dataUpdatedAt} ref={mount} onLoad={loaded} title={t("screenTitle", { title: data.title, name })} sandbox="allow-scripts" srcDoc={data.html} referrerPolicy="no-referrer" className="h-[calc(100vh-11rem)] w-full rounded-lg border border-border bg-background" data-testid="plugin-screen" />
+			)}
 		</Screen>
 	);
 }

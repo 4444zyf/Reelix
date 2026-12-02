@@ -59,32 +59,34 @@ export function Providers({ compact }: { compact?: boolean }) {
 				{p.name}
 				{p.configured && <span className="block text-xs text-muted-foreground">{t("providers.models", { count: p.models })}</span>}
 			</span>
-			{p.configured ? (
-				<>
-					<Badge tone="success">{t("providers.signedIn")}</Badge>
-					{p.source === "stored" && (
-						<Button size="sm" variant="ghost" onClick={() => setSignOut(p)}>
-							<LogOut /> {t("providers.signOut")}
-						</Button>
-					)}
-				</>
-			) : (
-				<span className="flex flex-wrap justify-end gap-1">
-					{p.methods.map((m) => (
-						<Button key={m.type} size="sm" variant="outline" disabled={!!login} onClick={() => setLogin({ provider: p, method: m })}>
+			{/* One place for a row's actions, signed in or not: at its right, wrapping together under the name when narrow. */}
+			<span className="ml-auto flex flex-wrap items-center justify-end gap-1">
+				{p.configured ? (
+					<>
+						<Badge tone="success">{t("providers.signedIn")}</Badge>
+						{p.source === "stored" && (
+							<Button size="sm" variant="ghost" aria-label={t("providers.signOutOf", { name: p.name })} onClick={() => setSignOut(p)}>
+								<LogOut /> {t("providers.signOut")}
+							</Button>
+						)}
+					</>
+				) : (
+					p.methods.map((m) => (
+						// The visible words are short; the name says whose sign-in it is (several rows show the same button).
+						<Button key={m.type} size="sm" variant="outline" disabled={!!login} aria-label={t(m.type === "oauth" ? "providers.signInTo" : "providers.enterKeyFor", { name: p.name })} onClick={() => setLogin({ provider: p, method: m })}>
 							{m.type === "oauth" ? <LogIn /> : <KeyRound />}
 							{t(m.type === "oauth" ? "providers.signIn" : "providers.enterKey")}
 						</Button>
-					))}
-				</span>
-			)}
+					))
+				)}
+			</span>
 			{login?.provider.id === p.id && <LoginFlow provider={login.provider} method={login.method} onClose={done} />}
 		</li>
 	);
 	const folded = compact && signedIn.length > 0 && !more && !login;
 	return (
 		<div className="space-y-2">
-			{signedIn.length > 0 && <ul className="divide-y divide-border rounded-md border border-input">{signedIn.map(row)}</ul>}
+			{signedIn.length > 0 && <ul className="divide-y divide-border rounded-md border border-border">{signedIn.map(row)}</ul>}
 			{folded ? (
 				<Button size="sm" variant="ghost" onClick={() => setMore(true)}>
 					<Plus /> {t("providers.connectAnother")}
@@ -92,7 +94,7 @@ export function Providers({ compact }: { compact?: boolean }) {
 			) : (
 				<>
 					<Input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("providers.find", { count: others.length })} aria-label={t("providers.find", { count: others.length })} className="h-9" />
-					{shown.length > 0 ? <ul className="divide-y divide-border rounded-md border border-input">{shown.map(row)}</ul> : q && <p className="text-xs text-muted-foreground">{t("providers.none")}</p>}
+					{shown.length > 0 ? <ul className="divide-y divide-border rounded-md border border-border">{shown.map(row)}</ul> : q && <p className="text-xs text-muted-foreground">{t("providers.none")}</p>}
 				</>
 			)}
 			<ConfirmDialog
