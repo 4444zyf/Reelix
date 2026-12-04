@@ -656,7 +656,7 @@ path_maps:                            # how other services see the same folders
 downloader:  qbittorrent                        # the active downloader; the owner's choice (docs/plugins.md §7.5)
 jellyfin:    { url: http://nas:8096 }          # optional
 tmdb:        { language: zh-CN, base_url: …, image_base_url: … }
-proxy:       { default: http://nas:7890, use_for: [tmdb, models, browser, subhd] }
+proxy:       { default: http://nas:7890, use_for: [tmdb, browser, subhd], models: { openai: default } }
 subtitles:   { sources: [subhd, assrt], subhd_url: https://subhd.me }
 plugins:                                       # services that are plugins; their passwords and keys live in secrets.yaml
   qbittorrent: { url: http://nas:8080, username: admin }

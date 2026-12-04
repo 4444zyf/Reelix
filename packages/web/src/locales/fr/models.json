@@ -82,9 +82,32 @@
 		"models_many": "{{count}} modèles",
 		"find": "Chercher un fournisseur ({{count}})",
 		"none": "Aucun fournisseur de ce nom.",
-		"connectAnother": "Connecter un autre fournisseur",
 		"signInTo": "Se connecter à {{name}}",
 		"enterKeyFor": "Saisir une clé API pour {{name}}",
-		"signOutOf": "Se déconnecter de {{name}}"
+		"via": {
+			"account": "Votre compte",
+			"key": "Clé d’API",
+			"machine": "Configuré sur cette machine"
+		},
+		"optionsFor": "Options de {{name}}",
+		"proxyDefault": "Par le proxy",
+		"proxyOwn": "Par son propre proxy",
+		"add": "Ajouter un fournisseur",
+		"addHelp": "Un compte, une clé d’API ou une passerelle",
+		"addTitle": "Ajouter un fournisseur de modèles",
+		"addDescription": "Comment le payez-vous ?",
+		"back": "Tous les fournisseurs",
+		"kind": {
+			"account": "Avec un compte",
+			"key": "Avec une clé d’API",
+			"gateway": "Passerelle ou local"
+		},
+		"kindHelp": {
+			"account": "Un abonnement que vous payez déjà. Vous vous connectez dans votre navigateur et recollez le code ici.",
+			"key": "Paiement à l’usage. Collez une clé du site du fournisseur ; elle reste sur ce NAS.",
+			"gateway": "Une adresse qui donne accès à de nombreux modèles, ou un serveur de modèles que vous faites tourner."
+		},
+		"magpieHelp": "Un routeur de modèles sur votre propre réseau.",
+		"magpieOpen": "Configurer magpie"
 	}
 }

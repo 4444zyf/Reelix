@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Models · A: Connected and Assignments</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="mock.css" />
+<script src="mock.js"></script>
+<style>
+	.providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+	.prov { padding: 14px; display: grid; gap: 10px; }
+	.prov .top { display: flex; gap: 10px; align-items: center; }
+	.prov.add { border: 1.5px dashed var(--input); background: transparent; box-shadow: none; place-items: center; text-align: center; cursor: pointer; color: var(--muted-fg); min-height: 112px; }
+	.prov.add:hover { border-color: var(--primary); color: var(--fg); }
+	.prov .meter { height: 4px; border-radius: 4px; background: var(--well); overflow: hidden; }
+	.prov .meter i { display: block; height: 100%; width: 24%; background: var(--primary); }
+	.assign { width: 100%; border-collapse: collapse; }
+	.assign td { padding: 14px 16px; vertical-align: middle; border-top: 1px solid var(--line); }
+	.assign tr:first-child td { border-top: 0; }
+	.assign .role { width: 30%; }
+	.assign .role b { display: block; font-weight: 600; }
+	.assign .act { width: 1%; white-space: nowrap; text-align: right; }
+	.indent-1 { padding-left: 34px !important; }
+	.indent-2 { padding-left: 56px !important; }
+	.tree { color: var(--muted-fg); margin-right: 4px; }
+	.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.mchip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface-hover); border: 1px solid var(--line); font-size: 13px; font-weight: 500; }
+	[data-theme="paper"] .mchip { border-radius: 3px; }
+	.then { font-size: 12px; color: var(--muted-fg); }
+	.inherit { border: 1px dashed var(--input); border-radius: var(--radius); padding: 6px 12px; color: var(--muted-fg); font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
+	.inherit .mchip { opacity: .55; }
+	.tune { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; padding: 18px; }
+	.tune label { display: block; font-weight: 500; margin-bottom: 6px; }
+	.section { margin-top: 28px; }
+	.section > .row { margin-bottom: 12px; }
+	/* Edit sheet */
+	.edit { display: grid; grid-template-columns: 1fr 260px; gap: 20px; }
+	.order li { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 12px; list-style: none; }
+	.order { padding: 0; margin: 0; }
+	.order .n { width: 16px; color: var(--muted-fg); font-size: 12px; text-align: right; }
+	.order li.sel { background: var(--surface-hover); }
+	.facts { padding: 16px; }
+	.facts dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 14px 0 0; font-size: 13px; }
+	.facts dt { color: var(--muted-fg); }
+	.facts dd { margin: 0; font-weight: 500; }
+	/* Catalogue sheet */
+	[role=tablist] { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 14px; }
+	[role=tab] { border: 1px solid var(--input); background: transparent; border-radius: var(--radius-control); padding: 8px 14px; cursor: pointer; }
+	[role=tab][aria-selected="true"] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+	.cat { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+	.cat .card { padding: 14px; display: grid; gap: 8px; }
+	@media (max-width: 860px) {
+		.assign, .assign tbody, .assign tr, .assign td { display: block; width: auto !important; }
+		.assign tr { border-top: 1px solid var(--line); padding: 6px 0; }
+		.assign tr:first-child { border-top: 0; }
+		.assign td { border: 0; padding: 6px 14px; text-align: left !important; }
+		.edit { grid-template-columns: 1fr; }
+	}
+</style>
+</head>
+<body>
+<div class="shell">
+	<aside class="side">
+		<div class="logo">Reelix<b>.</b></div>
+		<nav class="nav">
+			<a href="#"><i>◌</i>Chat</a><a href="#"><i>▤</i>Inbox</a><a href="#"><i>▥</i>Library</a><a href="#"><i>◉</i>Following</a><a href="#"><i>↗</i>Trends</a><a href="#"><i>↓</i>Downloads</a><a href="#"><i>∿</i>Activity</a><a class="on" href="#"><i>⚙</i>Settings</a>
+		</nav>
+	</aside>
+	<main class="main">
+		<div class="head"><h1>Settings</h1></div>
+		<nav class="tabs"><a href="#">Overview</a><a class="on" href="#">Models</a><a href="#">Connections</a><a href="#">Library</a><a href="#">Plugins</a><a href="#">You and system</a></nav>
+
+		<div class="row wrap" style="align-items: flex-end">
+			<div class="grow">
+				<h2>Models</h2>
+				<p class="lede">Where your models come from, and which one does which work. Each list is tried in order: when one cannot answer, the next one is used.</p>
+			</div>
+			<button class="btn outline" data-open="test">▶ Test a role</button>
+		</div>
+
+		<section class="section">
+			<div class="row"><h3 class="grow" style="margin: 0">Connected</h3><span class="muted small">36 models from 3 providers</span></div>
+			<div class="providers">
+				<article class="card prov">
+					<div class="top"><span class="mark m-qwen">Q</span><div class="grow"><b>Qwen Token Plan</b><div class="muted small">API key · 21 models</div></div><button class="btn ghost icon" aria-label="Qwen Token Plan options">⋯</button></div>
+					<div class="row small"><span class="dot"></span>Working<span class="grow"></span><span class="badge">Proxy: direct</span></div>
+				</article>
+				<article class="card prov">
+					<div class="top"><span class="mark m-anthropic">A</span><div class="grow"><b>Anthropic</b><div class="muted small">Claude Max account · 9 models</div></div><button class="btn ghost icon" aria-label="Anthropic options">⋯</button></div>
+					<div class="row small"><span class="dot"></span>Working<span class="grow"></span><span class="badge">Proxy: the proxy above</span></div>
+				</article>
+				<article class="card prov">
+					<div class="top"><span class="mark m-magpie">m</span><div class="grow"><b>magpie</b><div class="muted small">Gateway on this NAS · 6 models</div></div><button class="btn ghost icon" aria-label="magpie options">⋯</button></div>
+					<div class="row small"><span class="dot"></span>$1.20 of $5.00 today<span class="grow"></span></div>
+					<div class="meter"><i></i></div>
+				</article>
+				<button class="card prov add" data-open="catalogue"><span style="font-size: 22px">+</span><span>Add a provider<br /><span class="small">An account, an API key or a gateway</span></span></button>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="row"><h3 class="grow" style="margin: 0">Who does what</h3><span class="muted small">Indented roles use their parent's models until you change them</span></div>
+			<div class="card scroll-x">
+				<table class="assign">
+					<tr>
+						<td class="role"><b>Chat</b><span class="muted small">Conversations with you</span></td>
+						<td><div class="chain"><span class="mchip"><span class="mark sm m-anthropic">A</span>Claude Sonnet 5</span><span class="then">then</span><span class="mchip"><span class="mark sm m-qwen">Q</span>qwen3.8-plus</span></div></td>
+						<td class="act"><button class="btn sm outline" data-open="edit">Edit</button></td>
+					</tr>
+					<tr>
+						<td class="role indent-1"><span class="tree">↳</span><b style="display: inline">Background jobs</b><span class="muted small" style="display: block">Follows, the nightly summary, subtitle searches</span></td>
+						<td><div class="chain"><span class="mchip"><span class="mark sm m-qwen">Q</span>qwen3.8-flash</span></div></td>
+						<td class="act"><button class="btn sm outline" data-open="edit">Edit</button></td>
+					</tr>
+					<tr>
+						<td class="role indent-2"><span class="tree">↳</span><b style="display: inline">Translation: glossary</b><span class="muted small" style="display: block">Names and tone; a long context suits it</span></td>
+						<td><span class="inherit">Same as Background jobs <span class="mchip"><span class="mark sm m-qwen">Q</span>qwen3.8-flash</span></span></td>
+						<td class="act"><button class="btn sm ghost" data-open="edit">Choose its own</button></td>
+					</tr>
+					<tr>
+						<td class="role indent-2"><span class="tree">↳</span><b style="display: inline">Translation: lines</b><span class="muted small" style="display: block">The bulk of the work; cheap and fast suits it</span></td>
+						<td><div class="chain"><span class="mchip"><span class="mark sm m-qwen">Q</span>qwen3.8-flash</span><span class="then">then</span><span class="mchip"><span class="mark sm m-magpie">m</span>deepseek-v4</span></div></td>
+						<td class="act"><button class="btn sm outline" data-open="edit">Edit</button></td>
+					</tr>
+					<tr>
+						<td class="role indent-2" style="padding-left: 78px !important"><span class="tree">↳</span><b style="display: inline">Translation: review</b><span class="muted small" style="display: block">A different model catches more</span></td>
+						<td><div class="chain"><span class="mchip"><span class="mark sm m-anthropic">A</span>Claude Haiku 5</span><span class="badge warn">Resting until 14:20 · rate limited</span></div></td>
+						<td class="act"><button class="btn sm outline" data-open="edit">Edit</button></td>
+					</tr>
+				</table>
+			</div>
+		</section>
+
+		<section class="section">
+			<h3>Fine-tuning</h3>
+			<div class="card tune">
+				<div><label for="r">Reasoning effort</label><select id="r" class="select"><option>Low</option><option>Off</option><option>Medium</option><option>High</option></select><p class="muted small">How long a reasoning model thinks. Higher is slower and costs more.</p></div>
+				<div><label for="tr">Subtitle translator</label><select id="tr" class="select"><option>Model translator (the roles above)</option></select><p class="muted small">Searching and downloading subtitles work without it.</p></div>
+			</div>
+		</section>
+		<div class="row" style="justify-content: flex-end; margin-top: 16px; gap: 8px"><span class="muted small grow">No unsaved changes</span><button class="btn ghost" disabled>Discard</button><button class="btn primary" disabled>Save</button></div>
+	</main>
+</div>
+
+<div class="overlay"></div>
+
+<!-- Edit a role -->
+<aside class="sheet" id="edit" aria-label="Edit Chat">
+	<header><div class="grow"><h2>Chat</h2><span class="muted small">Tried in this order. When one cannot answer, the next is used.</span></div><button class="btn ghost icon" data-close aria-label="Close">✕</button></header>
+	<div class="body">
+		<div class="edit">
+			<div>
+				<ol class="order card divide">
+					<li class="sel"><span class="n">1</span><span class="mark sm m-anthropic">A</span><span class="grow"><b>Claude Sonnet 5</b><br /><span class="muted small">Anthropic</span></span><button class="btn ghost icon" aria-label="Up" disabled>↑</button><button class="btn ghost icon" aria-label="Down">↓</button><button class="btn ghost icon" aria-label="Remove">✕</button></li>
+					<li><span class="n">2</span><span class="mark sm m-qwen">Q</span><span class="grow"><b>qwen3.8-plus</b><br /><span class="muted small">Qwen Token Plan</span></span><button class="btn ghost icon" aria-label="Up">↑</button><button class="btn ghost icon" aria-label="Down" disabled>↓</button><button class="btn ghost icon" aria-label="Remove">✕</button></li>
+				</ol>
+				<div class="well" style="margin-top: 12px; padding: 12px">
+					<input class="input" type="search" placeholder="Add a model: find one of 34" />
+					<div class="row wrap" style="margin-top: 10px; gap: 6px"><button class="chip" aria-pressed="false">Reads images</button><button class="chip" aria-pressed="false">Long context</button><button class="chip" aria-pressed="false">Reasons</button><button class="chip" aria-pressed="false">Cheap</button></div>
+					<div class="divide" style="margin-top: 10px">
+						<div class="row" style="padding: 8px 4px"><span class="mark sm m-anthropic">A</span><span class="grow">Claude Opus 5 <span class="muted small">· Anthropic</span></span><span class="muted small">$15 / $75</span><button class="btn sm ghost">+ Add</button></div>
+						<div class="row" style="padding: 8px 4px"><span class="mark sm m-magpie">m</span><span class="grow">glm-5.3 <span class="muted small">· magpie</span></span><span class="muted small">$0.60 / $2.20</span><button class="btn sm ghost">+ Add</button></div>
+					</div>
+				</div>
+			</div>
+			<aside class="card facts">
+				<div class="row"><span class="mark lg m-anthropic">A</span><div><b>Claude Sonnet 5</b><div class="muted small">Anthropic · your account</div></div></div>
+				<dl>
+					<dt>Context</dt><dd>200k tokens</dd>
+					<dt>Reads images</dt><dd>Yes</dd>
+					<dt>Reasons</dt><dd>Yes</dd>
+					<dt>Price</dt><dd>$3 in / $15 out per 1M</dd>
+					<dt>Also used by</dt><dd>—</dd>
+				</dl>
+			</aside>
+		</div>
+	</div>
+	<footer><button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-close>Save</button></footer>
+</aside>
+
+<!-- Add a provider -->
+<aside class="sheet" id="catalogue" aria-label="Add a model provider">
+	<header><div class="grow"><h2>Add a model provider</h2><span class="muted small">How do you pay for it?</span></div><button class="btn ghost icon" data-close aria-label="Close">✕</button></header>
+	<div class="body">
+		<div role="tablist" id="kinds">
+			<button role="tab" aria-selected="true" aria-controls="k-acc">With an account</button>
+			<button role="tab" aria-selected="false" aria-controls="k-key">With an API key</button>
+			<button role="tab" aria-selected="false" aria-controls="k-gw">Gateway or local</button>
+		</div>
+		<input class="input" type="search" placeholder="Find a provider (38)" style="margin-bottom: 14px" />
+		<div data-tabs="kinds">
+			<div role="tabpanel" id="k-acc">
+				<p class="muted small">A subscription you already pay for. You sign in in your browser and paste the code back.</p>
+				<div class="cat">
+					<div class="card"><div class="row"><span class="mark m-anthropic">A</span><b>Claude</b></div><span class="muted small">Pro or Max plan</span><button class="btn sm outline">Sign in</button></div>
+					<div class="card"><div class="row"><span class="mark m-openai">O</span><b>ChatGPT</b></div><span class="muted small">Plus or Pro plan</span><button class="btn sm outline">Sign in</button></div>
+					<div class="card"><div class="row"><span class="mark m-copilot">G</span><b>GitHub Copilot</b></div><span class="muted small">Any Copilot plan</span><button class="btn sm outline">Sign in</button></div>
+					<div class="card"><div class="row"><span class="mark m-google">G</span><b>Gemini</b></div><span class="muted small">Google account</span><button class="btn sm outline">Sign in</button></div>
+				</div>
+			</div>
+			<div role="tabpanel" id="k-key" hidden>
+				<p class="muted small">Pay per use. Paste a key from the provider's website; it stays on your NAS.</p>
+				<div class="cat">
+					<div class="card"><div class="row"><span class="mark m-openai">O</span><b>OpenAI</b></div><button class="btn sm outline">Enter key</button></div>
+					<div class="card"><div class="row"><span class="mark m-deepseek">D</span><b>DeepSeek</b></div><button class="btn sm outline">Enter key</button></div>
+					<div class="card"><div class="row"><span class="mark m-moonshot">K</span><b>Moonshot (Kimi)</b></div><button class="btn sm outline">Enter key</button></div>
+					<div class="card"><div class="row"><span class="mark m-zhipu">Z</span><b>Zhipu GLM</b></div><button class="btn sm outline">Enter key</button></div>
+					<div class="card"><div class="row"><span class="mark m-mistral">M</span><b>Mistral</b></div><button class="btn sm outline">Enter key</button></div>
+				</div>
+			</div>
+			<div role="tabpanel" id="k-gw" hidden>
+				<p class="muted small">One address that reaches many models, or a model server you run yourself.</p>
+				<div class="cat">
+					<div class="card"><div class="row"><span class="mark m-openrouter">R</span><b>OpenRouter</b></div><span class="muted small">Hundreds of models, one key</span><button class="btn sm outline">Enter key</button></div>
+					<div class="card"><div class="row"><span class="mark m-magpie">m</span><b>magpie</b></div><span class="muted small">Connected</span><span class="badge ok">Connected</span></div>
+					<div class="card"><div class="row"><span class="mark m-ollama">O</span><b>Ollama</b></div><span class="muted small">Models on your own machine</span><button class="btn sm outline">Add address</button></div>
+				</div>
+			</div>
+		</div>
+	</div>
+</aside>
+
+<!-- Test -->
+<aside class="sheet" id="test" aria-label="Test a role">
+	<header><div class="grow"><h2>Test a role</h2><span class="muted small">One short question, through the role you choose.</span></div><button class="btn ghost icon" data-close aria-label="Close">✕</button></header>
+	<div class="body stack">
+		<select class="select" style="max-width: 280px"><option>Chat</option><option>Background jobs</option><option>Translation: lines</option></select>
+		<button class="btn primary">▶ Run the test</button>
+		<div class="card" style="padding: 14px"><div class="row"><span class="badge ok">Answered</span><span class="muted small">Claude Sonnet 5 · 1.8 s</span></div><p style="margin: 8px 0 0">“Hello! I'm ready to help with your library.”</p></div>
+	</div>
+</aside>
+</body>
+</html>

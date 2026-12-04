@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, TranslationPaused, errorMessage, recordSpend, roleModels } from "@reelix/core";
+import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, TranslationPaused, errorMessage, modelProxy, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
 
 /** The part of pi's model runtime the router uses (tests pass a fake). */
 export type RuntimeLike = {
@@ -9,6 +9,12 @@ export type RuntimeLike = {
 	registerProvider?(id: string, config: any): void;
 	unregisterProvider?(id: string): void;
 };
+
+/** magpie's address check goes through the magpie provider's proxy, like its model requests (docs/models.md). */
+function magpieFetch(app: Reelix): typeof fetch {
+	const proxy = modelProxy(app.config, "magpie");
+	return proxy ? proxiedFetch(proxy) : fetch;
+}
 
 const REST_START_MS = 60_000;
 const REST_MAX_MS = 30 * 60_000;
@@ -213,7 +219,7 @@ export class ModelRouter {
 	 * Make the magpie gateway's models and routing groups known to pi as provider "magpie"
 	 * (magpie/group/<id>, magpie/<provider>/<model>). Changes go through @reelix/core's magpie plans.
 	 */
-	async registerMagpie(fetchImpl: typeof fetch = fetch): Promise<typeof this.magpie> {
+	async registerMagpie(fetchImpl: typeof fetch = magpieFetch(this.app)): Promise<typeof this.magpie> {
 		this.magpieReadAt = Date.now();
 		const rt = this.runtime();
 		const url = this.app.config.magpie.url?.replace(/\/+$/, "");

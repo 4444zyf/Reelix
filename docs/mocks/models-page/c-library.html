@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Models · C: Model library first</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="mock.css" />
+<script src="mock.js"></script>
+<style>
+	.pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 18px 0; }
+	.pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+	.pill[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+	[data-theme="paper"] .pill { border-radius: 3px; }
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+	.lib { padding: 16px; }
+	.lib table { width: 100%; border-collapse: collapse; }
+	.lib th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-fg); padding: 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+	.lib td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+	.lib tr:hover td { background: var(--surface); }
+	.lib .num { text-align: right; font-variant-numeric: tabular-nums; }
+	.yes { color: var(--success); }
+	.no { color: var(--muted-fg); }
+	.used { display: flex; gap: 4px; flex-wrap: wrap; }
+	.menu { position: relative; }
+	.menu .pop { background: var(--popover); position: absolute; right: 0; top: 38px; width: 250px; z-index: 5; padding: 6px; display: none; }
+	.menu.open .pop { display: block; }
+	.pop button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+	.pop button:hover { background: var(--accent); }
+	.pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+	.roles { padding: 16px; position: sticky; top: 16px; }
+	.role { padding: 12px 0; border-top: 1px solid var(--line); }
+	.role:first-of-type { border-top: 0; }
+	.role ol { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+	.role ol li { padding: 2px 0; }
+	.role .inh { font-size: 13px; color: var(--muted-fg); margin-top: 4px; }
+	.cards { display: none; }
+	.steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+	.step { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted-fg); }
+	.step b { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; border: 1px solid var(--input); font-size: 12px; }
+	.step.on { color: var(--fg); font-weight: 600; }
+	.step.on b { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+	.step.done b { background: var(--success); color: var(--bg); border-color: var(--success); }
+	.kinds { display: grid; gap: 10px; }
+	.kind { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: var(--radius); border: 1px solid var(--line); cursor: pointer; }
+	.kind[aria-checked="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+	.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+	@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } .roles { position: static; } }
+	@media (max-width: 760px) {
+		.lib table { display: none; }
+		.cards { display: grid; gap: 10px; }
+		.mcard { padding: 12px; display: grid; gap: 8px; }
+	}
+</style>
+</head>
+<body>
+<div class="shell">
+	<aside class="side">
+		<div class="logo">Reelix<b>.</b></div>
+		<nav class="nav"><a href="#"><i>◌</i>Chat</a><a href="#"><i>▤</i>Inbox</a><a href="#"><i>▥</i>Library</a><a href="#"><i>◉</i>Following</a><a href="#"><i>↗</i>Trends</a><a href="#"><i>↓</i>Downloads</a><a href="#"><i>∿</i>Activity</a><a class="on" href="#"><i>⚙</i>Settings</a></nav>
+	</aside>
+	<main class="main">
+		<div class="head"><h1>Settings</h1></div>
+		<nav class="tabs"><a href="#">Overview</a><a class="on" href="#">Models</a><a href="#">Connections</a><a href="#">Library</a><a href="#">Plugins</a><a href="#">You and system</a></nav>
+
+		<h2>Models</h2>
+		<p class="lede">Every model you can use, side by side. Choose what each role uses from here.</p>
+
+		<div class="pills" aria-label="Providers (click to show only theirs)">
+			<button class="pill" aria-pressed="false"><span class="mark sm m-qwen">Q</span>Qwen Token Plan<span class="dot"></span></button>
+			<button class="pill" aria-pressed="false"><span class="mark sm m-anthropic">A</span>Anthropic<span class="dot"></span></button>
+			<button class="pill" aria-pressed="false"><span class="mark sm m-magpie">m</span>magpie<span class="small muted">$1.20 / $5</span></button>
+			<button class="btn sm primary" data-open="connect">+ Connect</button>
+		</div>
+
+		<div class="layout">
+			<section class="card lib">
+				<div class="row wrap" style="margin-bottom: 8px">
+					<input class="input" type="search" placeholder="Find a model (36)" style="flex: 1 1 240px" />
+					<div class="row wrap" style="gap: 6px"><button class="chip" aria-pressed="false">Reads images</button><button class="chip" aria-pressed="false">Long context</button><button class="chip" aria-pressed="false">Reasons</button><button class="chip" aria-pressed="false">Cheap</button><button class="chip" aria-pressed="false">In use</button></div>
+				</div>
+				<div>
+					<table>
+						<thead><tr><th>Model</th><th class="num">Context</th><th>Can</th><th class="num">$ in / out per 1M</th><th>Used for</th><th></th></tr></thead>
+						<tbody>
+							<tr><td><span class="row"><span class="mark sm m-anthropic">A</span><span><b>Claude Sonnet 5</b><span class="small muted" style="display: block">Anthropic</span></span></span></td><td class="num">200k</td><td><span class="used"><span class="badge">Images</span> <span class="badge">Reasons</span></span></td><td class="num">3 / 15</td><td><span class="used"><span class="badge primary">Chat · 1st</span></span></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-anthropic">A</span><span><b>Claude Haiku 5</b><span class="small muted" style="display: block">Anthropic</span></span></span></td><td class="num">200k</td><td><span class="used"><span class="badge">Images</span></span></td><td class="num">1 / 5</td><td><span class="used"><span class="badge warn">Review · resting</span></span></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-anthropic">A</span><span><b>Claude Opus 5</b><span class="small muted" style="display: block">Anthropic</span></span></span></td><td class="num">200k</td><td><span class="used"><span class="badge">Images</span> <span class="badge">Reasons</span></span></td><td class="num">15 / 75</td><td></td><td><div class="menu open"><button class="btn sm outline">Use for ▾</button>
+								<div class="pop raised">
+									<button>Make it Chat's first model</button><button>Add to Chat, after the others</button><hr /><button>Add to Background jobs</button><button>Add to Translation: glossary</button><button>Add to Translation: lines</button><button>Add to Translation: review</button>
+								</div></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-qwen">Q</span><span><b>qwen3.8-plus</b><span class="small muted" style="display: block">Qwen Token Plan</span></span></span></td><td class="num">128k</td><td><span class="used"><span class="badge">Images</span> <span class="badge">Reasons</span></span></td><td class="num">0.80 / 2.00</td><td><span class="used"><span class="badge">Chat · 2nd</span></span></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-qwen">Q</span><span><b>qwen3.8-flash</b><span class="small muted" style="display: block">Qwen Token Plan</span></span></span></td><td class="num">128k</td><td><span class="used"><span class="no">—</span></span></td><td class="num">0.10 / 0.40</td><td><span class="used"><span class="badge primary">Background</span><span class="badge primary">Lines · 1st</span></span></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-qwen">Q</span><span><b>qwen3.8-turbo</b><span class="small muted" style="display: block">Qwen Token Plan</span></span></span></td><td class="num">1M</td><td><span class="used"><span class="no">—</span></span></td><td class="num">0.05 / 0.20</td><td></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-magpie">m</span><span><b>deepseek-v4</b><span class="small muted" style="display: block">magpie</span></span></span></td><td class="num">64k</td><td><span class="used"><span class="badge">Reasons</span></span></td><td class="num">0.27 / 1.10</td><td><span class="used"><span class="badge">Lines · 2nd</span></span></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+							<tr><td><span class="row"><span class="mark sm m-magpie">m</span><span><b>glm-5.3</b><span class="small muted" style="display: block">magpie</span></span></span></td><td class="num">128k</td><td><span class="used"><span class="badge">Reasons</span></span></td><td class="num">0.60 / 2.20</td><td></td><td><div class="menu"><button class="btn sm outline">Use for ▾</button></div></td></tr>
+						</tbody>
+					</table>
+				</div>
+				<div class="cards">
+					<article class="card mcard"><div class="row"><span class="mark m-anthropic">A</span><div class="grow"><b>Claude Sonnet 5</b><div class="small muted">Anthropic</div></div><button class="btn sm outline">Use for ▾</button></div><div class="row wrap" style="gap: 6px"><span class="badge">200k</span><span class="badge">Images</span><span class="badge">Reasons</span><span class="badge">$3 / $15</span></div><div class="used"><span class="badge primary">Chat · 1st</span></div></article>
+					<article class="card mcard"><div class="row"><span class="mark m-qwen">Q</span><div class="grow"><b>qwen3.8-flash</b><div class="small muted">Qwen Token Plan</div></div><button class="btn sm outline">Use for ▾</button></div><div class="row wrap" style="gap: 6px"><span class="badge">128k</span><span class="badge">$0.10 / $0.40</span></div><div class="used"><span class="badge primary">Background</span><span class="badge primary">Lines · 1st</span></div></article>
+					<article class="card mcard"><div class="row"><span class="mark m-magpie">m</span><div class="grow"><b>deepseek-v4</b><div class="small muted">magpie</div></div><button class="btn sm outline">Use for ▾</button></div><div class="row wrap" style="gap: 6px"><span class="badge">64k</span><span class="badge">Reasons</span><span class="badge">$0.27 / $1.10</span></div><div class="used"><span class="badge">Lines · 2nd</span></div></article>
+				</div>
+				<p class="small muted" style="margin: 12px 0 0">Showing 8 of 36 · prices from the provider, per million tokens</p>
+			</section>
+
+			<aside class="card roles">
+				<div class="row"><h3 class="grow" style="margin: 0">Roles</h3><button class="btn sm ghost">▶ Test</button></div>
+				<div class="role"><div class="row"><b class="grow">Chat</b><span class="dot"></span></div><ol><li>Claude Sonnet 5</li><li>qwen3.8-plus</li></ol></div>
+				<div class="role"><div class="row"><b class="grow">Background jobs</b><span class="dot"></span></div><ol><li>qwen3.8-flash</li></ol></div>
+				<div class="role"><div class="row"><b class="grow">Translation: glossary</b><span class="dot inh"></span></div><p class="inh">Same as Background jobs</p></div>
+				<div class="role"><div class="row"><b class="grow">Translation: lines</b><span class="dot"></span></div><ol><li>qwen3.8-flash</li><li>deepseek-v4</li></ol></div>
+				<div class="role"><div class="row"><b class="grow">Translation: review</b><span class="dot rest"></span></div><ol><li>Claude Haiku 5 <span class="small" style="color: var(--warning)">· resting until 14:20</span></li></ol></div>
+				<div class="role"><label for="re" style="font-weight: 500">Reasoning effort</label><select id="re" class="select" style="margin-top: 6px"><option>Low</option></select></div>
+				<p class="small muted" style="margin: 4px 0 0">Drag to reorder inside a role, or use Use for ▾ in the table.</p>
+			</aside>
+		</div>
+	</main>
+</div>
+
+<div class="overlay"></div>
+<aside class="sheet" id="connect" aria-label="Connect a provider" style="width: min(620px, 100%)">
+	<header><div class="grow"><h2>Connect a provider</h2></div><button class="btn ghost icon" data-close aria-label="Close">✕</button></header>
+	<div class="body">
+		<div class="steps"><span class="step done"><b>✓</b>How you pay</span><span class="muted">—</span><span class="step on"><b>2</b>Which one</span><span class="muted">—</span><span class="step"><b>3</b>Sign in</span></div>
+		<div class="kinds" style="margin-bottom: 18px">
+			<div class="kind" aria-checked="true"><span class="mark m-anthropic" style="background: var(--secondary); color: var(--fg)">◎</span><div class="grow"><b>With an account I already pay for</b><div class="small muted">Claude Pro or Max, ChatGPT Plus or Pro, GitHub Copilot, Gemini</div></div><span class="badge ok">Chosen</span></div>
+		</div>
+		<div class="choices">
+			<label class="card kind"><input type="radio" name="p" checked /><span class="mark m-anthropic">A</span><b>Claude</b></label>
+			<label class="card kind"><input type="radio" name="p" /><span class="mark m-openai">O</span><b>ChatGPT</b></label>
+			<label class="card kind"><input type="radio" name="p" /><span class="mark m-copilot">G</span><b>GitHub Copilot</b></label>
+			<label class="card kind"><input type="radio" name="p" /><span class="mark m-google">G</span><b>Gemini</b></label>
+		</div>
+		<p class="small muted">Next, Reelix opens Claude's sign-in in your browser and you paste the code back here. Nothing to type in a terminal.</p>
+	</div>
+	<footer><button class="btn ghost">Back</button><button class="btn primary">Continue</button></footer>
+</aside>
+</body>
+</html>

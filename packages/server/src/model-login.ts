@@ -12,11 +12,20 @@ import { Type } from "typebox";
 export type LoginRuntime = {
 	getProviders(): readonly { id: string; name: string; auth: { apiKey?: { name: string; login?: unknown }; oauth?: { name: string } }; getModels(): readonly unknown[] }[];
 	getProviderAuthStatus(providerId: string): { configured: boolean; source?: string; label?: string };
+	isUsingOAuth?(providerId: string): boolean;
+	getModels?(): readonly ModelRecord[];
+	hasConfiguredAuth?(providerId: string): boolean;
 	login(providerId: string, type: "api_key" | "oauth", interaction: AuthInteraction): Promise<unknown>;
 	logout(providerId: string): Promise<void>;
 };
 
-export type ProviderView = { id: string; name: string; configured: boolean; source?: string; models: number; methods: { type: "api_key" | "oauth"; name: string }[] };
+/** How a signed-in provider is reached: the owner's account, a key, or set up on the machine (models.json, the environment). */
+type Via = "account" | "key" | "machine";
+export type ProviderView = { id: string; name: string; configured: boolean; source?: string; via?: Via; models: number; methods: { type: "api_key" | "oauth"; name: string }[] };
+
+type ModelRecord = { id: string; name?: string; provider: string; contextWindow?: number; input?: readonly string[]; reasoning?: boolean; cost?: { input?: number; output?: number } };
+/** A model the owner can use, with what decides a choice (docs/models-page.md). Prices are per million tokens; absent when the provider gives none. */
+export type ModelView = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; price?: { input: number; output: number } };
 
 type Question = { id: string; type: AuthPrompt["type"]; message: string; placeholder?: string; options?: { id: string; label: string; description?: string }[] };
 export type LoginView = { id: string; provider: string; type: "api_key" | "oauth"; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string };
@@ -50,10 +59,22 @@ export class ProviderLogins {
 				if (p.auth.oauth) methods.push({ type: "oauth", name: p.auth.oauth.name });
 				if (p.auth.apiKey?.login) methods.push({ type: "api_key", name: p.auth.apiKey.name });
 				const status = rt.getProviderAuthStatus(p.id);
-				return { id: p.id, name: p.name, configured: status.configured, source: status.source, models: p.getModels().length, methods };
+				const via: Via | undefined = !status.configured ? undefined : rt.isUsingOAuth?.(p.id) ? "account" : status.source === "stored" || status.source === "runtime" ? "key" : "machine";
+				return { id: p.id, name: p.name, configured: status.configured, source: status.source, ...(via ? { via } : {}), models: p.getModels().length, methods };
 			})
 			.filter((p) => p.methods.length || p.configured)
 			.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
+	}
+
+	/** The models of the signed-in providers, with their facts. */
+	models(): ModelView[] {
+		const rt = this.rt();
+		return (rt.getModels?.() ?? [])
+			.filter((m) => rt.hasConfiguredAuth?.(m.provider) ?? true)
+			.map((m) => {
+				const price = m.cost && ((m.cost.input ?? 0) > 0 || (m.cost.output ?? 0) > 0) ? { input: m.cost.input ?? 0, output: m.cost.output ?? 0 } : undefined;
+				return { id: `${m.provider}/${m.id}`, provider: m.provider, name: m.name || m.id, ...(m.contextWindow ? { context: m.contextWindow } : {}), images: !!m.input?.includes("image"), reasoning: !!m.reasoning, ...(price ? { price } : {}) };
+			});
 	}
 
 	start(provider: string, type: "api_key" | "oauth"): LoginView {
@@ -165,6 +186,16 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 				return logins.providers();
 			},
 			toText: (o: ProviderView[]) => o.map((p) => `${p.configured ? "●" : "○"} ${p.id} (${p.name}): ${p.models} models${p.configured ? `, signed in (${p.source})` : `; sign in with ${p.methods.map((m) => m.name).join(" or ")}`}`).join("\n"),
+		},
+		{
+			name: "model.list",
+			summary: "The models of the signed-in providers, each with its context size, whether it reads images and reasons, and its price per million tokens",
+			effect: "read",
+			input: Type.Object({}),
+			async run() {
+				return logins.models();
+			},
+			toText: (o: ModelView[]) => o.map((m) => `${m.id} | ${m.context ? `${Math.round(m.context / 1000)}k` : "?"}${m.images ? " | images" : ""}${m.reasoning ? " | reasons" : ""}${m.price ? ` | $${m.price.input}/$${m.price.output}` : ""}`).join("\n") || "No model is available.",
 		},
 		{
 			name: "model.login",

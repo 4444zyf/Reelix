@@ -22,6 +22,7 @@ import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plug
 import { type Reelix, channelMayApprove, channelOfThread, errorMessage, getTitle, markOutside, newId, nowIso, overCap, recordSpend, spentToday, toolResultForModel, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
+import { proxyModelRequests } from "../model-proxy.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
 import { SocketTokens } from "../socket-tokens.ts";
 import { fileToolRefusal } from "./file-paths.ts";
@@ -182,6 +183,7 @@ export class AgentHost {
 			modelsPath: join(this.opts.piDir, "models.json"),
 			modelsStorePath: join(this.app.paths.pi, "models-store.json"),
 		});
+		proxyModelRequests(this.app, this.runtime);
 		// Runs that were active when the process stopped are marked interrupted (§4.5).
 		this.app.db.prepare("UPDATE runs SET state = 'interrupted', finished_at = ? WHERE state = 'running'").run(nowIso());
 		await this.router.registerMagpie();

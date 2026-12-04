@@ -92,3 +92,38 @@ test("the sign-in operations are the owner's, and a key typed in never reaches t
 	assert.ok(!rows[0]!.input_json.includes("ak-good"));
 	app.close();
 });
+
+test("the models page lists each signed-in provider's models with their facts, and how each provider is connected (docs/models-page.md)", () => {
+	const oauth = new Set(["big"]);
+	const rt: LoginRuntime = {
+		getProviders: () => [
+			{ id: "acme", name: "Acme", auth: { apiKey: { name: "Acme API key", login: () => undefined } }, getModels: () => [1] },
+			{ id: "big", name: "Big AI", auth: { oauth: { name: "Big AI account" } }, getModels: () => [1] },
+			{ id: "local", name: "Local", auth: {}, getModels: () => [1] },
+			{ id: "off", name: "Off", auth: { apiKey: { name: "k", login: () => undefined } }, getModels: () => [1] },
+		],
+		getProviderAuthStatus: (id) => ({ configured: id !== "off", source: id === "local" ? "models_json_command" : "stored" }),
+		isUsingOAuth: (id) => oauth.has(id),
+		hasConfiguredAuth: (id) => id !== "off",
+		getModels: () => [
+			{ id: "fast", provider: "acme", contextWindow: 128_000, input: ["text"], cost: { input: 0.1, output: 0.4 } },
+			{ id: "smart", name: "Big Smart", provider: "big", contextWindow: 200_000, input: ["text", "image"], reasoning: true, cost: { input: 3, output: 15 } },
+			{ id: "free", provider: "local", cost: { input: 0, output: 0 } },
+			{ id: "hidden", provider: "off" },
+		],
+		async login() {
+			return {};
+		},
+		async logout() {},
+	};
+	const logins = new ProviderLogins(() => rt);
+	assert.deepEqual(
+		logins.providers().filter((p) => p.configured).map((p) => [p.id, p.via]),
+		[["acme", "key"], ["big", "account"], ["local", "machine"]],
+	);
+	assert.deepEqual(logins.models(), [
+		{ id: "acme/fast", provider: "acme", name: "fast", context: 128_000, images: false, reasoning: false, price: { input: 0.1, output: 0.4 } },
+		{ id: "big/smart", provider: "big", name: "Big Smart", context: 200_000, images: true, reasoning: true, price: { input: 3, output: 15 } },
+		{ id: "local/free", provider: "local", name: "free", images: false, reasoning: false },
+	], "a signed-out provider's models are left out, and a price of nothing is no price");
+});
