@@ -80,9 +80,32 @@
 		"close": "Close",
 		"find": "Find a provider ({{count}})",
 		"none": "No provider by that name.",
-		"connectAnother": "Connect another provider",
 		"signInTo": "Sign in to {{name}}",
 		"enterKeyFor": "Enter an API key for {{name}}",
-		"signOutOf": "Sign out of {{name}}"
+		"via": {
+			"account": "Your account",
+			"key": "API key",
+			"machine": "Set up on this machine"
+		},
+		"optionsFor": "{{name}} options",
+		"proxyDefault": "Through the proxy",
+		"proxyOwn": "Through its own proxy",
+		"add": "Add a provider",
+		"addHelp": "An account, an API key or a gateway",
+		"addTitle": "Add a model provider",
+		"addDescription": "How do you pay for it?",
+		"back": "All providers",
+		"kind": {
+			"account": "With an account",
+			"key": "With an API key",
+			"gateway": "Gateway or local"
+		},
+		"kindHelp": {
+			"account": "A plan you already pay for. You sign in in your browser and paste the code back.",
+			"key": "Pay as you go. Paste a key from the provider's website; it stays on this NAS.",
+			"gateway": "One address that reaches many models, or a model server you run yourself."
+		},
+		"magpieHelp": "A model router on your own network.",
+		"magpieOpen": "Set up magpie"
 	}
 }

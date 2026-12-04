@@ -150,7 +150,7 @@
 	},
 	"proxy": {
 		"title": "Proxy",
-		"description": "Pour les services bloqués ou lents depuis chez vous (TMDB, Telegram, sites de sous-titres).",
+		"description": "Pour les services bloqués ou lents depuis chez vous (TMDB, fournisseurs de modèles, Telegram, sites de sous-titres).",
 		"url": "URL du proxy",
 		"urlPlaceholder": "http://192.168.1.2:7890 ou socks5://…",
 		"useFor": "L’utiliser pour",
@@ -164,7 +164,17 @@
 			"subtitles": "Sites de sous-titres",
 			"messaging": "Messageries et notifications",
 			"other": "Autres"
-		}
+		},
+		"models": "Fournisseurs de modèles",
+		"modelsHelp": "Les requêtes de chaque fournisseur de modèles peuvent passer par leur propre proxy. La connexion à un fournisseur utilise toujours le proxy du système, s’il y en a un.",
+		"modelFor": "Proxy pour {{name}}",
+		"addressFor": "Adresse du proxy pour {{name}}",
+		"direct": "Direct",
+		"useDefault": "Le proxy ci-dessus",
+		"ownAddress": "Une autre adresse",
+		"noDefault": "Aucun proxy n’est défini ci-dessus : la connexion est directe.",
+		"noProviders": "Aucun fournisseur de modèles n’est encore connecté.",
+		"badAddress": "Saisissez une adresse complète, par exemple http://192.168.1.2:7890 ou socks5://192.168.1.2:7891."
 	},
 	"models": {
 		"title": "Modèles",
@@ -209,7 +219,6 @@
 		"translator": "Traducteur",
 		"translatorNotRunning": "Le traducteur « {{id}} » ne tourne pas ; les traductions attendent qu'il reprenne. Activez son extension ou choisissez-en un autre.",
 		"descriptionShort": "Quel modèle fait quel travail. Chaque liste est essayée dans l'ordre : quand l'un ne peut pas répondre, le suivant est utilisé.",
-		"uses": "Utilise : {{models}}.",
 		"notAvailable": "indisponible pour l'instant",
 		"reasoning": "Effort de raisonnement",
 		"reasoningHelp": "Combien de temps un modèle de raisonnement réfléchit avant de répondre. Plus haut est plus lent et coûte plus.",
@@ -217,7 +226,6 @@
 		"testRole": "Tester un rôle",
 		"testRoleHelp": "Une courte question par le rôle choisi : la réponse, le modèle qui l'a donnée et le temps qu'il a pris.",
 		"providers": "Fournisseurs",
-		"providersHelp": "D'où viennent les modèles. Connectez-vous ou saisissez une clé ici ; se déconnecter arrête ses modèles.",
 		"restingWhy": "{{model}} est au repos jusqu'à {{until}} : {{reason}}.",
 		"makeFirst": "Mettre {{name}} en premier",
 		"remove": "Retirer {{name}}",
@@ -229,10 +237,46 @@
 		"addFirstModel": "Choisir un modèle",
 		"noModelFound": "Aucun modèle connecté ne porte ce nom.",
 		"sameAs": "Comme {{role}}",
-		"customize": "Personnaliser",
 		"useSame": "Revenir à {{role}}",
 		"noneConnected": "Aucun modèle n'est encore connecté : connectez un fournisseur ci-dessus, et ses modèles pourront être ajoutés ici.",
-		"allAdded": "Tous les modèles connectés sont déjà dans cette liste."
+		"allAdded": "Tous les modèles connectés sont déjà dans cette liste.",
+		"facts": {
+			"context": "contexte {{size}}",
+			"images": "lit les images",
+			"reasons": "raisonne",
+			"price": "{{input}} en entrée / {{output}} en sortie par million"
+		},
+		"filters": "Afficher seulement",
+		"filter": {
+			"images": "Lit les images",
+			"long": "Long contexte",
+			"reasoning": "Raisonne",
+			"cheap": "Bon marché"
+		},
+		"usedFor": "Aussi utilisé pour : {{roles}}",
+		"usedRank": "{{role}} nº {{n}}",
+		"then": "puis",
+		"roleSummary": {
+			"chat": "Les conversations avec vous",
+			"background": "Suivis, résumé de la nuit, recherche de sous-titres",
+			"glossary": "Noms et ton ; un long contexte convient",
+			"translate": "L’essentiel d’une traduction ; rapide et bon marché convient",
+			"review": "Vérifie une traduction ; un autre modèle repère plus d’erreurs"
+		},
+		"chatNone": "Aucun modèle pour l’instant : ajoutez-en un.",
+		"piDefault": "Le modèle par défaut de pi",
+		"chooseOwn": "Choisir les siens",
+		"chooseOwnFor": "Choisir des modèles propres à {{role}}",
+		"edit": "Modifier",
+		"editRole": "Modifier les modèles de {{role}}",
+		"triedInOrder": "Essayés dans cet ordre : quand l’un ne peut pas répondre, le suivant est utilisé.",
+		"connected": "Connectés",
+		"modelCount_one": "{{count}} modèle disponible",
+		"modelCount_other": "{{count}} modèles disponibles",
+		"whoDoesWhat": "Qui fait quoi",
+		"inheritHint": "Un rôle en retrait utilise les modèles de celui du dessus tant que vous n’en choisissez pas.",
+		"fineTuning": "Réglages fins",
+		"modelCount_many": "{{count}} modèles disponibles"
 	},
 	"limits": {
 		"title": "Limites et planification",

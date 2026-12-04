@@ -15,6 +15,19 @@ export function proxyFor(config: Config, service: string): string | undefined {
 	return undefined;
 }
 
+/** The proxy for a model provider's requests (docs/models.md, "Through a proxy"): `default` is proxy.default. */
+export function modelProxy(config: Config, provider: string): string | undefined {
+	const v = config.proxy.models[provider];
+	if (!v) return undefined;
+	return v === "default" ? config.proxy.default : v;
+}
+
+/** A fetch whose requests go through `proxy`, for code that takes a fetch function (pi's providers). */
+export function proxiedFetch(proxy: string): typeof fetch {
+	const via = dispatcher(proxy);
+	return ((input: Parameters<typeof fetch>[0], init?: RequestInit) => ufetch(input as never, { ...(init as object), dispatcher: via } as never)) as unknown as typeof fetch;
+}
+
 function dispatcher(proxy: string | undefined): Dispatcher | undefined {
 	if (!proxy) return undefined;
 	let a = agents.get(proxy);

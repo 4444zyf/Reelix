@@ -147,7 +147,7 @@
 	},
 	"proxy": {
 		"title": "代理",
-		"description": "用于在家访问被屏蔽或较慢的服务（TMDB、Telegram、字幕站）。",
+		"description": "用于在家访问被屏蔽或较慢的服务（TMDB、模型服务商、Telegram、字幕站）。",
 		"url": "代理地址",
 		"urlPlaceholder": "http://192.168.1.2:7890 或 socks5://…",
 		"useFor": "用于",
@@ -161,7 +161,17 @@
 			"subtitles": "字幕网站",
 			"messaging": "聊天应用和通知",
 			"other": "其他"
-		}
+		},
+		"models": "模型服务商",
+		"modelsHelp": "每个模型服务商的请求都可以走自己的代理。登录服务商时仍使用系统代理（如果有）。",
+		"modelFor": "{{name}} 的代理",
+		"addressFor": "{{name}} 的代理地址",
+		"direct": "直连",
+		"useDefault": "使用上方代理",
+		"ownAddress": "其他地址",
+		"noDefault": "上方未设置代理，因此会直连。",
+		"noProviders": "还没有登录任何模型服务商。",
+		"badAddress": "请填写完整地址，例如 http://192.168.1.2:7890 或 socks5://192.168.1.2:7891。"
 	},
 	"models": {
 		"title": "模型",
@@ -204,7 +214,6 @@
 		"translator": "翻译器",
 		"translatorNotRunning": "翻译器“{{id}}”没有运行；翻译会等它运行后继续。请开启它的插件，或选择其他翻译器。",
 		"descriptionShort": "哪个模型做哪类工作。每个列表按顺序尝试：一个无法回答时用下一个。",
-		"uses": "使用：{{models}}。",
 		"notAvailable": "现在不可用",
 		"reasoning": "推理强度",
 		"reasoningHelp": "推理模型回答前思考多久。越高越慢，也越贵。",
@@ -212,7 +221,6 @@
 		"testRole": "测试一个角色",
 		"testRoleHelp": "通过你选的角色问一个简短问题：回答、回答的模型和用时。",
 		"providers": "服务商",
-		"providersHelp": "模型的来源。在这里登录或输入密钥；退出登录后它的模型停止使用。",
 		"restingWhy": "{{model}} 暂停使用到 {{until}}：{{reason}}。",
 		"makeFirst": "把 {{name}} 设为第一",
 		"remove": "移除 {{name}}",
@@ -222,10 +230,45 @@
 		"addFirstModel": "选择模型",
 		"noModelFound": "已连接的模型里没有这个名字。",
 		"sameAs": "与“{{role}}”相同",
-		"customize": "单独设置",
 		"useSame": "改回与“{{role}}”相同",
 		"noneConnected": "还没有连接任何模型：先在上面连接一个服务商，它的模型就能加到这里。",
-		"allAdded": "所有已连接的模型都已在这个列表里。"
+		"allAdded": "所有已连接的模型都已在这个列表里。",
+		"facts": {
+			"context": "{{size}} 上下文",
+			"images": "可读图片",
+			"reasons": "会推理",
+			"price": "每百万 token 输入 {{input}} / 输出 {{output}}"
+		},
+		"filters": "只显示",
+		"filter": {
+			"images": "可读图片",
+			"long": "长上下文",
+			"reasoning": "会推理",
+			"cheap": "便宜"
+		},
+		"usedFor": "也用于：{{roles}}",
+		"usedRank": "{{role}} 第 {{n}}",
+		"then": "然后",
+		"roleSummary": {
+			"chat": "与你对话",
+			"background": "追更、每晚总结、字幕搜索",
+			"glossary": "人名和语气；适合长上下文",
+			"translate": "翻译的主体；适合便宜快速的模型",
+			"review": "检查译文；换一个模型更容易发现问题"
+		},
+		"chatNone": "还没有模型：请添加一个。",
+		"piDefault": "pi 的默认模型",
+		"chooseOwn": "单独选择",
+		"chooseOwnFor": "为{{role}}单独选择模型",
+		"edit": "编辑",
+		"editRole": "编辑{{role}}的模型",
+		"triedInOrder": "按此顺序尝试：一个无法回答时，使用下一个。",
+		"connected": "已连接",
+		"modelCount_one": "{{count}} 个可用模型",
+		"modelCount_other": "{{count}} 个可用模型",
+		"whoDoesWhat": "分工",
+		"inheritHint": "缩进的角色沿用上一级的模型，直到你为它单独选择。",
+		"fineTuning": "微调"
 	},
 	"limits": {
 		"title": "限额与计划",

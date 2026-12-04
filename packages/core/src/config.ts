@@ -128,6 +128,8 @@ export const ConfigSchema = Type.Object({
 			default: Type.Optional(Type.String()),
 			use_for: Type.Array(Type.String(), { default: [] }),
 			per_service: Type.Record(Type.String(), Type.String(), { default: {} }),
+			/** Model provider id → `default` (proxy.default) or an address; a provider not listed connects directly (docs/models.md). */
+			models: Type.Record(Type.String(), Type.String(), { default: {} }),
 		},
 		{ default: {} },
 	),
@@ -473,7 +475,20 @@ export function configChange(c: ConfigAndSecrets & { plugins?: { list(): { secre
 	// A number typed as text must be a plain one: "100.000", "100,000" or "1e3" would otherwise parse as some other number.
 	if (numeric && typeof i.value === "string" && i.value.trim() && !(schema.type === "integer" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(i.value.trim())) throw new ReelixError("bad_value", `"${i.value}" is not a ${schema.type === "integer" ? "whole number" : "number"} for "${i.path}".`);
 	const value = i.value === "" || i.value === null ? undefined : typeof i.value === "string" ? parseLooseValue(i.value) : i.value;
+	if (i.path === "proxy.models" || i.path.startsWith("proxy.models.")) {
+		const entries = i.path === "proxy.models" ? Object.entries((value ?? {}) as Record<string, unknown>) : value === undefined ? [] : [[i.path.slice(13), value] as const];
+		for (const [provider, v] of entries) if (v !== "default" && !isProxyAddress(v)) throw new ReelixError("bad_value", `The proxy for model provider "${provider}" must be "default" or an address such as http://192.168.1.2:7890.`);
+	}
 	return { value, needsOwner: settingNeedsOwner(c, i.path, value) };
+}
+
+function isProxyAddress(v: unknown): boolean {
+	if (typeof v !== "string") return false;
+	try {
+		return ["http:", "https:", "socks:", "socks5:"].includes(new URL(v).protocol);
+	} catch {
+		return false;
+	}
 }
 
 /** Parse a CLI value: JSON if it parses, otherwise a plain string. */
@@ -591,7 +606,7 @@ export function describeConfig(app: Reelix): string {
 		`players: ${c.players.join(" > ")}`,
 		`language: ${c.language ?? "not set (English for messages; the web UI follows the browser)"}; TMDB metadata in ${TMDB_LOCALES[c.language ?? "en"]}`,
 		`tmdb: key ${has("tmdb.api_key")}`,
-		`proxy: ${c.proxy.default ?? "none"} for [${c.proxy.use_for.join(", ")}]`,
+		`proxy: ${c.proxy.default ?? "none"} for [${c.proxy.use_for.join(", ")}]${Object.keys(c.proxy.models).length ? `; models: ${Object.entries(c.proxy.models).map(([p, v]) => `${p} → ${v}`).join(", ")}` : ""}`,
 		`subtitles: sources ${c.subtitles.sources.join(" > ")}; languages ${(c.subtitles.languages?.length ? c.subtitles.languages : ["(from the owner's language)"]).join(" > ")}`,
 		`models: ${MODEL_ROLES.map((r) => `${r}=${c.models.roles[r].length ? c.models.roles[r].join(" > ") : ROLE_PARENT[r] ? `(as ${ROLE_PARENT[r]})` : "(pi default)"}`).join("; ")}${c.magpie.url ? `; magpie at ${c.magpie.url} (key ${has("magpie.api_key")}, admin key ${has("magpie.admin_key")})` : ""}`,
 		`translator: ${c.translator}`,

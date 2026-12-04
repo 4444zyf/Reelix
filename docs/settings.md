@@ -287,6 +287,7 @@ The editor checks each row:
 - Address field.
 - **Use the proxy for** is a list of named services with checkboxes, built from TMDB, models, the browser, push and each running plugin that makes network requests, with their fetch `service` names (OpenSubtitles, SubHD…). It replaces typed IDs.
 - **Per service** (Advanced): rows of service, then address or "no proxy". It replaces the JSON.
+- **Model providers** (agreed 2026-12-03) is a block of its own below the websites and APIs, not mixed into "Use the proxy for". It lists each model provider that is signed in (from `model.providers`), and any provider that already has a setting. Each row is the provider's name and a choice: **Direct** (the default), **The proxy above** (`proxy.default`), or **Another address**, which shows an address field. It is saved as `proxy.models`, provider id → `default` or an address; a provider that is not listed connects directly. See docs/models.md, "Through a proxy".
 
 **Finished-cleanup's "All"** (#2). A choice whose options come from an operation (`x-reelix-options-from`) shows "loading…" while the operation cannot answer. It never shows the raw value, which today appears as `all`. The example plugin's locales label the value "All media types".
 
@@ -298,6 +299,8 @@ The editor checks each row:
 3. **Test**: one short call through the chat role, with the answer and how long it took.
 
 The status refreshes while this flow is open.
+
+**Layout** (agreed 2026-12-04, direction A of docs/models-page.md): Connected providers as cards, then **Who does what** (one row per role, edited in a side sheet), then reasoning effort and the translator. The detail is in docs/models-page.md.
 
 **Roles.**
 - Each role (chat, background, glossary, translate, review) is an ordered picker of the available models: drag to order, add from a list. No typed IDs.
@@ -503,7 +506,7 @@ Different from the text above, and why:
 - Proxy and Limits are sections of their own, and the nightly time and time zone are under Limits, not Advanced: the owner sets them, they are not tuning. A plugin's endpoint overrides, runtime and tools are under its card's Advanced and How it runs, where they belong to it, not under the page's Advanced.
 - The media folder has no Browse button: the folder picker browses inside the media folder, so it cannot choose it.
 - Lists are ordered with up and down buttons, not drag handles: the same on a phone and with a keyboard.
-- Models are not offered in "use the proxy for": nothing routes model traffic through Reelix's proxy (pi's providers make their own requests). The old help text named it; it no longer does.
+- Models are not offered in "use the proxy for". Since 2026-12-03 they have their own block, Model providers, with a proxy per provider (above).
 - A stored secret's Remove is a button inside its field, not a menu: one click fewer, and still apart from Save.
 - Technical details is one switch for the page, not a disclosure per field: one disclosure per field doubled the clutter it was meant to remove.
 - The switch "main model reads images" is gone instead of becoming "Image reading": nothing read it (`models.main_reads_images` is dropped from old settings).

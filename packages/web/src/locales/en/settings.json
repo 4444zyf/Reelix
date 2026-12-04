@@ -165,7 +165,7 @@
 	},
 	"proxy": {
 		"title": "Proxy",
-		"description": "For services that are blocked or slow from home (TMDB, Telegram, subtitle sites).",
+		"description": "For services that are blocked or slow from home (TMDB, model providers, Telegram, subtitle sites).",
 		"url": "Proxy URL",
 		"urlPlaceholder": "http://192.168.1.2:7890 or socks5://…",
 		"useFor": "Use it for",
@@ -179,7 +179,17 @@
 			"subtitles": "Subtitle sites",
 			"messaging": "Chat apps and notifications",
 			"other": "Other"
-		}
+		},
+		"models": "Model providers",
+		"modelsHelp": "Each model provider's requests can go through a proxy of their own. Signing in to a provider still uses the system's proxy, if any.",
+		"modelFor": "Proxy for {{name}}",
+		"addressFor": "Proxy address for {{name}}",
+		"direct": "Direct",
+		"useDefault": "The proxy above",
+		"ownAddress": "Another address",
+		"noDefault": "No proxy is set above, so this connects directly.",
+		"noProviders": "No model provider is signed in yet.",
+		"badAddress": "Type a full address, such as http://192.168.1.2:7890 or socks5://192.168.1.2:7891."
 	},
 	"models": {
 		"title": "Models",
@@ -223,7 +233,6 @@
 		"translator": "Translator",
 		"translatorNotRunning": "The translator \"{{id}}\" is not running; translations wait until it is. Switch its plugin on, or choose another.",
 		"descriptionShort": "Which model does which work. Each list is tried in order: when one cannot answer, the next is used.",
-		"uses": "Uses: {{models}}.",
 		"notAvailable": "not available now",
 		"reasoning": "Reasoning effort",
 		"reasoningHelp": "How long a reasoning model thinks before it answers. Higher is slower and costs more.",
@@ -231,7 +240,6 @@
 		"testRole": "Test a role",
 		"testRoleHelp": "One short question through the role you choose: the answer, the model that gave it, and how long it took.",
 		"providers": "Providers",
-		"providersHelp": "Where the models come from. Sign in or enter a key here; signing out stops its models.",
 		"restingWhy": "{{model}} rests until {{until}}: {{reason}}.",
 		"makeFirst": "Make {{name}} first",
 		"remove": "Remove {{name}}",
@@ -242,10 +250,45 @@
 		"addFirstModel": "Choose a model",
 		"noModelFound": "No connected model has that name.",
 		"sameAs": "Same as {{role}}",
-		"customize": "Customize",
 		"useSame": "Use the same as {{role}}",
 		"noneConnected": "No model is connected yet: connect a provider above, and its models can be added here.",
-		"allAdded": "Every connected model is already in this list."
+		"allAdded": "Every connected model is already in this list.",
+		"facts": {
+			"context": "{{size}} context",
+			"images": "reads images",
+			"reasons": "reasons",
+			"price": "{{input}} in / {{output}} out per 1M"
+		},
+		"filters": "Show only",
+		"filter": {
+			"images": "Reads images",
+			"long": "Long context",
+			"reasoning": "Reasons",
+			"cheap": "Cheap"
+		},
+		"usedFor": "Also used for: {{roles}}",
+		"usedRank": "{{role}} #{{n}}",
+		"then": "then",
+		"roleSummary": {
+			"chat": "Conversations with you",
+			"background": "Follows, the nightly summary, subtitle searches",
+			"glossary": "Names and tone; a long context suits it",
+			"translate": "The bulk of a translation; cheap and fast suits it",
+			"review": "Checks a translation; a different model catches more"
+		},
+		"chatNone": "No model yet: add one.",
+		"piDefault": "pi's default model",
+		"chooseOwn": "Choose its own",
+		"chooseOwnFor": "Choose models of its own for {{role}}",
+		"edit": "Edit",
+		"editRole": "Edit the models for {{role}}",
+		"triedInOrder": "Tried in this order: when one cannot answer, the next is used.",
+		"connected": "Connected",
+		"modelCount_one": "{{count}} model available",
+		"modelCount_other": "{{count}} models available",
+		"whoDoesWhat": "Who does what",
+		"inheritHint": "An indented role uses the models of the one above it until you choose its own.",
+		"fineTuning": "Fine-tuning"
 	},
 	"limits": {
 		"title": "Limits and schedule",

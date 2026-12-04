@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Models · B: Roles as a tree</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="mock.css" />
+<script src="mock.js"></script>
+<style>
+	.work { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 18px; align-items: start; }
+	.pane { padding: 16px; }
+	.roles { list-style: none; margin: 0; padding: 0; }
+	.roles button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; width: 100%; padding: 10px 12px; border-radius: var(--radius); position: relative; }
+	.roles button:hover { background: var(--surface-hover); }
+	.roles button[aria-current="true"] { background: var(--accent); box-shadow: inset 3px 0 0 var(--primary); }
+	.roles button:focus-visible { outline: 2px solid var(--ring); }
+	.roles .name { font-weight: 600; }
+	.roles .model { grid-column: 2 / 4; font-size: 12px; color: var(--muted-fg); }
+	.roles .lvl1 { margin-left: 18px; }
+	.roles .lvl2 { margin-left: 36px; }
+	.roles .lvl3 { margin-left: 54px; }
+	.roles li { position: relative; }
+	.roles li.lvl1::before, .roles li.lvl2::before, .roles li.lvl3::before { content: ""; position: absolute; left: -8px; top: -4px; height: 26px; width: 8px; border-left: 1px solid var(--input); border-bottom: 1px solid var(--input); border-bottom-left-radius: 6px; }
+	.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted-fg); margin-top: 12px; padding: 10px 12px 0; border-top: 1px solid var(--line); }
+	.legend span { display: inline-flex; align-items: center; gap: 6px; }
+	.sources { margin-top: 18px; }
+	.src { display: flex; align-items: center; gap: 10px; padding: 8px 4px; }
+	.editor { padding: 22px; }
+	.chain { list-style: none; margin: 14px 0 0; padding: 0; }
+	.chain li { display: grid; grid-template-columns: 18px 18px 28px 1fr auto auto auto auto; gap: 10px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
+	.chain li:first-child { border-top: 0; }
+	.grip { color: var(--muted-fg); cursor: grab; letter-spacing: -2px; }
+	.n { color: var(--muted-fg); font-size: 12px; text-align: right; }
+	.fact { font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+	.browser { margin-top: 14px; padding: 14px; }
+	.browser table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+	.browser th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-fg); padding: 6px 8px; }
+	.browser td { padding: 8px; border-top: 1px solid var(--line); white-space: nowrap; }
+	.browser .grp td { border: 0; padding-top: 14px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+	.test { margin-top: 18px; padding: 14px; display: grid; gap: 10px; }
+	.bubble { padding: 10px 14px; border-radius: var(--radius); background: var(--surface-hover); }
+	.foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+	.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-top: 18px; }
+	.opts label { display: block; font-weight: 500; margin-bottom: 6px; }
+	@media (max-width: 960px) {
+		.work { grid-template-columns: minmax(0, 1fr); }
+		.chain li { grid-template-columns: 18px 28px 1fr auto auto; }
+		.chain li .grip, .chain li .fact { display: none; }
+		.browser .hide-sm { display: none; }
+	}
+</style>
+</head>
+<body>
+<div class="shell">
+	<aside class="side">
+		<div class="logo">Reelix<b>.</b></div>
+		<nav class="nav"><a href="#"><i>◌</i>Chat</a><a href="#"><i>▤</i>Inbox</a><a href="#"><i>▥</i>Library</a><a href="#"><i>◉</i>Following</a><a href="#"><i>↗</i>Trends</a><a href="#"><i>↓</i>Downloads</a><a href="#"><i>∿</i>Activity</a><a class="on" href="#"><i>⚙</i>Settings</a></nav>
+	</aside>
+	<main class="main">
+		<div class="head"><h1>Settings</h1></div>
+		<nav class="tabs"><a href="#">Overview</a><a class="on" href="#">Models</a><a href="#">Connections</a><a href="#">Library</a><a href="#">Plugins</a><a href="#">You and system</a></nav>
+
+		<div class="work">
+			<aside>
+				<div class="card pane">
+					<h3>Roles</h3>
+					<ul class="roles">
+						<li><button aria-current="false"><span class="dot"></span><span class="name">Chat</span><span class="small muted">2</span><span class="model">Claude Sonnet 5, then qwen3.8-plus</span></button></li>
+						<li class="lvl1"><button aria-current="false"><span class="dot"></span><span class="name">Background jobs</span><span class="small muted">1</span><span class="model">qwen3.8-flash</span></button></li>
+						<li class="lvl2"><button aria-current="false"><span class="dot inh"></span><span class="name">Glossary</span><span class="badge">inherited</span><span class="model">qwen3.8-flash, from Background jobs</span></button></li>
+						<li class="lvl2"><button aria-current="true"><span class="dot"></span><span class="name">Lines</span><span class="small muted">2</span><span class="model">qwen3.8-flash, then deepseek-v4</span></button></li>
+						<li class="lvl3"><button aria-current="false"><span class="dot rest"></span><span class="name">Review</span><span class="badge warn">resting</span><span class="model">Claude Haiku 5</span></button></li>
+					</ul>
+					<div class="legend"><span><i class="dot"></i>Its own list</span><span><i class="dot inh"></i>Uses its parent's</span><span><i class="dot rest"></i>A model is resting</span></div>
+				</div>
+
+				<div class="card pane sources">
+					<div class="row" style="margin-bottom: 6px"><h3 class="grow" style="margin: 0">Sources</h3><span class="small muted">36 models</span></div>
+					<div class="divide">
+						<div class="src"><span class="mark sm m-qwen">Q</span><span class="grow">Qwen Token Plan<br /><span class="small muted">API key · 21 models</span></span><span class="dot"></span></div>
+						<div class="src"><span class="mark sm m-anthropic">A</span><span class="grow">Anthropic<br /><span class="small muted">Account · 9 models</span></span><span class="dot"></span></div>
+						<div class="src"><span class="mark sm m-magpie">m</span><span class="grow">magpie<br /><span class="small muted">$1.20 of $5 today</span></span><span class="dot"></span></div>
+					</div>
+					<button class="btn outline sm" style="margin-top: 10px; width: 100%">+ Add a provider</button>
+				</div>
+			</aside>
+
+			<section class="card editor">
+				<div class="row wrap">
+					<div class="grow">
+						<p class="small muted" style="margin: 0">Chat › Background jobs ›</p>
+						<h2 style="font-size: 26px">Translation: lines</h2>
+						<p class="lede">The bulk of a subtitle translation. A cheap, fast model suits it. Glossary is read first; Review checks the result.</p>
+					</div>
+				</div>
+
+				<h3 style="margin-top: 22px">Tried in this order</h3>
+				<ol class="chain card">
+					<li><span class="grip">⠿</span><span class="n">1</span><span class="mark sm m-qwen">Q</span><span><b>qwen3.8-flash</b><br /><span class="small muted">Qwen Token Plan</span></span><span class="fact">128k</span><span class="fact">$0.10 / $0.40</span><button class="btn ghost icon" aria-label="Move down">↓</button><button class="btn ghost icon" aria-label="Remove">✕</button></li>
+					<li><span class="grip">⠿</span><span class="n">2</span><span class="mark sm m-magpie">m</span><span><b>deepseek-v4</b><br /><span class="small muted">magpie · reasons</span></span><span class="fact">64k</span><span class="fact">$0.27 / $1.10</span><button class="btn ghost icon" aria-label="Move up">↑</button><button class="btn ghost icon" aria-label="Remove">✕</button></li>
+				</ol>
+
+				<div class="well browser">
+					<div class="row wrap"><input class="input grow" type="search" placeholder="Add a model: find one of 34" style="flex: 1 1 220px" /><div class="row wrap" style="gap: 6px"><button class="chip" aria-pressed="false">Reads images</button><button class="chip" aria-pressed="false">Long context</button><button class="chip" aria-pressed="false">Reasons</button><button class="chip" aria-pressed="true">Cheap</button></div></div>
+					<div class="scroll-x">
+						<table>
+							<thead><tr><th>Model</th><th>Context</th><th class="hide-sm">Images</th><th class="hide-sm">Reasons</th><th>Price in / out</th><th></th></tr></thead>
+							<tbody>
+								<tr class="grp"><td colspan="6">Qwen Token Plan</td></tr>
+								<tr><td><span class="row"><span class="mark sm m-qwen">Q</span>qwen3.8-turbo</span></td><td>1M</td><td class="hide-sm muted">—</td><td class="hide-sm muted">—</td><td>$0.05 / $0.20</td><td><button class="btn sm ghost">+ Add</button></td></tr>
+								<tr><td><span class="row"><span class="mark sm m-qwen">Q</span>qwen3.8-plus</span></td><td>128k</td><td class="hide-sm">✓</td><td class="hide-sm">✓</td><td>$0.80 / $2.00</td><td><button class="btn sm ghost">+ Add</button></td></tr>
+								<tr class="grp"><td colspan="6">magpie</td></tr>
+								<tr><td><span class="row"><span class="mark sm m-magpie">m</span>glm-5.3</span></td><td>128k</td><td class="hide-sm muted">—</td><td class="hide-sm">✓</td><td>$0.60 / $2.20</td><td><button class="btn sm ghost">+ Add</button></td></tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+
+				<div class="opts">
+					<div><label for="re">Reasoning for this role</label><select id="re" class="select"><option>Off (translation asks for none)</option></select></div>
+					<div><label>If every model fails</label><p class="small muted" style="margin: 8px 0 0">The translation waits and tries again later. It never uses a model outside this list.</p></div>
+				</div>
+
+				<div class="card test">
+					<div class="row"><b class="grow">Test this role</b><button class="btn sm primary">▶ Run</button></div>
+					<div class="bubble small"><span class="muted">Asked:</span> Translate “Bonjour, tout le monde.”</div>
+					<div class="bubble small"><span class="badge ok">Answered</span> “Hello, everyone.” <span class="muted">· qwen3.8-flash · 1.4 s</span></div>
+				</div>
+
+				<div class="foot"><button class="btn ghost">Use Background jobs' models instead</button><span class="grow"></span><button class="btn ghost">Discard</button><button class="btn primary">Save</button></div>
+			</section>
+		</div>
+	</main>
+</div>
+<script>
+	// Selecting a role in the tree marks it (the editor is a static sample).
+	document.querySelectorAll(".roles button").forEach((b) => b.addEventListener("click", () => document.querySelectorAll(".roles button").forEach((x) => x.setAttribute("aria-current", x === b ? "true" : "false"))));
+</script>
+</body>
+</html>

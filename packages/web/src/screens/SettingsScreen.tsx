@@ -14,8 +14,8 @@ import { FolderPicker } from "../components/settings/FolderPicker";
 import { type Folder, LibraryFolders, tidyFolders } from "../components/settings/LibraryFolders";
 import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
-import { ModelPicker } from "../components/settings/ModelPicker";
-import { ModelSetup, ModelTest } from "../components/settings/ModelSetup";
+import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
+import { ModelSetup } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
 import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
@@ -29,8 +29,6 @@ import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
 import { intlLocale } from "../lib/i18n";
-import type { ModelFailure } from "../lib/types";
-import { failureReason } from "../components/common/ModelFailure";
 import { cn, formatNumber, timeAgo } from "../lib/utils";
 import { modelLabel } from "../lib/models";
 
@@ -166,95 +164,57 @@ function StatusSection({ warning }: { warning?: string }) {
 
 // ---------------------------------------------------------------- Models
 
-const ROLES = ["chat", "background", "glossary", "translate", "review"] as const;
-const INHERITS = { background: "chat", glossary: "background", translate: "background", review: "translate" } as const;
 type ProviderChoice = { active: string; running: boolean; providers: { id: string; label: string; plugin: string }[] };
 
+/**
+ * Settings → Models (docs/models-page.md, direction A): the connected providers as cards with "Add a provider";
+ * "Who does what", one row per role, each edited in a side sheet; reasoning effort and the translator; Test a role.
+ */
 function ModelsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
 	const translators = useQuery({ queryKey: ["translators", config.translator], queryFn: () => op<ProviderChoice>("subtitle.translators") });
 	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
 	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "models.thinking", "translator"]);
-	// Roles the owner chose to customize while they still inherit (nothing chosen yet).
-	const [custom, setCustom] = useState<Record<string, boolean>>({});
-	const [testRole, setTestRole] = useState<(typeof ROLES)[number]>("chat");
+	const [editing, setEditing] = useState<Role>();
+	const [testing, setTesting] = useState(false);
 	const available = status?.models ?? [];
 	const magpie = status?.model.magpie;
+	const proxies = ((config.proxy as { models?: Record<string, string> } | undefined)?.models ?? {}) as Record<string, string>;
+	const magpieNote = magpie?.ok
+		? [
+				...(magpie.limits ?? [])
+					.filter((l) => l.costLimit)
+					.map((l) => t(l.spent ? "models.magpieSpent" : "models.magpieLimit", { used: usd(l.cost ?? 0), limit: usd(l.costLimit ?? 0), period: t(`models.magpiePeriod.${(["day", "week", "month", "total"].includes(l.period) ? l.period : "other") as "day"}`), reset: l.reset ? new Date(l.reset).toLocaleString(intlLocale(), { dateStyle: "medium", timeStyle: "short" }) : "" })),
+				t(magpie.admin ? "models.magpieAdmin" : "models.magpieReadOnly"),
+			].join(" ")
+		: undefined;
 	return (
 		<Section id="models" icon={<Cpu />} title={t("models.title")} description={t("models.descriptionShort")}>
 			<Searchable text={[t("attention.noModel")]} attention={!!status && !available.length}>
 				<ModelSetup />
 			</Searchable>
-			{!!available.length && (
-				<Row width="wide" label={t("models.providers")} help={t("models.providersHelp")} search={(providers.data ?? []).map((p) => p.name)}>
-					<Providers compact />
-				</Row>
-			)}
-			<DraftForm draft={draft}>
-				{ROLES.map((r) => {
-					const path = `models.roles.${r}`;
-					const value = (draft.get(path) as string[] | undefined) ?? [];
-					const uses = status?.model.roles[r]?.uses ?? [];
-					const resting = status?.model.roles[r]?.resting ?? [];
-					const from = r === "chat" ? "" : t(`models.role.${INHERITS[r]}`);
-					const inherits = r !== "chat" && !value.length && !custom[r];
-					return (
-						<Row
-							key={r}
-							label={t(`models.role.${r}`)}
-							technical={path}
-							error={draft.errors[path]}
-							// A model is found by its name in the roles that list it, and in Chat, where any can be added.
-							search={[...value, ...uses, ...(r === "chat" ? available : [])]}
-							help={
-								<>
-									{t(`models.roleHelp.${r}`)} {r === "chat" && !value.length && uses.length > 0 && t("models.uses", { models: uses.map(modelLabel).join(" › ") })}
-									{/* A resting model is explained in the role that lists it, not again in each role that inherits it. */}
-									{resting.filter((m) => r === "chat" || value.includes(m)).map((m) => (
-										<RestingNote key={m} model={m} rest={status?.model.rests.find((x) => x.model === m)} />
-									))}
-								</>
-							}
-							attention={r === "chat" && !uses.length}
-						>
-							{inherits ? (
-								<div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-dashed border-input py-1 pl-3 pr-1">
-									<p className="min-w-0 flex-1 text-sm">
-										{t("models.sameAs", { role: from })}
-										{uses.length > 0 && <span className="text-muted-foreground">: {uses.map(modelLabel).join(" › ")}</span>}
-									</p>
-									<Button type="button" variant="ghost" size="sm" onClick={() => setCustom({ ...custom, [r]: true })}>
-										{t("models.customize")}
-									</Button>
-								</div>
-							) : (
-								<div className="space-y-2">
-									<ModelPicker models={available} value={value} role={t(`models.role.${r}`)} onChange={(v) => draft.set(path, v.length ? v : undefined)} unknownNote={t("models.notAvailable")} />
-									{r !== "chat" && (
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											onClick={() => {
-												draft.set(path, undefined);
-												setCustom({ ...custom, [r]: false });
-											}}
-										>
-											{t("models.useSame", { role: from })}
-										</Button>
-									)}
-								</div>
-							)}
-						</Row>
-					);
-				})}
-				<Row label={t("models.testRole")} htmlFor="test-role" help={t("models.testRoleHelp")}>
-					<div className="flex flex-wrap items-start gap-2">
-						<Select id="test-role" value={testRole} onValueChange={(v) => setTestRole(v as (typeof ROLES)[number])} className="w-auto max-w-full sm:w-56" options={ROLES.map((r) => ({ value: r, label: t(`models.role.${r}`) }))} />
-						<ModelTest key={testRole} role={testRole} disabled={!available.length} className="min-w-0 flex-1" />
+			<Searchable text={[t("models.connected"), t("models.providers"), ...(providers.data ?? []).map((p) => p.name), "magpie"]}>
+				<div className="space-y-3">
+					<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+						<h3 className="mr-auto text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("models.connected")}</h3>
+						{!!available.length && <span className="text-xs text-muted-foreground">{t("models.modelCount", { count: available.length })}</span>}
+						<Button type="button" variant="outline" size="sm" disabled={!available.length} onClick={() => setTesting(true)}>
+							<Play /> {t("models.testRole")}
+						</Button>
 					</div>
-				</Row>
+					<Providers proxies={proxies} notes={magpieNote ? { magpie: magpieNote } : {}} />
+				</div>
+			</Searchable>
+			<DraftForm draft={draft}>
+				<div className="space-y-3">
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<h3 className="mr-auto text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("models.whoDoesWhat")}</h3>
+						<span className="text-xs text-muted-foreground">{t("models.inheritHint")}</span>
+					</div>
+					<RoleTable draft={draft} status={status?.model} onEdit={setEditing} />
+				</div>
+				<h3 className="pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("models.fineTuning")}</h3>
 				<Row width="medium" label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
 					<Select
 						id="models.thinking"
@@ -272,29 +232,9 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 					{translators.data && !translators.data.running && <p className="mt-1 text-xs text-warning">{t("models.translatorNotRunning", { id: translators.data.active })}</p>}
 				</Row>
 			</DraftForm>
-			{magpie?.ok && (
-				<Searchable text={["magpie"]}>
-					<p className="text-xs text-muted-foreground">
-						{(magpie.limits ?? [])
-							.filter((l) => l.costLimit)
-							.map((l) => t(l.spent ? "models.magpieSpent" : "models.magpieLimit", { used: usd(l.cost ?? 0), limit: usd(l.costLimit ?? 0), period: t(`models.magpiePeriod.${(["day", "week", "month", "total"].includes(l.period) ? l.period : "other") as "day"}`), reset: l.reset ? new Date(l.reset).toLocaleString(intlLocale(), { dateStyle: "medium", timeStyle: "short" }) : "" }))
-							.join(" ")}{" "}
-						{t(magpie.admin ? "models.magpieAdmin" : "models.magpieReadOnly")}
-					</p>
-				</Searchable>
-			)}
+			<RoleSheet role={editing} draft={draft} models={available} onClose={() => setEditing(undefined)} />
+			<TestSheet open={testing} onClose={() => setTesting(false)} disabled={!available.length} />
 		</Section>
-	);
-}
-
-/** A model resting after a failure: why, and from when it is tried again. */
-function RestingNote({ model, rest }: { model: string; rest?: { until: string } & ModelFailure }) {
-	const { t } = useTranslation("settings");
-	const { t: tm } = useTranslation("models");
-	return (
-		<span className="block text-warning">
-			{rest ? t("models.restingWhy", { model: modelLabel(model), reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: modelLabel(model) })}
-		</span>
 	);
 }
 
@@ -411,15 +351,28 @@ function PlaybackSection({ config }: { config: Record<string, unknown> }) {
 }
 
 type ProxyService = { id: string; label: string; group: string };
+
+/** What the server accepts as a model provider's proxy (config.ts): http, https or socks. */
+function isProxyAddress(v: string): boolean {
+	try {
+		return ["http:", "https:", "socks:", "socks5:"].includes(new URL(v).protocol);
+	} catch {
+		return false;
+	}
+}
 type PerService = { service: string; proxy: string }[];
 const PROXY_GROUPS = ["metadata", "services", "subtitles", "messaging", "other"] as const;
 
 function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
-	const draft = useConfigDraft(config, ["proxy.default", "proxy.use_for", "proxy.per_service"], {
-		"proxy.per_service": (v) => Object.fromEntries(((v as PerService | undefined) ?? []).filter((r) => r.service).map((r) => [r.service, r.proxy || "none"])),
-	});
+	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean }[]>("model.providers"), retry: false });
+	const draft = useConfigDraft(
+		config,
+		["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"],
+		{ "proxy.per_service": (v) => Object.fromEntries(((v as PerService | undefined) ?? []).filter((r) => r.service).map((r) => [r.service, r.proxy || "none"])) },
+		{ "proxy.models": (v) => (Object.values(v as Record<string, string>).every((x) => x === "default" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")) },
+	);
 	const useFor = (draft.get("proxy.use_for") as string[] | undefined) ?? [];
 	const known = services.data ?? [];
 	const listed: ProxyService[] = [...known, ...useFor.filter((s) => !known.some((k) => k.id === s)).map((id) => ({ id, label: id, group: "other" }))];
@@ -428,6 +381,14 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const raw = draft.get("proxy.per_service");
 	const rows: PerService = Array.isArray(raw) ? raw : Object.entries((raw as Record<string, string> | undefined) ?? {}).map(([service, proxy]) => ({ service, proxy: proxy === "none" ? "" : proxy }));
 	const setRows = (r: PerService) => draft.set("proxy.per_service", r);
+	// Model providers: absent connects directly, "default" is the proxy above, anything else its own address.
+	const models = (draft.get("proxy.models") as Record<string, string> | undefined) ?? {};
+	const signedIn = (providers.data ?? []).filter((p) => p.configured || Object.hasOwn(models, p.id));
+	const modelRows = [...signedIn, ...Object.keys(models).filter((id) => !signedIn.some((p) => p.id === id)).map((id) => ({ id, name: id }))];
+	const setModel = (id: string, v: string | undefined) => {
+		const rest = Object.fromEntries(Object.entries(models).filter(([k]) => k !== id));
+		draft.set("proxy.models", v === undefined ? rest : { ...rest, [id]: v });
+	};
 	return (
 		<Section id="proxy" icon={<Globe />} title={t("proxy.title")} description={t("proxy.description")}>
 			<DraftForm draft={draft}>
@@ -488,6 +449,35 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 						</Row>
 					</Disclosure>
 				</Searchable>
+				<Row label={t("proxy.models")} help={t("proxy.modelsHelp")} technical="proxy.models" error={draft.errors["proxy.models"]} search={modelRows.map((p) => p.name)}>
+					{modelRows.length ? (
+						<div className="space-y-2">
+							{modelRows.map((p) => {
+								const v = models[p.id];
+								const mode = v === undefined ? "direct" : v === "default" ? "default" : "other";
+								return (
+									<div key={p.id} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,12rem)_1fr]">
+										<span className="truncate text-sm font-medium">{p.name}</span>
+										<Select
+											aria-label={t("proxy.modelFor", { name: p.name })}
+											value={mode}
+											onValueChange={(m) => setModel(p.id, m === "direct" ? undefined : m === "default" ? "default" : mode === "other" ? v : "")}
+											options={[
+												{ value: "direct", label: t("proxy.direct") },
+												{ value: "default", label: t("proxy.useDefault") },
+												{ value: "other", label: t("proxy.ownAddress") },
+											]}
+										/>
+										{mode === "default" && !draft.get("proxy.default") && <p className="text-xs text-warning">{t("proxy.noDefault")}</p>}
+										{mode === "other" && <Input aria-label={t("proxy.addressFor", { name: p.name })} value={v} placeholder={t("proxy.urlPlaceholder")} onChange={(e) => setModel(p.id, e.target.value)} />}
+									</div>
+								);
+							})}
+						</div>
+					) : (
+						<p className="text-sm text-muted-foreground">{providers.isPending ? <Spinner /> : t("proxy.noProviders")}</p>
+					)}
+				</Row>
 			</DraftForm>
 		</Section>
 	);

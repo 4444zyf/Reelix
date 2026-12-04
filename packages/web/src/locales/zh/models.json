@@ -79,9 +79,32 @@
 		"close": "关闭",
 		"find": "查找服务商（共 {{count}} 个）",
 		"none": "没有这个名字的服务商。",
-		"connectAnother": "连接其他提供方",
 		"signInTo": "登录 {{name}}",
 		"enterKeyFor": "输入 API 密钥（{{name}}）",
-		"signOutOf": "退出登录 {{name}}"
+		"via": {
+			"account": "你的账号",
+			"key": "API 密钥",
+			"machine": "在本机配置"
+		},
+		"optionsFor": "{{name}} 选项",
+		"proxyDefault": "经由代理",
+		"proxyOwn": "经由其专用代理",
+		"add": "添加服务商",
+		"addHelp": "账号、API 密钥或网关",
+		"addTitle": "添加模型服务商",
+		"addDescription": "你怎么付费？",
+		"back": "全部服务商",
+		"kind": {
+			"account": "用账号",
+			"key": "用 API 密钥",
+			"gateway": "网关或本地"
+		},
+		"kindHelp": {
+			"account": "你已经在付费的套餐。在浏览器中登录，再把代码粘贴回来。",
+			"key": "按量付费。粘贴服务商网站上的密钥；它只保存在这台 NAS 上。",
+			"gateway": "一个地址连通多个模型，或你自己运行的模型服务。"
+		},
+		"magpieHelp": "运行在你自己网络中的模型路由。",
+		"magpieOpen": "设置 magpie"
 	}
 }
