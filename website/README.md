@@ -7,7 +7,11 @@ npm run site:build                                # writes website/dist
 python3 -m http.server -d website/dist 8080       # look at it: http://localhost:8080
 ```
 
-`website/dist` is plain files: any static host can serve it. Nothing publishes it.
+`website/dist` is plain files: any static host can serve it. The live site, https://getreelix.pages.dev, is a direct-upload Cloudflare Pages project (`getreelix`, no Git connection), so a push to GitHub does not update it. After a change, build and upload it by hand, with the owner's yes:
+
+```sh
+npm run site:build && wrangler pages deploy website/dist --project-name getreelix --branch main
+```
 
 | Path | What |
 | --- | --- |
