@@ -42,7 +42,7 @@ export function LoginScreen({ firstRun, onDone }: { firstRun: boolean; onDone: (
 	};
 
 	return (
-		<div className="ambient relative flex min-h-dvh items-center justify-center overflow-hidden p-4">
+		<div className="ambient relative flex min-h-dvh items-center justify-center overflow-hidden p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))]">
 			<form onSubmit={submit} className="surface-card relative w-full max-w-sm space-y-5 rounded-xl p-6">
 				<div className="flex flex-col items-center gap-2 text-center">
 					<div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary">

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="website/assets/brand/reelix-icon.png" alt="The Reelix mark: an ivory R with an amber dot in a cinema frame" width="112">
+
 # Reelix
 
 **An agent-native copilot for your movie, TV and anime collection.**

@@ -38,6 +38,10 @@ Settings explains which step is missing on the device in use: HTTPS, installing 
 
 An installed iOS app keeps its own sign-in, separate from Safari, so the owner signs in once more inside it.
 
+## The icon
+
+The app's icons are made from one master, `website/assets/brand/reelix-icon.png` (1024 px, the Marquee mark: an ivory **R**, an amber dot and two bronze frame corners on warm near-black, #26): `packages/web/public/icons/` holds the 180 px Apple touch icon, the 192 and 512 px manifest icons and a 512 px maskable one (the artwork scaled to 92 % so all of it stays inside the safe circle, the background bleeding to the edge), and `favicon.png` is a tighter crop so the **R.** reads at tab size. The manifest's `id` and `start_url` never change, so a new icon keeps the installed app the same app. iOS takes the Home Screen icon when the app is added; if an iPhone keeps showing the old one after an upgrade, removing the app from the Home Screen and adding it again shows the new one (sign in and turn notifications on again on that device).
+
 ## Touch and the Home Screen app
 
 The app is used with a finger as much as a mouse, and on iOS from the Home Screen, where Safari's own gestures are gone. Rules every screen follows (#25):
@@ -45,6 +49,7 @@ The app is used with a finger as much as a mouse, and on iOS from the Home Scree
 - **Menus open on the tap, not on the touch.** A menu (More in the bottom bar, Play's player choice, a conversation's ⋯) opens on a finger's *tap*, as a button does; a mouse still opens it on press. Menus do not lock the rest of the page while open, so a dialog opened from one cannot leave the page unresponsive when both close.
 - **Text fields are at least 16px on touch screens.** iOS zooms the whole app into a smaller field when it takes focus and stays zoomed. Pinch zoom is never turned off.
 - **Taps are answered at once.** Double-tap-to-zoom is off for the app (`touch-action: manipulation`), so a tap does not wait to see whether a second one follows; pinch zoom still works.
+- **The status bar is part of the page.** In the installed iOS app a dark theme draws the page under the status bar (`black-translucent`), so Marquee's ambient background runs to the top edge with the time and battery in white; a light theme keeps iOS's own bar, painted in the theme's colour with dark text. Titles and controls stay below the safe-area inset. iOS reads the bar's style only at launch: after switching from a dark theme to a light one, a dark strip stays behind the white status text until the app is next opened (#27).
 - **Swipe back.** In the installed iOS app a swipe right from the screen's left edge goes back, as Safari's does: only when there is an in-app page to go back to, never while a dialog, sheet or menu is open, and only from the edge, so carousels and scrolling work as usual. The visible Back buttons stay.
 - **Going back restores the page.** Each screen remembers its scroll position per history entry, and the Library keeps its tab and filter in the address, so going back (by swipe or Back button) returns to the same place.
 
