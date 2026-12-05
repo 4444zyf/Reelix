@@ -234,6 +234,11 @@ html {
   }
 }
 
+/* The keyboard is open (app/viewport.ts): the bottom bar makes way for the field above the keyboard (#28). */
+:root[data-keyboard] [data-bottom-nav] {
+  display: none;
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }

@@ -10,6 +10,7 @@ import { BottomNav } from "./BottomNav";
 import { NAV, currentHref } from "./nav";
 import { Sidebar, usePluginScreens, useStatus } from "./Sidebar";
 import { useSwipeBack } from "./swipe-back";
+import { useAppViewport } from "./viewport";
 
 const DESKTOP = "(min-width: 768px)";
 const COLLAPSED = "reelix.sidebar.collapsed";
@@ -128,6 +129,7 @@ export function Layout() {
 		});
 
 	useSwipeBack();
+	useAppViewport();
 
 	// "Ask about this": a dock on desktop, the Chat screen on a phone.
 	useEffect(() => {
@@ -146,18 +148,18 @@ export function Layout() {
 	// Relative, like each scroller inside: an absolute element (a screen reader's label) must not lengthen the document,
 	// or jumping to a part of a page scrolls the whole shell off the window (#17).
 	return (
-		<div className="ambient relative flex h-dvh w-full overflow-hidden pt-[env(safe-area-inset-top,0px)]">
+		<div className="ambient relative flex h-[var(--app-height,100dvh)] w-full overflow-hidden pt-[env(safe-area-inset-top,0px)]">
 			<div className="hidden shrink-0 md:block">
 				<Sidebar collapsed={collapsed} onToggle={toggleSidebar} current={current} />
 			</div>
-			{/* Room for the bottom nav and the phone's home indicator; on a wide window, room for the open dock. */}
-			<div className={cn("flex min-h-0 min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0", desktop && !onChat && dockOpen && "xl:pr-[476px]")}>
+			{/* One column, the bottom nav at its foot (#28); on a wide window, room for the open dock. */}
+			<div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", desktop && !onChat && dockOpen && "xl:pr-[476px]")}>
 				<DevBanner />
 				<main className="min-h-0 flex-1 overflow-hidden">
 					<Outlet />
 				</main>
+				<BottomNav current={current} />
 			</div>
-			<BottomNav current={current} />
 			{/* Settings shows no floating button: it covered Save bars, and Chat is first in the sidebar (docs/settings.md). */}
 			{desktop && !onChat && <ChatDock button={!pathname.startsWith("/settings")} />}
 		</div>
