@@ -68,5 +68,9 @@
 		"separator": "Type the number without separators or spaces.",
 		"notNumber": "Type a number, for example 2.5.",
 		"notWhole": "Type a whole number, for example 30."
+	},
+	"image": {
+		"save": "Save image",
+		"saveFailed": "The image could not be saved."
 	}
 }

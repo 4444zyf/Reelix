@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Markdown } from "../common/Markdown";
+import { SaveImage } from "../common/SaveImage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { CardShell } from "./CardShell";
@@ -15,11 +16,14 @@ export function ImageCard({ image, text }: { image: string; text?: string }) {
 				<img src={image} alt={text ?? t("cards.image.alt")} className="max-h-[420px] w-auto max-w-full rounded-lg border border-line" />
 			</a>
 			{text && <Markdown text={text} className="mt-2 text-xs text-muted-foreground" />}
+			<div className="mt-2">
+				<SaveImage url={image} />
+			</div>
 		</CardShell>
 	);
 }
 
-/** A screenshot or QR code with a field for a code (sent as a message) and "open live view". */
+/** A screenshot or QR code with a field for a code (sent as a message), "save image" and "open live view". */
 export function VerificationCard({ image, text, onCode, threadId }: { image: string; text?: string; onCode?: (code: string) => void; threadId?: string }) {
 	const { t } = useTranslation("chat");
 	const [code, setCode] = useState("");
@@ -47,11 +51,14 @@ export function VerificationCard({ image, text, onCode, threadId }: { image: str
 					</Button>
 				</form>
 			)}
-			<Button asChild variant="outline" size="sm" className="mt-2 h-8">
-				<Link to={threadId ? `/browser?thread=${encodeURIComponent(threadId)}` : "/browser"}>
-					<MonitorPlay /> {t("cards.verification.liveView")}
-				</Link>
-			</Button>
+			<div className="mt-2 flex flex-wrap gap-2">
+				<SaveImage url={image} />
+				<Button asChild variant="outline" size="sm" className="h-8">
+					<Link to={threadId ? `/browser?thread=${encodeURIComponent(threadId)}` : "/browser"}>
+						<MonitorPlay /> {t("cards.verification.liveView")}
+					</Link>
+				</Button>
+			</div>
 		</CardShell>
 	);
 }

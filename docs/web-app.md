@@ -13,6 +13,8 @@ One rule for every notifier, applied by Reelix's dispatcher (`docs/plugins.md` Â
 
 A notification shows the Inbox item's title and a short body. Tapping it opens that item in the Inbox, where it is answered. iOS web notifications have no answer buttons and no pictures, so Telegram remains the way to answer without opening anything.
 
+Every picture Reelix shows the owner (a QR code, a screenshot, a captcha, in the Inbox or in chat) has a **Save image** button. Where the browser can share files (iOS, Android) it opens the share sheet, whose *Save Image* puts it in Photos; elsewhere it downloads the file. This is how a QR code shown on the phone is scanned with that same phone: an app that scans from the photo album, or the Photos app itself, reads it from there.
+
 The icon's badge is the number of open Inbox items. It is set by each notification and corrected whenever the app is open. Notifications for items already handled are removed when the app next opens: iOS does not allow a silent push to remove them earlier.
 
 ## How it works
