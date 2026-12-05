@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FolderCheck, FolderInput, FolderSearch, Library, Rss, Search, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Poster } from "../components/common/Poster";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState } from "../components/common/States";
@@ -57,8 +57,21 @@ function MediaCard({ t, followed, play }: { t: Item; followed?: boolean; play?: 
 export function LibraryScreen() {
 	const { t: tr } = useTranslation(["library", "common"]);
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList });
-	const [cls, setCls] = useState("all");
-	const [q, setQ] = useState("");
+	// In the address, so going back to the Library returns to the same tab and filter (docs/web-app.md, "Touch and the Home Screen app").
+	const [params, setParams] = useSearchParams();
+	const cls = params.get("tab") ?? "all";
+	const q = params.get("q") ?? "";
+	const setParam = (k: string, v: string, none: string) =>
+		setParams(
+			(p) => {
+				if (v === none) p.delete(k);
+				else p.set(k, v);
+				return p;
+			},
+			{ replace: true },
+		);
+	const setCls = (v: string) => setParam("tab", v, "all");
+	const setQ = (v: string) => setParam("q", v, "");
 	const [showUntracked, setShowUntracked] = useState(false);
 	const follows = useFollows();
 	const short = useShortPath();

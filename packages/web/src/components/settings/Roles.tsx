@@ -123,7 +123,7 @@ export function RoleTable({ draft, status, onEdit }: { draft: ConfigDraft; statu
  * Save saves the page's form; Cancel puts the role back as it was when the sheet opened.
  */
 export function RoleSheet({ role, draft, models, onClose }: { role?: Role; draft: ConfigDraft; models: string[]; onClose: () => void }) {
-	const { t } = useTranslation("settings");
+	const { t } = useTranslation(["settings", "common"]);
 	const [before, setBefore] = useState<{ role: Role; value: unknown }>();
 	if (role && before?.role !== role) setBefore({ role, value: draft.get(path(role)) });
 	const value = role ? ((draft.get(path(role)) as string[] | undefined) ?? []) : [];

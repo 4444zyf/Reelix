@@ -90,9 +90,18 @@ export function getInbox(app: Reelix, id: string): InboxItem | undefined {
 	return r ? rowToItem(r) : undefined;
 }
 
-export function listInbox(app: Reelix, opts: { status?: string; limit?: number } = {}): InboxItem[] {
+/** The sender as the owner reads it (#25): a conversation's or a job's name, not the raw thread or run id; a plugin's id. */
+function sourceName(app: Reelix, source: string | null): string | null {
+	const [, kind, id] = /^(\w+):(.+)$/.exec(source ?? "") ?? [];
+	if (!kind) return source;
+	const thread = kind === "agent" ? "SELECT name FROM threads WHERE id = ?" : kind === "job" ? "SELECT name FROM threads WHERE job_run_id = ? ORDER BY created_at LIMIT 1" : undefined;
+	if (thread) return (app.db.prepare(thread).get(id) as { name: string } | undefined)?.name ?? source;
+	return kind === "plugin" ? id : source;
+}
+
+export function listInbox(app: Reelix, opts: { status?: string; limit?: number } = {}): (InboxItem & { source_name: string | null })[] {
 	const rows = opts.status === "all" ? app.db.prepare("SELECT * FROM inbox ORDER BY created_at DESC LIMIT ?").all(opts.limit ?? 100) : app.db.prepare("SELECT * FROM inbox WHERE status = ? ORDER BY created_at DESC LIMIT ?").all(opts.status ?? "open", opts.limit ?? 100);
-	return rows.map(rowToItem);
+	return rows.map((r: any) => ({ ...rowToItem(r), source_name: sourceName(app, r.source) }));
 }
 
 /** The owner, directly or on their paired chat channel. */

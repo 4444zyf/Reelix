@@ -9,6 +9,7 @@ import { cn } from "../lib/utils";
 import { BottomNav } from "./BottomNav";
 import { NAV, currentHref } from "./nav";
 import { Sidebar, usePluginScreens, useStatus } from "./Sidebar";
+import { useSwipeBack } from "./swipe-back";
 
 const DESKTOP = "(min-width: 768px)";
 const COLLAPSED = "reelix.sidebar.collapsed";
@@ -125,6 +126,8 @@ export function Layout() {
 			}
 			return !c;
 		});
+
+	useSwipeBack();
 
 	// "Ask about this": a dock on desktop, the Chat screen on a phone.
 	useEffect(() => {

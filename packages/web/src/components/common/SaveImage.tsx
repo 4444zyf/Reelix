@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "../../hooks/use-toast";
+import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 
 /** The file name for a picture: the workspace file's own name when the URL names one. */

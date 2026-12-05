@@ -47,8 +47,8 @@ export function startFollows({ app, host, jobs }: { app: Reelix; host: AgentHost
 		const payload = e.item?.payload ?? {};
 		const flow = payload.adoptScan ? { key: "adopt", scan: payload.adoptScan as string } : payload.registerScan ? { key: "register", scan: payload.registerScan as string } : undefined;
 		if (!flow) return;
-		// Options are in the owner's language: the first one is "approve all confident".
-		if (e.item.answer === e.item.options?.[0] || /approve/i.test(e.item.answer ?? "")) {
+		// Options are in the owner's language: with two, the first is "approve all confident"; with nothing confident only "review" is offered.
+		if ((e.item.options?.length > 1 && e.item.answer === e.item.options[0]) || /approve/i.test(e.item.answer ?? "")) {
 			const confident = (rows: { n: number; confident: boolean; status: string }[]) => rows.filter((r) => r.confident && r.status === "pending").map((r) => r.n);
 			if (flow.key === "adopt") void adoptApply(app, flow.scan, confident(getScan(app, flow.scan).rows)).catch((err) => console.error("adopt", errorMessage(err)));
 			else {
