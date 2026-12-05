@@ -337,7 +337,7 @@ defineOperation({
 	async run(ctx, i) {
 		const s = await registerScan(ctx.app, { limit: i.limit });
 		if (i.notify !== false && s.rows.length) {
-			addInbox(ctx.app, { kind: "plan", title: tr(ctx.app, "register.title", { count: s.rows.length }), body: tr(ctx.app, "register.body", { confident: s.rows.filter((r) => r.confident).length, unsure: s.rows.filter((r) => !r.confident).length }), payload: { registerScan: s.id }, options: [tr(ctx.app, "register.approveAll"), tr(ctx.app, "register.reviewInChat")], dedupeKey: `register:${s.id}` });
+			addInbox(ctx.app, { kind: "plan", title: tr(ctx.app, "register.title", { count: s.rows.length }), body: tr(ctx.app, "register.body", { confident: s.rows.filter((r) => r.confident).length, unsure: s.rows.filter((r) => !r.confident).length }), payload: { registerScan: s.id }, options: [...(s.rows.some((r) => r.confident) ? [tr(ctx.app, "register.approveAll")] : []), tr(ctx.app, "register.reviewInChat")], dedupeKey: `register:${s.id}` });
 		}
 		return s;
 	},

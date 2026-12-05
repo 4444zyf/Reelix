@@ -38,6 +38,16 @@ Settings explains which step is missing on the device in use: HTTPS, installing 
 
 An installed iOS app keeps its own sign-in, separate from Safari, so the owner signs in once more inside it.
 
+## Touch and the Home Screen app
+
+The app is used with a finger as much as a mouse, and on iOS from the Home Screen, where Safari's own gestures are gone. Rules every screen follows (#25):
+
+- **Menus open on the tap, not on the touch.** A menu (More in the bottom bar, Play's player choice, a conversation's ⋯) opens on a finger's *tap*, as a button does; a mouse still opens it on press. Menus do not lock the rest of the page while open, so a dialog opened from one cannot leave the page unresponsive when both close.
+- **Text fields are at least 16px on touch screens.** iOS zooms the whole app into a smaller field when it takes focus and stays zoomed. Pinch zoom is never turned off.
+- **Taps are answered at once.** Double-tap-to-zoom is off for the app (`touch-action: manipulation`), so a tap does not wait to see whether a second one follows; pinch zoom still works.
+- **Swipe back.** In the installed iOS app a swipe right from the screen's left edge goes back, as Safari's does: only when there is an in-app page to go back to, never while a dialog, sheet or menu is open, and only from the edge, so carousels and scrolling work as usual. The visible Back buttons stay.
+- **Going back restores the page.** Each screen remembers its scroll position per history entry, and the Library keeps its tab and filter in the address, so going back (by swipe or Back button) returns to the same place.
+
 ## Playing: one tap into Infuse, Swiftfin or Jellyfin
 
 Asked for by the owner on 2026-11-18: jump to the specific video, in one click from the library or from chat ("I want to watch…"). The links come from the players (`reelix:player@1`, [plugins.md](plugins.md) §7.9); the built-in plugin `players` has the three below. They are offered in the order of the setting `players` (Settings → Connections → Media server), and a player not in that list comes after.

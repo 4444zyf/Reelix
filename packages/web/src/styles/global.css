@@ -206,6 +206,23 @@ body {
   overscroll-behavior: none;
 }
 
+/* No double-tap zoom, so a tap is answered at once instead of waiting for a second one; pinch zoom stays (#25). */
+html {
+  touch-action: manipulation;
+}
+
+/* iOS zooms the whole app into a text field under 16px when it takes focus, and stays zoomed (#25). Outside the
+ * layers, so it wins over a field's text-sm. */
+@supports (-webkit-touch-callout: none) {
+  @media (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }

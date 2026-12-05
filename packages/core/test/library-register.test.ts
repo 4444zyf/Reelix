@@ -200,3 +200,16 @@ test("register: the media server's ids and paths identify a folder whose name sa
 		await w.close();
 	}
 });
+
+test("register: with no confident row the Inbox plan offers only a review, not an approval of nothing (#25)", async () => {
+	const w = await world();
+	try {
+		touch(join(w.library, "Movies", "zzqx nothing known", "zzqx.mkv"), 4096);
+		const scan = await w.run("library.register.scan", {});
+		assert.ok(scan.rows.length > 0 && scan.rows.every((r: any) => !r.confident));
+		const plan = w.app.db.prepare("SELECT options_json FROM inbox WHERE json_extract(payload_json, '$.registerScan') = ?").get(scan.id) as { options_json: string };
+		assert.deepEqual(JSON.parse(plan.options_json), ["Review in chat"]);
+	} finally {
+		await w.close();
+	}
+});

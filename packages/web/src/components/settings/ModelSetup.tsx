@@ -142,7 +142,7 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 						<div className="space-y-2 rounded-md border border-line p-3">
 							<p className="text-sm font-medium">{t("setup.providerTitle")}</p>
 							<p className="text-xs text-muted-foreground">{t("setup.providerHelp")}</p>
-							<Providers compact />
+							<Providers />
 						</div>
 						<div className="space-y-2 rounded-md border border-line p-3">
 							<p className="text-sm font-medium">{t("setup.magpieTitle")}</p>

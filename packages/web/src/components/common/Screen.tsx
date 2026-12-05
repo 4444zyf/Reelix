@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router";
 import { cn } from "../../lib/utils";
 
 /**
@@ -8,6 +9,8 @@ import { cn } from "../../lib/utils";
 /** Scroll positions where the header compacts and expands again (px). */
 const ENTER = 48;
 const EXIT = 12;
+/** Scroll positions by history entry, so going back returns to the same place (docs/web-app.md, "Touch and the Home Screen app"). */
+const positions = new Map<string, number>();
 
 export function Screen({
 	title,
@@ -26,6 +29,9 @@ export function Screen({
 	className?: string;
 	back?: ReactNode;
 }) {
+	const { key } = useLocation();
+	const entry = useRef(key);
+	entry.current = key;
 	const ref = useRef<HTMLDivElement>(null);
 	const header = useRef<HTMLDivElement>(null);
 	const [scrolled, setScrolled] = useState(false);
@@ -52,11 +58,33 @@ export function Screen({
 		ro.observe(h);
 		return () => ro.disconnect();
 	}, []);
+	// Back to where this history entry was left, once its content is tall enough; a touch or a wheel stops it.
+	useEffect(() => {
+		const el = ref.current;
+		const want = positions.get(key);
+		if (!el || !want) return;
+		let frames = 0;
+		let id = 0;
+		const step = () => {
+			el.scrollTop = want;
+			if (Math.abs(el.scrollTop - want) > 1 && ++frames < 120) id = requestAnimationFrame(step);
+		};
+		const stop = () => cancelAnimationFrame(id);
+		step();
+		el.addEventListener("touchstart", stop, { passive: true });
+		el.addEventListener("wheel", stop, { passive: true });
+		return () => {
+			stop();
+			el.removeEventListener("touchstart", stop);
+			el.removeEventListener("wheel", stop);
+		};
+	}, [key]);
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
 		// Two thresholds, so a small scroll back and forth at one of them does not toggle the header.
 		const on = () => {
+			positions.set(entry.current, el.scrollTop);
 			// Anything scrolled under the header must not show through it, compact or not (#20).
 			setCovered(el.scrollTop > 0);
 			setScrolled((was) => (was ? el.scrollTop > EXIT : el.scrollTop > ENTER));

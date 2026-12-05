@@ -59,7 +59,7 @@ The conflict names the other folder or title, so the owner or the agent can deci
 
 ### 2. Review
 
-`library.register.scan` (from the Library or the agent) puts one **Inbox plan** in the Inbox, like adoption: "Register 145 existing library folders: 120 can be registered now; 25 need a decision", with the options **Approve all confident** and **Review in chat**. Approving registers the confident rows; reviewing opens a chat thread where the agent goes through the uncertain rows with the owner.
+`library.register.scan` (from the Library or the agent) puts one **Inbox plan** in the Inbox, like adoption: "Register 145 existing library folders: 120 can be registered now; 25 need a decision", with the options **Approve all confident** and **Review in chat** (only **Review in chat** when no row is confident). Approving registers the confident rows; reviewing opens a chat thread where the agent goes through the uncertain rows with the owner.
 
 The web app has the review table at `/library/register`, opened from the Library's untracked-folders box: the same screen as adoption, with the confident rows ticked, each row's folder, title, how it was identified (`how`: `media_server`, `nfo`, `tag`, `name_year`, or `settled` for a title set by hand), its files, problems and conflict, "Set title" for an uncertain row, and "Ask" to take a row to chat. The Library's untracked-folders box links there ("Match and register them"), instead of asking the agent to "adopt" them.
 

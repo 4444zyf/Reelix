@@ -112,10 +112,10 @@ function InboxItemView({ item }: { item: InboxItem }) {
 					<span>{t(`inbox.kind.${item.kind}` as "inbox.kind.question", { defaultValue: item.kind })}</span>
 					<span aria-hidden>·</span>
 					<time dateTime={item.created_at}>{timeAgo(item.created_at)}</time>
-					{item.source && (
+					{item.source_name && (
 						<>
 							<span aria-hidden>·</span>
-							<span>{t("inbox.from", { source: item.source })}</span>
+							<span>{t("inbox.from", { source: item.source_name })}</span>
 						</>
 					)}
 				</p>
@@ -221,7 +221,7 @@ function InboxRow({ item, selected, onSelect }: { item: InboxItem; selected: boo
 					<Icon className="size-4" />
 				</span>
 				<span className="min-w-0">
-					{item.source && <span className="block truncate text-xs text-muted-foreground">{item.source}</span>}
+					{item.source_name && <span className="block truncate text-xs text-muted-foreground">{item.source_name}</span>}
 					<span className={cn("block truncate", open ? "font-semibold" : "font-medium text-muted-foreground")}>{item.title}</span>
 					<span className="block truncate text-sm text-muted-foreground">{item.answer ? t("inbox.answer", { answer: item.answer }) : snippet(item)}</span>
 				</span>
@@ -256,9 +256,9 @@ export function InboxScreen() {
 	}, [wanted, status, data]);
 
 	const items = data ?? [];
-	const sources = useMemo(() => [...new Set(items.map((it) => it.source).filter((s): s is string => !!s))].sort(), [items]);
+	const sources = useMemo(() => [...new Set(items.map((it) => it.source_name).filter((s): s is string => !!s))].sort(), [items]);
 	const q = query.trim().toLowerCase();
-	const shown = items.filter((it) => (!kinds.size || kinds.has(it.kind)) && (!source || it.source === source) && (!q || [it.title, it.summary, it.body, it.source, it.answer].some((x) => x?.toLowerCase().includes(q))));
+	const shown = items.filter((it) => (!kinds.size || kinds.has(it.kind)) && (!source || it.source_name === source) && (!q || [it.title, it.summary, it.body, it.source_name, it.answer].some((x) => x?.toLowerCase().includes(q))));
 	const filtering = !!q || kinds.size > 0 || !!source;
 	const groups = [
 		{ id: "needsYou" as const, items: shown.filter(needsYou) },
@@ -296,7 +296,7 @@ export function InboxScreen() {
 					<Select value={source} onValueChange={setSource} aria-label={t("inbox.fromLabel")} className="w-auto max-w-56" options={[{ value: "", label: t("inbox.fromAnyone") }, ...sources.map((s) => ({ value: s, label: t("inbox.from", { source: s }) }))]} />
 				)}
 			</div>
-			<div role="group" aria-label={t("inbox.kindLabel")} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6">
+			<div role="group" aria-label={t("inbox.kindLabel")} className="flex flex-wrap gap-1.5">
 				{KINDS.filter((k) => count(k) || kinds.has(k)).map((k) => {
 					const Icon = ICONS[k]!;
 					return (

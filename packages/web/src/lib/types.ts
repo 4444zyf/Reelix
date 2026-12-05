@@ -176,7 +176,8 @@ export type InboxItem = {
 	options: string[];
 	image_path?: string | null;
 	payload?: unknown;
-	source?: string | null;
+	/** The sender as the owner reads it: a conversation's or job's name, a plugin's id (docs/api.md). */
+	source_name?: string | null;
 	job_run_id?: string | null;
 	status: "open" | "answered" | "dismissed" | string;
 	answer?: string | null;

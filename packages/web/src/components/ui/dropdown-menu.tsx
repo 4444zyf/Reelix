@@ -3,8 +3,54 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { ChevronRight, Circle } from "lucide-react";
 import { cn } from "../../lib/utils";
 
-const DropdownMenu = DropdownMenuPrimitive.Root;
-const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
+/** Flips the menu open or shut; the trigger calls it for a finger's tap. */
+const Toggle = React.createContext<() => void>(() => {});
+
+/**
+ * Not modal: a modal menu puts `pointer-events: none` on the page while open, and a dialog opened from one of its
+ * items could leave it there when both close, so nothing on the page answered taps any more (#25).
+ */
+function DropdownMenu(props: Omit<React.ComponentProps<typeof DropdownMenuPrimitive.Root>, "open" | "defaultOpen" | "onOpenChange" | "modal">) {
+  const [open, setOpen] = React.useState(false);
+  const toggle = React.useCallback(() => setOpen((o) => !o), []);
+  return (
+    <Toggle.Provider value={toggle}>
+      <DropdownMenuPrimitive.Root {...props} open={open} onOpenChange={setOpen} modal={false} />
+    </Toggle.Provider>
+  );
+}
+
+/**
+ * Radix opens a menu on the pointer's press. A finger's press on iOS is not yet a tap (it may become a scroll or a
+ * zoom), and the menu failed to open (#25): a touch or a pen opens it on the click instead, as a button does. A mouse
+ * still opens it on press, and the keyboard as before.
+ */
+const DropdownMenuTrigger = React.forwardRef<
+  React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
+>(({ onPointerDown, onClick, ...props }, ref) => {
+  const toggle = React.useContext(Toggle);
+  const touch = React.useRef(false);
+  return (
+    <DropdownMenuPrimitive.Trigger
+      ref={ref}
+      {...props}
+      onPointerDown={(e) => {
+        onPointerDown?.(e);
+        touch.current = e.pointerType !== "mouse";
+        // Radix skips its own press handler for a handled event.
+        if (touch.current) e.preventDefault();
+      }}
+      onClick={(e) => {
+        onClick?.(e);
+        if (!touch.current) return;
+        touch.current = false;
+        toggle();
+      }}
+    />
+  );
+});
+DropdownMenuTrigger.displayName = DropdownMenuPrimitive.Trigger.displayName;
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 
