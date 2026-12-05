@@ -141,10 +141,12 @@ export function Layout() {
 		if (onChat) setDockOpen(false);
 	}, [onChat, setDockOpen]);
 
+	// The top padding keeps titles below the iPhone's status bar, which a dark theme draws the page under (#27); the
+	// ambient background paints the padding too, so it runs to the top edge.
 	// Relative, like each scroller inside: an absolute element (a screen reader's label) must not lengthen the document,
 	// or jumping to a part of a page scrolls the whole shell off the window (#17).
 	return (
-		<div className="ambient relative flex h-dvh w-full overflow-hidden">
+		<div className="ambient relative flex h-dvh w-full overflow-hidden pt-[env(safe-area-inset-top,0px)]">
 			<div className="hidden shrink-0 md:block">
 				<Sidebar collapsed={collapsed} onToggle={toggleSidebar} current={current} />
 			</div>

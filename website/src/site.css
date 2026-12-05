@@ -77,8 +77,9 @@ svg.solid { fill: currentColor; stroke: none; }
 
 /* Top bar */
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 2rem; padding: 0.85rem clamp(1rem, 4vw, 3rem); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); background: color-mix(in srgb, var(--bg) 78%, transparent); border-bottom: 1px solid var(--line); }
-.brand { font: 700 1.5rem/1 var(--display); letter-spacing: -0.02em; }
+.brand { display: inline-flex; align-items: center; font: 700 1.5rem/1 var(--display); letter-spacing: -0.02em; }
 .brand i { color: var(--primary); font-style: normal; }
+.brand img { width: 2rem; height: 2rem; margin-right: 0.5rem; border-radius: 0.5rem; }
 .links { display: flex; gap: 1.75rem; font-size: 0.9rem; color: var(--muted); margin-right: auto; }
 .links a:hover, .foot nav a:hover { color: var(--fg); }
 .tools { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }

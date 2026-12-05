@@ -59,6 +59,7 @@ export function render(t: Strings, lang: Lang): string {
 <meta property="og:image" content="${base}assets/shots/${lang}/marquee/chat.webp">
 <meta name="theme-color" content="#0c0a08">
 <link rel="icon" href="${base}assets/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="${base}assets/icon.png">
 ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${HTML_LANG[l]}" href="${href(l)}">`).join("\n")}
 <link rel="preload" href="${base}fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${base}site.css">
@@ -68,7 +69,7 @@ ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${
 <div class="ambient" aria-hidden="true"></div>
 
 <header class="top">
-	<a class="brand" href="${base}">Reelix<i>.</i></a>
+	<a class="brand" href="${base}"><img src="${base}assets/icon.png" alt="" width="32" height="32">Reelix<i>.</i></a>
 	<nav class="links" aria-label="${e(t.nav.start)}">
 		<a href="#loop">${e(t.nav.loop)}</a>
 		<a href="#agent">${e(t.nav.agent)}</a>

@@ -206,6 +206,17 @@ body {
   overscroll-behavior: none;
 }
 
+/* Launched in a dark theme, iOS draws the page under a status bar with white text until the next launch (#27). After a
+ * switch to a light theme (Paper, or an installed theme on it) a dark strip stays behind that text so it stays readable. */
+:root[data-status-bar="translucent"]:is([data-theme="paper"], [data-base="paper"]) body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 200;
+  height: env(safe-area-inset-top, 0px);
+  background: #0c0a08;
+}
+
 /* No double-tap zoom, so a tap is answered at once instead of waiting for a second one; pinch zoom stays (#25). */
 html {
   touch-action: manipulation;
