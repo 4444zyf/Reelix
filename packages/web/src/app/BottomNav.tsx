@@ -20,7 +20,10 @@ const MORE = [
 	{ key: "settings" as const, href: "/settings", icon: Settings },
 ];
 
-/** Phone navigation: leads with Chat and Inbox (design §7.1). `current`: the href of the nav entry the page belongs to. */
+/**
+ * Phone navigation: leads with Chat and Inbox (design §7.1). `current`: the href of the nav entry the page belongs to.
+ * The foot of the shell's column, not fixed over the page, and hidden while the keyboard is open (#28).
+ */
 export function BottomNav({ current }: { current?: string }) {
 	const { t } = useTranslation("nav");
 	const { data: status } = useStatus();
@@ -30,7 +33,7 @@ export function BottomNav({ current }: { current?: string }) {
 	const cls = (active: boolean) => cn("relative flex flex-1 flex-col items-center justify-center gap-1 rounded-md px-2 py-2 text-xs font-medium transition-colors", active ? "text-primary" : "text-muted-foreground");
 	const item = (active: boolean) => cn("cursor-pointer", active && "bg-accent font-semibold text-accent-foreground");
 	return (
-		<div className="pb-safe fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:hidden">
+		<div data-bottom-nav className="pb-safe z-40 shrink-0 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:hidden">
 			<nav className="flex h-16 items-center justify-around px-1" aria-label={t("mainNav")}>
 				{MAIN.map((m) => (
 					<Link key={m.href} to={m.href} aria-current={current === m.href ? "page" : undefined} className={cls(current === m.href)}>
