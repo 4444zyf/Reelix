@@ -14,8 +14,11 @@ import { ModelRouter, ModelsUnavailable, classifyFailure, modelTestOperation } f
  * the reason recorded with each fallback, never a model outside the role's list, and `model.test`.
  */
 
-/** A stand-in for pi's model runtime: models answer by a script, keyed by "provider/id". */
-function fakeRuntime(script: Record<string, () => string | Error>, defaults: string[] = []) {
+/**
+ * A stand-in for pi's model runtime: models answer by a script, keyed by "provider/id". An answer is
+ * the text, an Error, or `{ text, responseModel }` for a provider that names the model it really used.
+ */
+function fakeRuntime(script: Record<string, () => string | Error | { text: string; responseModel: string }>, defaults: string[] = []) {
 	const calls: string[] = [];
 	const model = (spec: string) => ({ provider: spec.split("/")[0], id: spec.split("/").slice(1).join("/") });
 	return {
@@ -27,7 +30,8 @@ function fakeRuntime(script: Record<string, () => string | Error>, defaults: str
 			calls.push(spec);
 			const r = script[spec]!();
 			if (r instanceof Error) return { stopReason: "error", errorMessage: r.message, content: [] };
-			return { stopReason: "stop", content: [{ type: "text", text: r }], usage: { totalTokens: 10, cost: { total: 0.0001 } } };
+			const { text, responseModel } = typeof r === "string" ? { text: r, responseModel: undefined } : r;
+			return { stopReason: "stop", responseModel, content: [{ type: "text", text }], usage: { totalTokens: 10, cost: { total: 0.0001 } } };
 		},
 	};
 }
@@ -105,6 +109,30 @@ test("model router: the reason is recorded with each failed model, the answer na
 	}
 });
 
+/**
+ * A gateway can answer with a model other than the one asked for, and then the test must not look
+ * like the model chosen worked (docs/models.md, docs/api.md: `served`).
+ */
+test("model.test: the model the provider says it used, when that is not the one asked for", async () => {
+	const { app } = tempApp();
+	const rt = fakeRuntime({ "gw/big": () => ({ text: "Hello!", responseModel: "small-cheap" }), "gw/plain": () => ({ text: "Hello!", responseModel: "plain" }) });
+	const router = new ModelRouter(app, () => rt);
+	app.operations.add(modelTestOperation(router));
+	try {
+		app.setConfig("models.roles", roles({ chat: ["gw/big"] }));
+		const swapped = await runOperation(app, "model.test", {}, { actor: "owner:web" });
+		assert.equal((swapped.output as any).served, "small-cheap");
+		assert.match(swapped.text, /gw\/big \(answered by small-cheap\) answered in/);
+
+		// The same id back is not a swap, so nothing is said.
+		app.setConfig("models.roles", roles({ chat: ["gw/plain"] }));
+		const same = await runOperation(app, "model.test", {}, { actor: "owner:web" });
+		assert.equal((same.output as any).served, undefined);
+	} finally {
+		app.close();
+	}
+});
+
 test("model.test: the answer, the model and the time; a failure comes back with its class", async () => {
 	const { app } = tempApp();
 	const rt = fakeRuntime({ "a/expired": () => new Error("401 Unauthorized: token has expired"), "b/good": () => " Hello! " });
@@ -116,6 +144,7 @@ test("model.test: the answer, the model and the time; a failure comes back with 
 		const o = ok.output as any;
 		assert.deepEqual([o.ok, o.role, o.model, o.answer], [true, "chat", "b/good", "Hello!"]);
 		assert.equal(typeof o.ms, "number");
+		assert.equal(o.served, undefined, "the model asked for is the one that answered");
 		assert.deepEqual(o.skipped.map((f: any) => [f.model, f.class, f.action]), [["a/expired", "signed_out", "reconnect"]]);
 		assert.match(ok.text, /b\/good answered in [\d.]+ s: Hello!/);
 		assert.equal(app.db.prepare("SELECT tokens FROM spend WHERE scope = 'chat'").get()!.tokens, 10, "counted as chat");

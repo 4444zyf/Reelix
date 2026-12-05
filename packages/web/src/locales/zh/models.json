@@ -29,6 +29,7 @@
 		"button": "测试",
 		"running": "正在测试…",
 		"answered": "{{model}} 用了 {{seconds}} 秒回答：",
+		"served": "服务商报告实际使用的是 {{model}}。",
 		"noAnswer": "没有模型回答（{{seconds}} 秒）。",
 		"failed": "无法进行测试"
 	},

@@ -47,7 +47,7 @@ What is recorded, and where the owner sees it:
 - **Background jobs.** The job record (`job_runs.models_json`) keeps the model that did the work and the models that failed before it, each with its class; the Activity screen shows them under the run. A job that waits for Reelix's own daily limit records a `budget` failure with the time it resumes.
 - **Direct calls.** The answer names the models skipped on the way (`skipped`); when none answers, the pause carries each model's failure.
 
-**Test.** `model.test { role? }` asks a role's models one short question (default the chat role) and returns the answer, the model that gave it, how long it took and any failures with their class ([api.md](api.md)). Settings uses it after connecting a model; a model that answers stops resting.
+**Test.** `model.test { role? }` asks a role's models one short question (default the chat role) and returns the answer, the model that gave it, the model the provider named in its answer when that is not the id asked for (`served`), how long it took and any failures with their class ([api.md](api.md)). Settings uses it after connecting a model; a model that answers stops resting.
 
 ### No model connected
 
@@ -67,6 +67,8 @@ There is no bookkeeping beyond that. Quotas, accounts and smarter routing belong
 Most model providers are unreachable from mainland China without a proxy (design §10, decision H). Each provider can have its own: setting `proxy.models` maps a provider id (as pi knows it: `openai`, `anthropic`, `magpie`…) to `default`, meaning `proxy.default`, or to an address of its own. A provider that is not in the map connects directly. Settings → Proxy shows it as a separate block, Model providers (docs/settings.md).
 
 It covers every model request Reelix makes through pi: conversations and background jobs (the agent's streaming), translation, the glossary and the other one-shot calls. Each request gets a `fetch` that goes through the provider's proxy, and the change applies from the next request, without a restart.
+
+Gemini and Vertex need pi 1.8.0 or newer. Up to 1.7 their adapters refused a `fetch` of ours outright ("Custom fetch is not supported by the Google Generative AI adapter"), so a proxy set for those two broke every request to them instead of being carried; `pi-ai` and `pi-coding-agent` are upgraded together and pinned to the same version: the agent pins its `pi-ai` exactly, so two different versions mean two copies installed, and the requests, which the agent's `ModelRuntime` makes, would go through the copy our proxy never reaches. `packages/server/test/model-proxy.test.ts` holds both ends of this: a Gemini request through a real `ModelRuntime` is carried by a proxy, which fails if the adapter refuses our fetch again or if the runtime loads another copy of pi-ai.
 
 It does not cover what pi does without a request hook: signing in to a provider, refreshing its token, refreshing the model catalogue, and providers that talk over a WebSocket. For those, the container's `HTTPS_PROXY` still applies. Reelix's own address check for magpie (`/v1/models`) uses the same proxy as the magpie provider.
 

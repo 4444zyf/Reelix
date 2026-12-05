@@ -29,6 +29,7 @@
 		"button": "Test",
 		"running": "Testing…",
 		"answered": "{{model}} answered in {{seconds}} s:",
+		"served": "The provider reports it used {{model}}.",
 		"noAnswer": "No model answered ({{seconds}} s).",
 		"failed": "The test could not run"
 	},
