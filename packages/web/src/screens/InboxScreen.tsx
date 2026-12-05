@@ -8,6 +8,7 @@ import { PluginProposalCard } from "../components/settings/PluginInstall";
 import { AskAbout } from "../components/common/AskAbout";
 import { StateBadge } from "../components/common/Badge";
 import { Markdown } from "../components/common/Markdown";
+import { SaveImage } from "../components/common/SaveImage";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
@@ -125,9 +126,12 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			{proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
 			{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
 			{item.image_path && (
-				<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer" className="block">
-					<img src={fileUrl(item.image_path)} alt="" className="max-h-80 max-w-full rounded-lg border border-line bg-white" />
-				</a>
+				<div className="space-y-2">
+					<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer" className="block">
+						<img src={fileUrl(item.image_path)} alt="" className="max-h-80 max-w-full rounded-lg border border-line bg-white" />
+					</a>
+					<SaveImage url={fileUrl(item.image_path)} />
+				</div>
 			)}
 			{item.answer && (
 				<p className="flex items-center gap-1.5 text-sm text-success">

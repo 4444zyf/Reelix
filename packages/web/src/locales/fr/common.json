@@ -69,5 +69,9 @@
 		"separator": "Tapez le nombre sans séparateurs ni espaces.",
 		"notNumber": "Tapez un nombre, par exemple 2,5.",
 		"notWhole": "Tapez un nombre entier, par exemple 30."
+	},
+	"image": {
+		"save": "Enregistrer l’image",
+		"saveFailed": "L’image n’a pas pu être enregistrée."
 	}
 }
