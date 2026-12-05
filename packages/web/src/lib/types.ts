@@ -197,7 +197,7 @@ export type ModelFailure = {
 
 /** `model.test`. */
 export type ModelTestResult =
-	| { ok: true; role: string; model: string; answer: string; ms: number; skipped: ModelFailure[] }
+	| { ok: true; role: string; model: string; served?: string; answer: string; ms: number; skipped: ModelFailure[] }
 	| { ok: false; role: string; ms: number; failures: ModelFailure[]; message: string };
 
 export type Status = {

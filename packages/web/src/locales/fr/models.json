@@ -29,6 +29,7 @@
 		"button": "Tester",
 		"running": "Test en cours…",
 		"answered": "{{model}} a répondu en {{seconds}} s :",
+		"served": "Le fournisseur indique avoir utilisé {{model}}.",
 		"noAnswer": "Aucun modèle n'a répondu ({{seconds}} s).",
 		"failed": "Le test n'a pas pu être lancé"
 	},

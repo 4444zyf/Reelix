@@ -19,7 +19,8 @@ const STATUS_REFRESH_MS = 3000;
 
 /**
  * Test a role: one short call through its models (`model.test`), showing the answer, the model that
- * gave it and the time, or why each model failed. `onResult`: told of each finished test.
+ * gave it, the model the provider says it used when that differs, and the time, or why each model
+ * failed. `onResult`: told of each finished test.
  */
 export function ModelTest({ role = "chat", disabled, onResult, className }: { role?: string; disabled?: boolean; onResult?: (r: ModelTestResult) => void; className?: string }) {
 	const { t } = useTranslation("models");
@@ -53,6 +54,7 @@ export function ModelTest({ role = "chat", disabled, onResult, className }: { ro
 						<FallbackNote key={i} failure={f} to={result.model} />
 					))}
 					<p className="text-xs text-muted-foreground">{t("test.answered", { model: modelLabel(result.model), seconds })}</p>
+					{result.served && <p className="text-xs text-muted-foreground">{t("test.served", { model: result.served })}</p>}
 					<p className="whitespace-pre-wrap break-words">{result.answer}</p>
 				</div>
 			)}

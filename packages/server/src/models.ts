@@ -92,8 +92,14 @@ export class ModelsUnavailable extends TranslationPaused {
 	}
 }
 
-/** What a direct call answered, and the role's models that failed before it. */
-type RoutedAnswer = ModelAnswer & { skipped: ModelFailure[] };
+/**
+ * What a direct call answered, and the role's models that failed before it. `served`: the model the
+ * provider named in its answer, when that is not the id asked for. A gateway answering with another
+ * model shows up here; so does a provider resolving an alias to its dated snapshot, which is not a
+ * substitution, so it is reported as what the provider said and not as a warning. Only providers
+ * that name it set it; pi's Google adapters never do.
+ */
+type RoutedAnswer = ModelAnswer & { skipped: ModelFailure[]; served?: string };
 
 /**
  * Which model does a piece of work use (docs/models.md)? Each role has an ordered list; a call
@@ -201,7 +207,9 @@ export class ModelRouter {
 				if (m?.stopReason === "error" || m?.stopReason === "aborted" || !text.trim()) throw new Error(m?.errorMessage || `no answer (${m?.stopReason ?? "empty"})`);
 				recordSpend(this.app, o.scope, m.usage);
 				this.ok(c.spec);
-				return { text, model: c.spec, skipped: failures };
+				// Against the model's own id: `c.spec` carries the provider in front of it, pi's `responseModel` does not.
+				const served = typeof m?.responseModel === "string" && m.responseModel !== c.model.id ? m.responseModel : undefined;
+				return { text, model: c.spec, served, skipped: failures };
 			} catch (e) {
 				if (signal?.aborted) throw new Error("aborted");
 				const failure = this.classify(c.spec, timer.aborted ? `no answer within ${limitS} s (a reasoning model may need its thinking switched off for this role)` : errorMessage(e));
@@ -275,14 +283,14 @@ const TEST_TIMEOUT_S = 60;
 const TEST_INPUT = Type.Object({ role: Type.Optional(Type.Union(MODEL_ROLES.map((r) => Type.Literal(r)), { description: "the role to test (default chat)" })) });
 
 type ModelTestResult =
-	| { ok: true; role: ModelRole; model: string; answer: string; ms: number; skipped: ModelFailure[] }
+	| { ok: true; role: ModelRole; model: string; served?: string; answer: string; ms: number; skipped: ModelFailure[] }
 	| { ok: false; role: ModelRole; ms: number; failures: ModelFailure[]; message: string };
 
 /** `model.test`: one short call through a role, for Settings' Test button and `reelix model test` (docs/api.md). */
 export function modelTestOperation(router: ModelRouter): Operation<typeof TEST_INPUT, ModelTestResult> {
 	return {
 		name: "model.test",
-		summary: "Ask a role's models one short question: the answer, the model that gave it, how long it took, and why any model failed",
+		summary: "Ask a role's models one short question: the answer, the model that gave it (and the one the provider says it used, if different), how long it took, and why any model failed",
 		effect: "read",
 		input: TEST_INPUT,
 		positional: ["role"],
@@ -291,7 +299,7 @@ export function modelTestOperation(router: ModelRouter): Operation<typeof TEST_I
 			const start = Date.now();
 			try {
 				const a = await router.complete(role, "You are checking that a connection works. Reply with one short sentence.", "Say hello.", { scope: ROLE_SCOPE[role], signal: ctx.signal, timeoutS: TEST_TIMEOUT_S });
-				return { ok: true, role, model: a.model, answer: a.text.trim().slice(0, 500), ms: Date.now() - start, skipped: a.skipped };
+				return { ok: true, role, model: a.model, served: a.served, answer: a.text.trim().slice(0, 500), ms: Date.now() - start, skipped: a.skipped };
 			} catch (e) {
 				if (!(e instanceof ModelsUnavailable)) throw e;
 				return { ok: false, role, ms: Date.now() - start, failures: e.failures, message: e.message };
@@ -299,7 +307,7 @@ export function modelTestOperation(router: ModelRouter): Operation<typeof TEST_I
 		},
 		toText: (r) => {
 			const failed = (r.ok ? r.skipped : r.failures).map((f) => `${f.model ?? "pi's default"} failed (${f.class}${f.until ? ` until ${f.until}` : ""}; do: ${f.action}): ${f.message}`);
-			return [r.ok ? `${r.role}: ${r.model} answered in ${(r.ms / 1000).toFixed(1)} s: ${r.answer}` : `${r.role}: no model answered (${(r.ms / 1000).toFixed(1)} s).`, ...failed].join("\n");
+			return [r.ok ? `${r.role}: ${r.model}${r.served ? ` (answered by ${r.served})` : ""} answered in ${(r.ms / 1000).toFixed(1)} s: ${r.answer}` : `${r.role}: no model answered (${(r.ms / 1000).toFixed(1)} s).`, ...failed].join("\n");
 		},
 	};
 }
