@@ -37,6 +37,16 @@
 		"scan": "立即扫描"
 	},
 	"screen": {
-		"title": "已完成的下载"
+		"title": "已完成的下载",
+		"none": "没有做种时间这么长的已完成下载。",
+		"some_one": "{{count}} 个已完成的下载做种时间已足够，可以移除。",
+		"some_other": "{{count}} 个已完成的下载做种时间已足够，可以移除。",
+		"refresh": "重新扫描",
+		"propose": "建议移除",
+		"proposed_one": "已建议移除 {{count}} 个；请在收件箱中决定。",
+		"proposed_other": "已建议移除 {{count}} 个；请在收件箱中决定。",
+		"nothing": "没有可建议的。",
+		"last_one": "上次建议：{{status}}，已移除 {{count}} 个。",
+		"last_other": "上次建议：{{status}}，已移除 {{count}} 个。"
 	}
 }

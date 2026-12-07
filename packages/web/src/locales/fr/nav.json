@@ -41,5 +41,8 @@
 	"plugins": "Plugins",
 	"screenFailed": "L’écran de {{name}} n’a pas pu être affiché.",
 	"screenTitle": "{{title}} — un écran du plugin {{name}}",
-	"openPluginSettings": "Ouvrir Réglages → Plugins"
+	"openPluginSettings": "Ouvrir Réglages → Plugins",
+	"breadcrumb": "Fil d’Ariane",
+	"backTo": "Retour à {{page}}",
+	"pluginSettings": "Réglages de {{name}}"
 }

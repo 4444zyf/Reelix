@@ -1,4 +1,4 @@
-import type { BrowserAction, BrowserResult, BrowserTarget } from "@reelix/plugin";
+import { type BrowserAction, type BrowserResult, type BrowserTarget, OutcomeError } from "@reelix/plugin";
 import type { Page } from "playwright-core";
 
 // ------------------------------------------------------------------ reading a page as structured text
@@ -95,6 +95,22 @@ export async function act(page: Page, a: BrowserAction): Promise<BrowserResult> 
 			const s = await snapshot(page);
 			return done({ snapshot: { text: s.text, elements: s.elements } });
 		}
+		case "download": {
+			const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), click(page, a.target)]);
+			try {
+				const maxBytes = 16 * 1024 * 1024;
+				const chunks: Buffer[] = [];
+				let size = 0;
+				for await (const chunk of await download.createReadStream()) {
+					size += chunk.length;
+					if (size > maxBytes) throw new Error("The download is too large.");
+					chunks.push(chunk);
+				}
+				return done({ bytes: new Uint8Array(Buffer.concat(chunks, size)) });
+			} finally {
+				await download.delete().catch(() => {});
+			}
+		}
 		case "click":
 			await click(page, a.target);
 			await page.waitForLoadState("domcontentloaded").catch(() => {});
@@ -115,7 +131,14 @@ export async function act(page: Page, a: BrowserAction): Promise<BrowserResult> 
 			return done({ image: new Uint8Array(buf) });
 		}
 		case "eval":
-			return done({ value: JSON.parse(JSON.stringify((await page.evaluate(a.expression)) ?? null)) });
+			try {
+				return done({ value: JSON.parse(JSON.stringify((await page.evaluate(a.expression)) ?? null)) });
+			} catch (error) {
+				if (error instanceof Error && /execution context was destroyed|cannot find context with specified id/i.test(error.message)) {
+					throw new OutcomeError({ outcome: "unavailable", message: error.message });
+				}
+				throw error;
+			}
 		default:
 			throw new Error(`unknown action ${JSON.stringify((a as { do?: unknown }).do)}`);
 	}

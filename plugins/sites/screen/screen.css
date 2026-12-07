@@ -1,0 +1,24 @@
+/* Tracker accounts (docs/plugin-pages.md §2): the page kit draws everything; these are only the page's own layout. */
+.summary { margin: 0; color: var(--muted-fg); }
+.quiet-line { margin: 0; padding: 12px 16px; border-radius: var(--radius, 0.5rem); background: var(--surface); color: var(--muted-fg); }
+
+.host { font-family: var(--mono-font, monospace); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.reasons { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.reasons li:first-child { font-size: 0.9375rem; }
+.advice { margin: 0; color: var(--muted-fg); font-size: 0.8125rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ratio { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ratio .rx-stat-label { font-size: 0.8125rem; }
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; padding: 10px 0; border-block: 1px solid var(--line, var(--border)); }
+.figures .rx-stat > b { font-size: 0.875rem; white-space: nowrap; }
+.figures:empty { display: none; }
+.tile .problem { margin: 0; font-size: 0.8125rem; }
+.tile .rx-card-foot { padding-top: 10px; }
+.foot-text { min-width: 0; overflow-wrap: anywhere; }
+
+.site-figures .rx-card { gap: 6px; }
+.facts { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); margin: 0; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, var(--border)); }
+.facts dt { color: var(--muted-fg); }
+.facts dd { margin: 0; text-align: right; }

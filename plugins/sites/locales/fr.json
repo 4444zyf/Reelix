@@ -17,7 +17,9 @@
 		"sites.checkin": "Pointer chaque jour",
 		"sites.checkin_help": "Gagne le bonus du jour là où le site a un pointage. Certains sites interdisent le pointage automatique.",
 		"sites.inactive_days": "Supprime les comptes inactifs après (jours)",
-		"sites.inactive_days_help": "Selon les règles du site ; 0 si vous ne savez pas. Reelix prévient une semaine avant."
+		"sites.inactive_days_help": "Selon les règles du site ; 0 si vous ne savez pas. Reelix prévient une semaine avant.",
+		"sites.search": "Rechercher sur ce site",
+		"sites.search_help": "Utilisez ce compte pour rechercher et télécharger des versions. Vérifiez que le site autorise les recherches automatiques."
 	},
 	"secrets": {
 		"username": "Nom d'utilisateur",
@@ -52,11 +54,13 @@
 		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Voyez le site dans Paramètres → Connexions → Comptes de trackers."
 	},
 	"problem": {
+		"duplicate": "Chaque origine de tracker ne peut apparaître qu’une fois. Supprimez le doublon dans Paramètres → Services → Comptes de trackers.",
 		"credentials": "Le site a refusé le nom d'utilisateur, le mot de passe ou le code.",
 		"no_answer": "Le site a demandé un code ou un captcha et aucune réponse n'est arrivée à temps ; Reelix réessaie à la prochaine visite.",
 		"steps": "Les étapes de connexion n'ont pas marché, et l'assistant n'a pas pu se connecter non plus.",
 		"checkin": "Le pointage n'a pas marché ; Reelix réessaie à la prochaine visite.",
-		"error": "La visite a échoué."
+		"error": "La visite a échoué.",
+		"no_login": "Identifiants à renseigner"
 	},
 	"checks": {
 		"none": "Aucun site de tracker n'est configuré",
@@ -68,6 +72,151 @@
 		"checkin": "Pointage échoué : {{sites}}",
 		"not_visited": "Pas encore visité",
 		"fine_one": "{{count}} compte suivi",
-		"fine_other": "{{count}} comptes suivis"
+		"fine_other": "{{count}} comptes suivis",
+		"search_off": "La recherche est désactivée sur tous les sites pris en charge",
+		"search_failed": "Échec de la recherche sur {{sites}}",
+		"search_limited": "La limite de fréquence retarde le test de recherche",
+		"search_ok": "Test de recherche réussi",
+		"no_login": "Identifiants à renseigner pour {{sites}}"
+	},
+	"screen": {
+		"open_question": "Ouvrir la question",
+		"title": "Comptes de trackers",
+		"visit_all": "Tout visiter maintenant",
+		"visit_now": "Visiter maintenant",
+		"see_site": "Voir la page du site",
+		"open_site": "Ouvrir {{site}}",
+		"summary": {
+			"sites_one": "{{count}} site",
+			"sites_other": "{{count}} sites",
+			"need_one": "{{count}} a besoin de vous",
+			"need_other": "{{count}} ont besoin de vous",
+			"next": "prochaine visite {{when}}"
+		},
+		"needs_title": "À voir ({{count}})",
+		"fine_title": "Pris en charge ({{count}})",
+		"all_fine": "Tout est pris en charge.",
+		"state": {
+			"ok": "OK",
+			"needs": "À voir",
+			"warning": "Avertissement",
+			"visiting": "Visite en cours…",
+			"queued": "Visite en attente…",
+			"not_visited": "Pas encore visité",
+			"off": "Désactivé"
+		},
+		"reason": {
+			"question": "Une question est en attente dans la boîte de réception.",
+			"warned": "Le site a averti le compte.",
+			"ratio_low": "Le ratio est de {{ratio}}, sous {{level}}, où la plupart des sites commencent à avertir.",
+			"below_one": "Le ratio est de {{ratio}}, sous 1.",
+			"new_hnr_one": "Un nouveau H&R sur le compte ({{count}} en tout).",
+			"new_hnr_other": "Un nouveau H&R sur le compte ({{count}} en tout).",
+			"inactive_one": "{{count}} jour avant la limite d'inactivité du site.",
+			"inactive_other": "{{count}} jours avant la limite d'inactivité du site."
+		},
+		"advice": {
+			"credentials": "Vérifiez l'identifiant, le mot de passe et le secret 2FA dans les réglages du plugin (la roue dentée en haut), puis visitez à nouveau.",
+			"no_answer": "La question attend dans la boîte de réception : répondez-y quand la prochaine visite la pose, ou appuyez sur Visiter maintenant et répondez à temps.",
+			"steps": "La page de connexion du site a peut-être changé. Visitez à nouveau ; si l'échec se répète, les étapes sont à corriger.",
+			"error": "Visitez à nouveau ; si l'échec se répète, regardez les vérifications du plugin dans ses réglages.",
+			"no_login": "Saisissez le nom d’utilisateur et le mot de passe dans les réglages ou dans le champ secret, puis sélectionnez Visiter maintenant."
+		},
+		"ratio": "Ratio",
+		"ratio_word": "ratio",
+		"upload": "Envoyé",
+		"download": "Reçu",
+		"bonus": "Bonus",
+		"seeding": "En partage",
+		"hnr": "H&R",
+		"inactivity": "Limite d'inactivité",
+		"days_one": "{{count}} jour",
+		"days_other": "{{count}} jours",
+		"days_left_one": "{{count}} jour avant la limite",
+		"days_left_other": "{{count}} jours avant la limite",
+		"unread_one": "{{count}} non lu",
+		"unread_other": "{{count}} non lus",
+		"last_visit": "Dernière visite",
+		"never": "jamais",
+		"never_visited": "jamais visité",
+		"checked_in_today": "Pointé aujourd'hui",
+		"checkin_off": "pointage désactivé",
+		"no_checkin": "pas de pointage sur ce site",
+		"engine_unknown": "Logiciel pas encore connu",
+		"engine_other": "Autre",
+		"change_hint": "Variation sur les jours conservés",
+		"empty": {
+			"title": "Aucun site de tracker n'est configuré",
+			"body": "Ajoutez un site où vous avez un compte dans les réglages du plugin : la roue dentée en haut."
+		},
+		"not_found": {
+			"title": "Aucun site {{site}}",
+			"body": "Il ne fait pas partie des sites configurés.",
+			"back": "Tous les sites"
+		},
+		"what_is_wrong": "Ce qui ne va pas",
+		"figures_title": "Chiffres",
+		"since": "Variation depuis le {{date}}",
+		"account_title": "Compte",
+		"switches_hint": "Modifiez ces options dans les réglages ou dans le chat.",
+		"state_label": "État",
+		"engine": "Logiciel du site",
+		"user_class": "Classe d'utilisateur",
+		"last_login": "Dernière connexion",
+		"last_checkin": "Dernier pointage",
+		"next_visit": "Prochaine visite",
+		"visit_daily": "Visite quotidienne",
+		"checkin_daily": "Pointage quotidien",
+		"on": "Activé",
+		"off": "Désactivé",
+		"messages": "Messages du site non lus",
+		"days_title": "30 derniers jours",
+		"date": "Date",
+		"visited": "Visité",
+		"checked_in": "Pointé",
+		"no_days": "Aucune visite n'a encore lu les chiffres.",
+		"failed": "Les sites n'ont pas pu être lus.",
+		"retry": "Réessayer",
+		"visit_failed": "La visite n’a pas pu démarrer.",
+		"dismiss": "Fermer",
+		"search_label": "Recherche",
+		"last_search": "Dernière recherche",
+		"search_state": {
+			"search_on": "Recherche activée",
+			"search_off": "Recherche désactivée",
+			"search_ok": "Dernière recherche réussie",
+			"needs_auth": "Reconnectez-vous pour rechercher",
+			"unavailable": "Échec de la dernière recherche"
+		}
+	},
+	"status": {
+		"search_on": "Recherche activée",
+		"search_off": "Recherche désactivée",
+		"search_ok": "Dernière recherche réussie",
+		"needs_auth": "Reconnectez-vous pour rechercher",
+		"unavailable": "Échec de la dernière recherche"
+	},
+	"operations": {
+		"cleanup_title": "Nettoyage du tracker {{site}} en attente",
+		"cleanup_body": "Reelix n’a pas pu terminer la suppression des données enregistrées de ce tracker. Il réessaiera au démarrage de Comptes de trackers.",
+		"changed": "L’entrée du tracker a changé. Vérifiez les paramètres actuels et réessayez.",
+		"address": "Saisissez l’origine HTTP ou HTTPS du site, sans chemin ni identifiants.",
+		"exists": "Ce profil de navigateur est déjà utilisé pour un site.",
+		"change_fields": "Vous pouvez modifier le logiciel, la visite, le pointage, la recherche ou le délai d’inactivité. L’adresse est fixe.",
+		"busy": "Attendez la fin des tâches en cours sur les sites, puis réessayez.",
+		"remove": "Supprimer {{site}}, ses identifiants, ses statistiques et son profil de navigateur enregistré.",
+		"added": "{{site}} a été ajouté. Saisissez {{username}}, {{password}} et, si vous le souhaitez, {{totp}} dans le champ secret. Sélectionnez ensuite Visiter maintenant."
+	},
+	"search": {
+		"field": "Le champ de recherche du tracker est introuvable.",
+		"page": "La page de recherche du tracker est méconnaissable.",
+		"torrent": "Le tracker n’a fourni aucun fichier torrent.",
+		"timeout": "Le délai de réponse du tracker dans le navigateur est dépassé.",
+		"browser": "Le tracker n’a pas répondu dans le navigateur.",
+		"test": "Le dernier test de recherche a échoué.",
+		"search_unsupported": "La recherche est indisponible avec ce logiciel de tracker.",
+		"download_unsupported": "Le téléchargement est indisponible avec ce logiciel de tracker.",
+		"reference": "La référence de la version sur le tracker est invalide.",
+		"setup": "La recherche n’est plus configurée pour ce tracker."
 	}
 }

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+import { trackerOriginOf } from "@reelix/core/tracker-settings.ts";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { type PluginDefinition, SETTINGS, type SeamId, outsideLine } from "@reelix/plugin";
+import { OperationError, type PluginDefinition, SETTINGS, type SeamId, type SettingsUpdate, outsideLine } from "@reelix/plugin";
 import { Value } from "typebox/value";
 import {
 	type Catalog,
@@ -40,6 +42,7 @@ import {
 	recordAnswer,
 	requirementText,
 	sameData,
+	schemaProblem,
 	setTrial,
 	trialPlugins,
 	trialSummary,
@@ -105,6 +108,7 @@ type Plugin = {
 	state: PluginState;
 	error?: string;
 	scope?: Scope;
+	screenBadge?: number;
 	registered?: Registered;
 	failures: Map<string, number[]>;
 	noticeTimes: number[];
@@ -136,6 +140,8 @@ type PluginManagerOptions = {
 	plugins?: string[];
 	/** Those of `dirs` shipped with Reelix: their providers' labels need no plugin name beside them. */
 	builtInDirs?: string[];
+	/** Explicit built-in folders when loading a subset, such as in the plugin checker. */
+	builtInPlugins?: string[];
 	/** Where the owner's plugins are installed (`<data>/plugins`), and npm's cache for installing them. */
 	install?: { dir: string; npmCache: string };
 	transport?: HttpTransport;
@@ -170,7 +176,9 @@ export class PluginManager implements PluginControl {
 	private ownedEvents = new Map<string, { plugin: string; declaration: OwnedEventDeclaration }>();
 	private ownedEmitter = new EventEmitter().setMaxListeners(100);
 
-	private onConfig = ({ paths }: { paths: string[] }) => this.settingsChanged(paths.flatMap((p) => /^plugins\.([^.]+)/.exec(p)?.[1] ?? []));
+	private savingPluginSettings?: string;
+	private settingsRestarts = new Map<Plugin, Scope | undefined>();
+	private onConfig = ({ paths }: { paths: string[] }) => this.settingsChanged(paths.flatMap((p) => /^plugins\.([^.]+)/.exec(p)?.[1] ?? []).filter((id) => id !== this.savingPluginSettings));
 	private onEvent = (e: { type: string; keys?: unknown; byPlugin?: unknown }) => {
 		// A plugin that stored a value itself already knows it.
 		if (e.type === "secrets") this.settingsChanged((e.keys as string[]).flatMap((k) => /^plugins\.([^.]+)\./.exec(k)?.[1] ?? []).filter((id) => id !== e.byPlugin));
@@ -282,7 +290,7 @@ export class PluginManager implements PluginControl {
 					runtime: this.runtimeOf(p),
 					runtimeDefault: p.manifest?.runtime ?? "in-process",
 					processAllowed: !!p.manifest && processAllowed(p.manifest),
-					screen: p.manifest?.screen && { title: messageFrom(p.messages, ownerLanguage(this.app), "screen.title") ?? p.manifest.screen.title },
+					screen: p.manifest?.screen && { title: messageFrom(p.messages, ownerLanguage(this.app), "screen.title") ?? p.manifest.screen.title, ...(p.manifest.screen.icon && { icon: p.manifest.screen.icon }), ...(p.manifest.screen.place && { place: p.manifest.screen.place }), ...(p.screenBadge && { badge: p.screenBadge }) },
 					lastCheck: this.app.lastChecks.get(p.id),
 				};
 			})
@@ -306,6 +314,10 @@ export class PluginManager implements PluginControl {
 		if (this.heldState(p)) throw new ReelixError("changed", tr(this.app, "plugins.changedBody", { id: p.id }));
 	}
 
+	private settingsRevision(settings: unknown): string {
+		return createHash("sha256").update(JSON.stringify(settings ?? {})).digest("hex");
+	}
+
 	settings(id: string, lang: Language): PluginSettingsView {
 		const p = this.get(id);
 		const schema = this.schemaOf(p);
@@ -316,7 +328,7 @@ export class PluginManager implements PluginControl {
 		const buttons = ((schema?.[SETTINGS.buttons] as string[] | undefined) ?? []).map((b) => `${id}.${b}`);
 		const note = schema ? undefined : tr(this.app, p.state === "active" ? "plugins.noSettings" : "plugins.settingsLater");
 		const perEntry = (p.manifest?.uses.secrets ?? []).flatMap((d) => (d.per ? [{ per: d.per, name: d.name, required: d.required }] : []));
-		return { id, state: p.state, schema, values: schema ? (withSchemaDefaults(schema, raw) as Record<string, unknown>) : raw, strings, secrets, perEntry, buttons, note };
+		return { id, state: p.state, schema, values: schema ? (withSchemaDefaults(schema, raw) as Record<string, unknown>) : raw, revision: this.settingsRevision(this.app.config.plugins[id]), strings, secrets, perEntry, buttons, note };
 	}
 
 	/** Its secrets as rows: one per declared secret, and for one declared per list entry, one per entry of the list now. */
@@ -372,10 +384,14 @@ export class PluginManager implements PluginControl {
 	 * Replace a plugin's settings after checking them against its schema, and store its secrets with them; a running
 	 * plugin starts again once (§5.3). `secrets`: by name as the plugin asks for it (`password`, `servers.1.api_key`),
 	 * a value to store or null to remove. `origins`: for a list whose entries have their own secrets, where each entry
-	 * was before the change (null: new), so a key follows its entry when one above it is removed.
+	 * was before the change (null: new). The revision identifies the settings those indexes refer to.
 	 */
-	async configure(id: string, settings: unknown, secrets: Record<string, string | null> = {}, origins: Record<string, (number | null)[]> = {}): Promise<PluginConfigureResult> {
+	async configure(id: string, settings: unknown, secrets: Record<string, string | null> = {}, origins: Record<string, (number | null)[]> = {}, revision?: string): Promise<PluginConfigureResult> {
 		const p = this.get(id);
+		const before = this.app.config.plugins[id];
+		if ((revision !== undefined || Object.keys(origins).length) && revision !== this.settingsRevision(before)) {
+			return this.result(p, "failed", "plugins.settingsChanged");
+		}
 		const schema = this.schemaOf(p);
 		const declared = p.manifest?.uses.secrets ?? [];
 		for (const name of Object.keys(secrets)) {
@@ -390,27 +406,99 @@ export class PluginManager implements PluginControl {
 			const errors = [...Value.Errors(schema, value)].map((e) => ({ path: (e as { instancePath?: string }).instancePath || "/", message: e.message }));
 			if (errors.length) return { ...this.result(p, "failed", "plugins.invalidSettings"), errors };
 		}
-		// The keys of entries that moved go with them; those of removed entries go.
-		const changes: Record<string, string | undefined> = {};
-		for (const d of declared.filter((x) => x.per && origins[x.per])) {
-			const key = (i: number) => `plugins.${id}.${d.per}.${i}.${d.name}`;
-			const before = Object.keys(this.app.secrets).filter((k) => new RegExp(`^plugins\\.${id}\\.${d.per}\\.\\d+\\.${d.name}$`).test(k));
-			for (const k of before) changes[k] = undefined;
-			origins[d.per!]!.forEach((from, to) => {
-				if (from !== null && this.app.secrets[key(from)]) changes[key(to)] = this.app.secrets[key(from)];
-			});
-		}
+		const changes = this.moveListSecrets(p, origins, { before, after: value ?? before });
 		for (const [name, v] of Object.entries(secrets)) changes[`plugins.${id}.${name}`] = v || undefined;
-		const secretsChanged = Object.entries(changes).some(([k, v]) => this.app.secrets[k] !== v);
-		// Stored without a restart of their own: the settings below restart the plugin, or the line after them does.
-		if (secretsChanged) this.app.setSecrets(changes, id);
-		const before = structuredClone(this.app.config.plugins[id] ?? null);
-		if (value !== undefined) this.app.setConfig(`plugins.${id}`, value);
-		if (secretsChanged && sameData(before, this.app.config.plugins[id] ?? null)) this.settingsChanged([id]);
+		const edits = Object.fromEntries(Object.entries(changes).filter(([key, secret]) => this.app.secrets[key] !== secret));
+		try {
+			this.app.applyPluginSettings(id, value, value === undefined ? edits : changes);
+		} catch (error) {
+			if (!(error instanceof ReelixError) || error.code !== "duplicate_tracker") throw error;
+			return { ...this.result(p, "failed", "plugins.invalidSettings"), errors: [{ path: "/sites", message: error.message }] };
+		}
+		if (Object.keys(edits).length && sameData(before, this.app.config.plugins[id])) this.settingsChanged([id]);
 		await this.serial(async () => undefined); // the restart the change started
 		if (p.state === "disabled") return this.result(p, "applied", "plugins.configuredOff");
 		if (p.state === "failed") return { ...this.result(p, "failed", "plugins.failedNext"), next: p.error ?? tr(this.app, "plugins.failedNext") };
 		return this.result(p, "applied", "plugins.configured");
+	}
+
+	private moveListSecrets(p: Plugin, origins: NonNullable<SettingsUpdate["origins"]>, addresses: { before: unknown; after: unknown }): Record<string, string | undefined> {
+		const changes: Record<string, string | undefined> = {};
+		for (const { per, name } of p.manifest?.uses.secrets ?? []) {
+			if (!per || !Object.hasOwn(origins, per)) continue;
+			const prefix = `plugins.${p.id}.${per}.`;
+			const suffix = `.${name}`;
+			for (const k of Object.keys(this.app.secrets)) {
+				if (k.startsWith(prefix) && k.endsWith(suffix) && /^\d+$/.test(k.slice(prefix.length, -suffix.length))) changes[k] = undefined;
+			}
+			origins[per]!.forEach((from, to) => {
+				if (from === null) return;
+				if (p.id === "sites" && per === "sites") {
+					const origin = trackerOriginOf(getPath(addresses.before, `${per}.${from}.url`));
+					if (!origin || origin !== trackerOriginOf(getPath(addresses.after, `${per}.${to}.url`))) return;
+				}
+				changes[`${prefix}${to}${suffix}`] = this.app.secrets[`${prefix}${from}${suffix}`];
+			});
+		}
+		return changes;
+	}
+
+	private async updateOwnSettings(
+		p: Plugin,
+		change: (settings: Record<string, unknown>) => SettingsUpdate | Promise<SettingsUpdate>,
+		assertActive: () => void,
+	): Promise<boolean> {
+		const schema = this.schemaOf(p);
+		if (!schema) throw new OperationError("no_settings", "The plugin has no settings schema.");
+		const prior = this.app.config.plugins[p.id];
+		const before = withSchemaDefaults(schema, structuredClone(prior ?? {})) as Record<string, unknown>;
+		const result = await change(structuredClone(before));
+		assertActive();
+		if (this.app.config.plugins[p.id] !== prior && !sameData(this.app.config.plugins[p.id], prior)) {
+			throw new OperationError("settings_changed", "Settings changed during this operation. Run it again with the current settings.");
+		}
+		const value = withSchemaDefaults(schema, structuredClone(result?.settings)) as Record<string, unknown>;
+		const error = schemaProblem(schema, value);
+		if (error) throw new OperationError("invalid_settings", error);
+		const origins = result.origins ?? {};
+		const declarations = p.manifest?.uses.secrets ?? [];
+		const lists = new Set(declarations.flatMap(({ per }) => per ?? []));
+		if (typeof origins !== "object" || Array.isArray(origins) || Object.keys(origins).some((key) => !lists.has(key))) {
+			throw new OperationError("invalid_settings", "Origins must name only lists with per-entry secrets.");
+		}
+		for (const { name, per } of declarations) {
+			const entries = per ? value[per] : [value];
+			if (Array.isArray(entries) && entries.some((entry) => entry && typeof entry === "object" && Object.hasOwn(entry, name))) {
+				throw new OperationError("invalid_settings", "Secret fields cannot be saved in settings.");
+			}
+		}
+		for (const list of lists) {
+			const from = before[list];
+			const to = value[list];
+			if (!Object.hasOwn(origins, list) && sameData(from, to)) continue;
+			const mapping = origins[list];
+			const previousLength = Array.isArray(from) ? from.length : 0;
+			const length = Array.isArray(to) ? to.length : 0;
+			if (!Array.isArray(mapping) || mapping.length !== length || [...mapping].some((i) => i !== null && (!Number.isSafeInteger(i) || i < 0 || i >= previousLength)) ||
+				new Set(mapping.filter((i) => i !== null)).size !== mapping.filter((i) => i !== null).length) {
+				throw new OperationError("invalid_settings", `Give one distinct former index or null per entry of ${list}.`);
+			}
+		}
+		const changes = this.moveListSecrets(p, origins, { before, after: value });
+		const changedSettings = !sameData(before, value);
+		const edits = Object.fromEntries(Object.entries(changes).filter(([key, secret]) => this.app.secrets[key] !== secret));
+		if (!changedSettings && !Object.keys(edits).length) return false;
+
+		this.savingPluginSettings = p.id;
+		try {
+			this.app.applyPluginSettings(p.id, changedSettings ? value : undefined, changedSettings ? changes : edits);
+		} catch (error) {
+			if (!(error instanceof ReelixError) || error.code !== "duplicate_tracker") throw error;
+			throw new OperationError("invalid_settings", error.message);
+		} finally {
+			this.savingPluginSettings = undefined;
+		}
+		return true;
 	}
 
 	secretLabel(key: string): string | undefined {
@@ -479,7 +567,14 @@ export class PluginManager implements PluginControl {
 	}
 
 	describe(): { plugin: string; line: string }[] {
-		return [...this.plugins.values()].flatMap((p) => (p.state === "active" && p.manifest?.describe ? [{ plugin: p.id, line: this.filled(p, p.manifest.describe) }] : []));
+		return [...this.plugins.values()].flatMap((p) => {
+			if (p.state !== "active" || !p.manifest) return [];
+			const { describe, screen } = p.manifest;
+			const detail = describe ? this.filled(p, describe) : "";
+			const screenOptions = [screen?.icon && `icon=${screen.icon}`, screen?.kit && `kit=${screen.kit}`].filter(Boolean).join(", ");
+			const line = [detail, screenOptions && `screen (${screenOptions})`].filter(Boolean).join(". ");
+			return line ? [{ plugin: p.id, line }] : [];
+		});
 	}
 
 	/** `{path}` is a setting (`*` for every entry of a list), `{secret:<name>}` whether that secret is set. */
@@ -599,7 +694,11 @@ export class PluginManager implements PluginControl {
 		if (!p.manifest?.screen) throw new ReelixError("not_found", translate(lang, "plugins.noScreen", { name }));
 		if (p.state !== "active") throw new ReelixError("not_found", translate(lang, "plugins.screenOff", { name }));
 		this.assertApproved(p);
-		return { title: messageFrom(p.messages, lang, "screen.title") ?? p.manifest.screen.title, html: screenDocument(p.dir, p.manifest.screen.entry, lang) };
+		const messages = Object.fromEntries(Object.entries(p.messages).map(([language, messages]) => [language, stringsUnder(messages, ["screen"])]));
+		return {
+			title: messageFrom(p.messages, lang, "screen.title") ?? p.manifest.screen.title,
+			html: screenDocument(p.dir, p.manifest.screen, lang, messages),
+		};
 	}
 
 	/** Start the plugin in its own process; disposing its scope ends the process, after everything else is undone. */
@@ -683,7 +782,7 @@ export class PluginManager implements PluginControl {
 				for (const example of folders(join(root, name))) if (existsSync(join(root, name, example, "package.json"))) this.addFolder(join(root, name, example), builtIn, true);
 			}
 		}
-		for (const dir of this.options.plugins ?? []) this.addFolder(dir, false, false);
+		for (const dir of this.options.plugins ?? []) this.addFolder(dir, !!this.options.builtInPlugins?.includes(dir), false);
 		// The owner's plugins: only folders with an install record, never a folder that merely appeared (§13.3).
 		for (const r of this.installer?.list() ?? []) this.addFolder(this.installer!.dirOf(r.id), false, false, r);
 	}
@@ -709,7 +808,7 @@ export class PluginManager implements PluginControl {
 					return p;
 				}
 			}
-			manifest = readManifest(dir, this.app.operations.reservedWords());
+			manifest = readManifest(dir, this.app.operations.reservedWords(), builtIn);
 			messages = loadMessages(dir);
 		} catch (e) {
 			return failed(record?.id ?? basename(dir), errorMessage(e));
@@ -1015,12 +1114,20 @@ export class PluginManager implements PluginControl {
 			const p = this.plugins.get(id);
 			// Held plugins wait for the owner or a restart, whatever their settings say.
 			if (!p || p.state === "disabled" || HELD.includes(p.state)) continue;
+			const scope = p.scope;
+			if (this.settingsRestarts.has(p) && this.settingsRestarts.get(p) === scope) continue;
+			this.settingsRestarts.set(p, scope);
 			void this.serial(async () => {
-				if (p.state === "disabled" || HELD.includes(p.state)) return;
-				await this.dispose(p, this.stopGraceMs);
-				p.error = undefined;
-				p.state = "waiting";
-				await this.settle();
+				try {
+					if (p.scope !== scope || p.state === "disabled" || HELD.includes(p.state)) return;
+					await scope?.drainOperations(STOP_GRACE_MS);
+					await this.dispose(p, this.stopGraceMs);
+					p.error = undefined;
+					p.state = "waiting";
+					await this.settle();
+				} finally {
+					if (this.settingsRestarts.get(p) === scope) this.settingsRestarts.delete(p);
+				}
 			});
 		}
 	}
@@ -1062,7 +1169,7 @@ export class PluginManager implements PluginControl {
 		}
 		const scope = new Scope();
 		try {
-			const manifest = readManifest(p.dir, this.app.operations.reservedWords());
+			const manifest = readManifest(p.dir, this.app.operations.reservedWords(), p.builtIn);
 			if (manifest.id !== p.id) throw new Error(`the plugin's id changed to "${manifest.id}"; restart Reelix`);
 			p.manifest = manifest;
 			p.messages = loadMessages(p.dir);
@@ -1089,7 +1196,21 @@ export class PluginManager implements PluginControl {
 					if (this.ownedEvents.get(event) === entry) this.ownedEvents.delete(event);
 				});
 			}
+			const screenBadge = (count: number) => {
+				p.screenBadge = count || undefined;
+				this.app.emit({ type: "plugin-screen", plugin: p.id, change: "badge" });
+			};
+			scope.signal.addEventListener("abort", () => {
+				if (p.screenBadge) screenBadge(0);
+			}, { once: true });
+			let screenChangedOnActivation = false;
+			const screenChanged = () => {
+				if (p.state === "active") this.app.emit({ type: "plugin-screen", plugin: p.id, change: "changed" });
+				else screenChangedOnActivation = true;
+			};
 			const { ctx, registered } = createContext({
+				screenBadge,
+				screenChanged,
 				app: this.app,
 				jobs: this.jobs,
 				chat: this.chat,
@@ -1097,6 +1218,10 @@ export class PluginManager implements PluginControl {
 				scope,
 				messages: p.messages,
 				settings,
+				updateSettings: (change, assertActive) => this.updateOwnSettings(p, change, assertActive),
+				restartAfterSettings: () => {
+					if (p.scope === scope) this.settingsChanged([p.id]);
+				},
 				builtIn: p.builtIn,
 				hookOrder: this.hookOrder(p),
 				transport: this.options.transport ?? realTransport,
@@ -1120,6 +1245,7 @@ export class PluginManager implements PluginControl {
 			p.state = "active";
 			p.error = undefined;
 			p.startedAt = Date.now();
+			if (screenChangedOnActivation) screenChanged();
 			p.restart = undefined;
 			this.app.notifications.catchUp(p.id);
 			return true;

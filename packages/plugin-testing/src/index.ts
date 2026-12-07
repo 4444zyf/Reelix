@@ -3,12 +3,12 @@
  * (docs/plugins.md §14.2). Nothing here mounts a plugin by hand.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome } from "@reelix/plugin";
+import { type Browser, type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome } from "@reelix/plugin";
 import { type PluginInfo, Reelix, ReelixError, TranslationPaused, channelRow, kvGet, setChannelOwner } from "@reelix/core";
 import { JobRunner } from "@reelix/server/jobs.ts";
 import type { HttpTransport } from "@reelix/server/plugins/http.ts";
@@ -79,7 +79,16 @@ function cannedHttp(answers: CannedAnswer[]) {
 	return { transport, requests, state, answers };
 }
 
+const SHIPPED_PLUGINS = resolve(import.meta.dirname, "../../../plugins");
+function isShippedPlugin(folder: string): boolean {
+	if (!existsSync(folder)) return false;
+	const parent = dirname(realpathSync(folder));
+	return parent === SHIPPED_PLUGINS || parent === join(SHIPPED_PLUGINS, "examples");
+}
+
 export type StartOptions = {
+	/** Additional fixture folders to load as built-ins. */
+	builtIn?: string[];
 	/** The settings under `plugins.<id>`, by plugin id. */
 	settings?: Record<string, unknown>;
 	/** Secrets by full name. */
@@ -165,7 +174,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 	const model = cannedModel(o.model ?? []);
 	const { host, conversation } = fakeAgentHost(o);
 	const jobs = new JobRunner(app, host as never);
-	const manager = new PluginManager({ app, jobs, host: host as never, dirs: [], plugins: folders, transport: o.http ? http.transport : undefined, model: model.access, stopGraceMs: 50, taskDelayMs: o.taskDelayMs });
+	const manager = new PluginManager({ app, jobs, host: host as never, dirs: [], plugins: folders, builtInPlugins: o.builtIn, transport: o.http ? http.transport : undefined, model: model.access, stopGraceMs: 50, taskDelayMs: o.taskDelayMs });
 	app.plugins = manager;
 	await manager.start();
 
@@ -265,6 +274,8 @@ export type PluginCheck = {
 	secrets?: Record<string, string>;
 	/** Answers recorded from the real service. Anything else the plugin fetches is refused. */
 	http?: CannedAnswer[];
+	/** Recorded browser answers for a plugin that requires the browser seam. */
+	browser?: Browser;
 	/** Answers recorded from a real model, for a plugin that uses the owner's models. */
 	model?: CannedModelAnswer[];
 	/** Folders of the plugins it requires (`requires.plugins`), relative to its own; they start with it. */
@@ -379,14 +390,25 @@ async function checkPlugin(folder: string, check: PluginCheck): Promise<CheckRes
 	const passed: string[] = [];
 	const root = mkdtempSync(join(tmpdir(), "reelix-plugin-check-"));
 	const app = new Reelix(root);
-	for (const seam of Object.keys(STAND_INS) as SeamId[]) app.seams.register(seam, STAND_INS[seam](), { plugin: "checker", builtIn: true, order: 0, track: (fn) => fn(), isOpen: () => true, signal: new AbortController().signal, onFailure: () => undefined });
 	let t: StartedPlugins | undefined;
+	const recording = check.browser;
+	const browser: Browser | undefined = recording && {
+		...recording,
+		open(options, call) {
+			if (!t?.http.state.hang) return recording.open(options, call);
+			return new Promise((_, reject) => call.signal.addEventListener("abort", () => reject(call.signal.reason), { once: true }));
+		},
+	};
+	for (const seam of Object.keys(STAND_INS) as SeamId[]) {
+		const provider = seam === "reelix:browser@1" && browser ? browser : STAND_INS[seam]();
+		app.seams.register(seam, provider, { plugin: "checker", builtIn: true, order: 0, track: (fn) => fn(), isOpen: () => true, signal: new AbortController().signal, onFailure: () => undefined });
+	}
 	try {
 		const id = (JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { reelix?: { id?: unknown } }).reelix?.id;
 		const secrets = Object.fromEntries(Object.entries(check.secrets ?? {}).map(([name, value]) => [`plugins.${String(id)}.${name}`, value]));
 		// A task that fails for want of a recorded answer is not started again while the check runs.
 		const required = (check.plugins ?? []).map((d) => resolve(folder, d));
-		t = await startPlugins([folder, ...required], { app, settings: check.settings ? { [String(id)]: check.settings } : undefined, secrets, http: check.http ?? [], model: check.model, taskDelayMs: 60_000 });
+		t = await startPlugins([folder, ...required], { app, builtIn: [folder, ...required].filter(isShippedPlugin), settings: check.settings ? { [String(id)]: check.settings } : undefined, secrets, http: check.http ?? [], model: check.model, taskDelayMs: 60_000 });
 		const p = t.manager.list().find((x) => x.id === id);
 		if (!p) throw new Error("no plugin was found in the folder");
 		for (const other of t.manager.list()) if (other.id !== id && other.state !== "active") errors.push(`${other.id}, which it requires, did not start: ${other.state}${other.error ? `: ${other.error}` : ""}`);
@@ -463,7 +485,7 @@ async function checkPlugin(folder: string, check: PluginCheck): Promise<CheckRes
  * schema as JSON. Undefined when the plugin has neither. Loads the plugin's code.
  */
 export async function settingsCopy(folder: string): Promise<{ file: string; expected: string } | undefined> {
-	const manifest = readManifest(folder, new Set());
+	const manifest = readManifest(folder, new Set(), isShippedPlugin(folder));
 	if (!manifest.entry) return undefined; // a skill pack has no code
 	const definition = await loadPlugin(folder, manifest.entry);
 	if (!definition.config && !manifest.settings) return undefined;
@@ -522,7 +544,7 @@ async function indexerConformance(t: StartedPlugins, providerId: string, recordi
 	assert.equal(t.info(p.plugin).failures, 0, "nothing counted as a failure");
 	const got = await p.call("fetch", [r.hits[0]!.ref]);
 	assert.ok(!isOutcome(got), `fetch answered ${JSON.stringify(got)}`);
-	await refusesToHang(t, () => p.call("sites", []));
+	await refusesToHang(t, () => p.call("fetch", [r.hits[0]!.ref]));
 }
 
 

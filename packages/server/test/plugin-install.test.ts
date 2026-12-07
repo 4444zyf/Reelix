@@ -56,6 +56,23 @@ function writePlugin(dir: string, o: { id: string; version?: string; uses?: Reco
 	return dir;
 }
 
+test("only built-in plugins can declare a main navigation screen", async () => {
+	const w = setup();
+	const dir = writePlugin(join(w.sources, "external-screen"), {
+		id: "external-screen",
+		extra: { screen: { title: "External", entry: "screen.html", place: "main" } },
+	});
+	writeFileSync(join(dir, "screen.html"), "<p>External</p>");
+	try {
+		const manager = await w.start();
+		await assert.rejects(manager.install(dir), /screen\.place.*only available to built-in plugins/);
+		await assert.rejects(manager.propose(dir, "agent:test"), /screen\.place.*only available to built-in plugins/);
+		assert.equal(w.info("external-screen"), undefined);
+	} finally {
+		await w.done();
+	}
+});
+
 function git(dir: string, ...args: string[]): string {
 	return execFileSync("git", ["-C", dir, ...args], { env: GIT_ENV, encoding: "utf8" }).trim();
 }

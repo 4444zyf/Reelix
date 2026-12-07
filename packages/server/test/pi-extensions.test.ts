@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { tempApp } from "../../core/test/helpers.ts";
 import { AgentHost, REPO_ROOT } from "../src/agent/host.ts";
 import { JobRunner } from "../src/jobs.ts";
@@ -129,3 +130,91 @@ async function readKv(app: ReturnType<typeof tempApp>["app"], plugin: string, ke
 	const r = app.db.prepare("SELECT v FROM kv WHERE k = ?").get(`plugin:${plugin}:${key}`) as { v: string } | undefined;
 	return r && JSON.parse(r.v);
 }
+
+test("tracker secret questions follow their origin through moves and refuse replaced addresses", async () => {
+	const { app, root } = tempApp();
+	const origin = "https://tracker.example";
+	const key = (field: string) => `plugins.sites.sites@${encodeURIComponent(origin)}.${field}`;
+	const model = await fakeModel([
+		...["username", "password", "totp"].map((field) => ({ tool: { name: "ask", args: { kind: "secret", question: field, secret_key: key(field) } } })),
+		{ text: "Done." },
+	]);
+	const entries = [{ url: "https://earlier.example" }, { url: "https://another.example" }, { url: origin }];
+	app.setConfig("plugins.sites.sites", entries);
+	const piDir = app.paths.pi;
+	writeFileSync(join(piDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: model.url, api: "openai-completions", apiKey: "local", models: [{ id: "m" }] } } }));
+	app.setConfig("models.roles", { chat: ["fake/m"], background: [], glossary: [], translate: [], review: [] });
+	const host = new AgentHost(app, { piDir, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "in_1" });
+	const jobs = new JobRunner(app, host);
+	const dir = join(REPO_ROOT, "plugins/sites");
+	const plugins = new PluginManager({ app, jobs, host, dirs: [], plugins: [dir], builtInPlugins: [dir] });
+	app.plugins = plugins;
+	try {
+		await host.init();
+		await plugins.start();
+		const chat = host.createThread("chat");
+		const running = host.runToEnd(chat.id, "Collect the tracker login.");
+		void running.catch(() => {});
+		const question = async (field: string) => {
+			for (let i = 0; i < 250; i++) {
+				const pending = host.pendingQuestion(chat.id);
+				if (pending?.secret_key === key(field)) return pending.id;
+				await delay(20);
+			}
+			assert.fail(`No question for ${field}`);
+		};
+
+		const user = await question("username");
+		app.applyPluginSettings("sites", { sites: entries.slice(1) }, {});
+		assert.ok(host.answer(chat.id, user, "tracker-user"));
+		assert.equal(app.secrets["plugins.sites.sites.1.username"], "tracker-user");
+		assert.equal(app.secrets["plugins.sites.sites.2.username"], undefined);
+
+		const password = await question("password");
+		app.applyPluginSettings("sites", { sites: entries.slice(2) }, { "plugins.sites.sites.0.username": "tracker-user", "plugins.sites.sites.1.username": undefined });
+		assert.ok(host.answer(chat.id, password, "tracker-password"));
+		assert.equal(app.secrets["plugins.sites.sites.0.password"], "tracker-password");
+		assert.equal(app.secrets["plugins.sites.sites.1.password"], undefined);
+
+		const seed = await question("totp");
+		app.setConfig("plugins.sites.sites.0.url", "https://replacement.example");
+		assert.ok(host.answer(chat.id, seed, "tracker-seed"));
+		assert.equal(app.secrets["plugins.sites.sites.0.totp"], undefined);
+		assert.equal((await running).text, "Done.");
+		const toolMessages = JSON.stringify(model.requests.at(-1).messages);
+		assert.match(toolMessages, /settings for this secret changed/);
+		for (const value of ["tracker-user", "tracker-password", "tracker-seed"]) assert.ok(!toolMessages.includes(value));
+	} finally {
+		jobs.stop();
+		await plugins.stop();
+		host.dispose();
+		model.close();
+		app.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a secret answer rejected after an address change uses the owner's language", async () => {
+	const { app, root } = tempApp();
+	const host = new AgentHost(app, { piDir: app.paths.pi, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "in_1" });
+	const origin = "https://tracker.example";
+	try {
+		app.setConfig("language", "fr");
+		app.setConfig("plugins.sites.sites", [{ url: origin }]);
+		await host.init();
+		const chat = host.createThread("Tracker");
+		const thread = await host.load(chat.id);
+		const answer = host["waitForAnswer"](thread, {
+			id: "tracker-password", question: "Mot de passe ?", kind: "secret",
+			secret_key: `plugins.sites.sites@${encodeURIComponent(origin)}.password`,
+		});
+		app.setConfig("plugins.sites.sites.0.url", "https://replacement.example");
+		assert.ok(host.answer(chat.id, "tracker-password", "discarded"));
+		await assert.rejects(answer, /paramètres de ce secret ont changé/);
+		assert.equal(app.secrets["plugins.sites.sites.0.password"], undefined);
+	} finally {
+		host.dispose();
+		app.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});

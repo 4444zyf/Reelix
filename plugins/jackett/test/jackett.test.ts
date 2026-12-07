@@ -5,7 +5,6 @@ import { doctor, fetchRelease, getHandle, indexerHealth, runOperation, searchRel
 import { startPlugins } from "@reelix/plugin-testing";
 import { magnetHash } from "../src/client.ts";
 import check, { KEY } from "./check.ts";
-import { startFakeJackett } from "./fake-jackett.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 const SEAM = "reelix:indexer@1";
@@ -19,6 +18,27 @@ test("one broken site does not hide the others", async () => {
 	} finally {
 		await t.close();
 	}
+});
+
+test("Jackett accepts null size and seeders and drops hits without a link or magnet", async (context) => {
+	const t = await startPlugins([PLUGIN], {
+		settings: { jackett: check.settings }, secrets: { "plugins.jackett.servers.0.api_key": KEY },
+		http: [check.http[0]!, {
+			url: /indexers\/alpha\/results\?/,
+			body: JSON.stringify({ Results: [
+				{ Title: "Missing fields" },
+				{ Title: "Empty fields", Link: "", MagnetUri: null },
+				{ Title: "Link only", Link: "http://jackett.test:9117/dl/alpha/", Size: null, Seeders: null },
+				{ Title: "Magnet only", Size: 100, Seeders: 7, MagnetUri: `magnet:?xt=urn:btih:${"a".repeat(40)}` },
+			] }),
+		}],
+	});
+	context.after(t.close);
+	const result = await t.app.seams.provider(SEAM, "jackett")!.call("search", [{ queries: ["Sintel"], sites: ["alpha"] }]);
+	assert.deepEqual(result.hits.map(({ title, size, seeders }) => [title, size, seeders]), [
+		["Link only", undefined, undefined], ["Magnet only", 100, 7],
+	]);
+	assert.deepEqual(result.sites.map(({ ok, count }) => ({ ok, count })), [{ ok: true, count: 2 }]);
 });
 
 test("handles record their provider and never show the link; fetching goes back to that provider", async () => {
@@ -76,25 +96,85 @@ test("without a server set up: no provider, and the check says so", async () => 
 	}
 });
 
-test("two servers are two providers; results merge by info-hash, keeping the best seeded", async () => {
-	const release = (seeders: number) => ({ title: "Sintel.2010.1080p.BluRay.x264-GRP", size: 1000, seeders, peers: 1, category: [2040], infoHash: "a".repeat(40), magnet: `magnet:?xt=urn:btih:${"a".repeat(40)}` });
-	const one = await startFakeJackett({ apiKey: "k1", indexers: [{ id: "a", name: "A", results: [release(5)] }] });
-	const two = await startFakeJackett({ apiKey: "k2", indexers: [{ id: "b", name: "B", results: [release(50)] }] });
-	const t = await startPlugins([PLUGIN], { settings: { jackett: { servers: [{ url: one.url }, { url: two.url }] } }, secrets: { "plugins.jackett.servers.0.api_key": "k1", "plugins.jackett.servers.1.api_key": "k2" } });
-	try {
-		assert.deepEqual(t.app.seams.providers(SEAM).map((p) => p.id), ["jackett", "jackett-2"]);
-		const s = await searchReleases(t.app, { query: "Sintel" });
-		assert.equal(s.total, 1);
-		assert.deepEqual([s.releases[0]!.seeders, s.releases[0]!.provider, s.releases[0]!.indexer], [50, "jackett-2", "B"]);
-		assert.deepEqual(s.indexers.map((i) => i.name), ["A", "B"]);
-	} finally {
-		await t.close();
-		await Promise.all([one.close(), two.close()]);
-	}
+test("two servers are two providers; results merge by info-hash, keeping the best seeded", async (context) => {
+	const servers = [{ url: "http://first.test" }, { url: "http://second.test" }];
+	const t = await startPlugins([PLUGIN], {
+		settings: { jackett: { servers } },
+		secrets: { "plugins.jackett.servers.0.api_key": "k1", "plugins.jackett.servers.1.api_key": "k2" },
+		http: servers.flatMap(({ url }, index) => {
+			const name = index === 0 ? "A" : "B";
+			const site = name.toLowerCase();
+			return [
+				{ url: new RegExp(`^${url.replace(".", "[.]")}/.*t=indexers`), body: `<indexers><indexer id="${site}"><title>${name}</title></indexer></indexers>` },
+				{ url: new RegExp(`^${url.replace(".", "[.]")}/.*/indexers/${site}/results`), body: JSON.stringify({ Results: [{
+					Title: "Sintel.2010.1080p.BluRay.x264-GRP", Size: 1000, Seeders: index === 0 ? 5 : 50,
+					InfoHash: "a".repeat(40), Link: `${url}/dl/${site}/`,
+				}] }) },
+			];
+		}),
+	});
+	context.after(t.close);
+	assert.deepEqual(t.app.seams.providers(SEAM).map((p) => p.id), ["jackett", "jackett-2"]);
+	const { releases, indexers } = await searchReleases(t.app, { query: "Sintel" });
+	assert.deepEqual(releases.map(({ seeders, provider, indexer }) => [seeders, provider, indexer]), [[50, "jackett-2", "B"]]);
+	assert.deepEqual(indexers.map(({ name }) => name), ["A", "B"]);
 });
 
 test("magnet hashes in hex and base32", () => {
 	assert.equal(magnetHash(`magnet:?xt=urn:btih:${"AB".repeat(20)}&dn=x`), "ab".repeat(20));
 	assert.equal(magnetHash(`magnet:?xt=urn:btih:${"A".repeat(32)}`), "0".repeat(40));
 	assert.equal(magnetHash("magnet:?dn=x"), undefined);
+});
+
+test("Jackett detail links match a tracker hit by origin and torrent ID", async () => {
+	const origin = "https://tracker.example";
+	const jackettHit = { Title: "Another name", Size: 100, Seeders: 2, Link: `${origin}/download/1` };
+	let results: unknown[] = [];
+	const t = await startPlugins([PLUGIN], {
+		settings: { jackett: check.settings }, secrets: { "plugins.jackett.servers.0.api_key": KEY },
+		http: [{ ...check.http[0]! }, {
+			url: /indexers\/alpha\/results\?/,
+			get body() { return JSON.stringify({ Results: results }); },
+		}, { ...check.http[2]! }],
+	});
+	const hit = { ref: "tracker-ref", site: "tracker", title: "A release", hasMagnet: false, seeders: 10, size: 120, trackerTorrent: { origin, id: "72" } } satisfies import("@reelix/plugin").ReleaseHit;
+	try {
+		t.app.seams.register(SEAM, {
+			id: "tracker-fixture", label: "Tracker", kinds: ["movie"],
+			async sites() { return [{ id: "tracker", name: "Tracker" }]; },
+			async search() { return { hits: [hit], sites: [{ site: "tracker", ok: true, count: 1, ms: 0 }] }; },
+			async fetch() { return { torrent: new Uint8Array() }; },
+		}, { plugin: "tracker-fixture", builtIn: true, order: 0, track: (fn) => fn(), isOpen: () => true, signal: new AbortController().signal, onFailure: () => undefined });
+		const search = () => searchReleases(t.app, { query: "test" });
+
+		for (const extra of [{ Details: `${origin}/details.php?id=72&passkey=private` }, { Guid: `${origin}/detail/72` }]) {
+			results = [{ ...jackettHit, ...extra }];
+			const found = await search();
+			assert.equal(found.total, 1);
+			assert.equal(found.releases[0]?.provider, "tracker-fixture");
+			assert.doesNotMatch(JSON.stringify(found), /passkey|details\.php/);
+		}
+
+		results = [{ ...jackettHit, Details: "https://other.example/details.php?id=72" }];
+		assert.equal((await search()).total, 2, "the ID belongs to a different origin");
+	} finally {
+		await t.close();
+	}
+});
+
+test("hashless Jackett results from different trackers match by title and exact size", async (context) => {
+	const t = await startPlugins([PLUGIN], {
+		settings: { jackett: check.settings }, secrets: { "plugins.jackett.servers.0.api_key": KEY },
+		http: [check.http[0]!, ...["alpha", "beta"].map((site, index) => ({
+			url: new RegExp(`/indexers/${site}/results\\?`),
+			body: JSON.stringify({ Results: [{
+				Title: "Sintel.2010.1080p", Size: 100, Seeders: index + 1,
+				Link: `http://jackett.test:9117/dl/${site}/`,
+				Details: `https://${site}.example/details.php?id=${index + 1}`,
+			}] }),
+		}))],
+	});
+	context.after(t.close);
+	const { releases } = await searchReleases(t.app, { query: "Sintel" });
+	assert.deepEqual(releases.map(({ indexerId, seeders }) => [indexerId, seeders]), [["beta", 2]]);
 });

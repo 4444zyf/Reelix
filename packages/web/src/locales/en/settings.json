@@ -133,30 +133,7 @@
 			"title": "Tracker accounts",
 			"what": "Keeps your private-tracker accounts alive: a daily visit, check-in, and the account's figures.",
 			"unused": "Not set up. Add a site with your account on it to keep it active.",
-			"up": "Up",
-			"down": "Down",
-			"ratio": "Ratio",
-			"bonus": "Bonus",
-			"seeding_one": "{{count}} seeding",
-			"seeding_other": "{{count}} seeding",
-			"problem": "Needs you",
-			"ok": "Signed in",
-			"notVisited": "Not visited yet",
-			"warned": "Warned",
-			"messages_one": "{{count}} unread message",
-			"messages_other": "{{count}} unread messages",
-			"visitNow": "Visit now",
-			"visiting": "Visiting…",
-			"queued": "Waiting to visit…",
-			"since": "Change since {{date}}",
-			"lastVisit": "Visited {{when}}",
-			"neverVisited": "Never visited",
-			"noCheckin": "No check-in on this site",
-			"lastCheckin": "checked in {{when}}",
-			"next": "next visit {{when}}",
-			"manual": "visits only when you press Visit now",
-			"daysLeft_one": "{{count}} day before the inactivity limit",
-			"daysLeft_other": "{{count}} days before the inactivity limit"
+			"openPage": "Open the figures and visits"
 		}
 	},
 	"secrets": {
@@ -399,6 +376,7 @@
 		"notSaved": "{{id}}: settings not saved",
 		"addEntry": "Add",
 		"removeEntry": "Remove",
+		"loginForNewAddress": "The address now names another site: enter the login for it. The saved one is dropped on Save.",
 		"buttonFailed": "{{label}} failed",
 		"trial": "Trial mode",
 		"trialHelp": "Its hooks run and Reelix records what they would change; nothing is applied. Its code still runs, with its network calls.",
@@ -450,7 +428,10 @@
 			"plugins": "Needs plugins",
 			"owns": "Owns",
 			"runtime": "Runs",
-			"screen": "Screen"
+			"screen": "Screen",
+			"screenIcon": "Icon: {{icon}}",
+			"screenKit": "Page kit {{kit}}",
+			"screenCount": "May show a count beside its name"
 		},
 		"review": {
 			"install": "Install {{id}} {{version}}?",

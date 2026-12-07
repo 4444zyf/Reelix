@@ -41,5 +41,8 @@
 	"plugins": "Плагины",
 	"screenFailed": "Не удалось показать экран {{name}}.",
 	"screenTitle": "{{title}} — экран плагина {{name}}",
-	"openPluginSettings": "Открыть «Настройки → Плагины»"
+	"openPluginSettings": "Открыть «Настройки → Плагины»",
+	"breadcrumb": "Навигационная цепочка",
+	"backTo": "Назад: {{page}}",
+	"pluginSettings": "Настройки: {{name}}"
 }

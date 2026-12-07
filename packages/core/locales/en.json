@@ -86,6 +86,8 @@
 		}
 	},
 	"ask": {
+		"secretSettingsChanged": "The settings for this secret changed. Ask again using the current settings.",
+		"approvePluginOperation": "Approve this plugin operation?",
 		"yes": "Yes",
 		"no": "No"
 	},
@@ -113,6 +115,12 @@
 		"approvalBody": "{{reasons}}\n\nIt is checked afterwards and put back if a role's model stops answering."
 	},
 	"plugins": {
+		"settingsRecovery": "A settings write was interrupted. Restart Reelix to finish it.",
+		"trackerLoginTitle": "Tracker login must be entered again",
+		"trackerLoginBody": "Reelix discarded a saved tracker login because it could not verify which address it belongs to. Enter the login again in Settings → Services → Tracker accounts.",
+		"trackerDuplicate": "Each tracker origin can appear only once. Remove the duplicate in Settings → Services → Tracker accounts.",
+		"settingsChanged": "Settings changed. Reload the form and apply your edits again.",
+		"trackerAddressChanged": "The tracker address changed.",
 		"waitingNext": "It is switched on and waits for: {{seams}}. It starts by itself when one is available.",
 		"dependents": "{{names}} need {{id}}: they require it, or it is the last provider of a seam they need. Switch them off together?",
 		"enabled": "It is running now.",

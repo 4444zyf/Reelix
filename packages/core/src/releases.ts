@@ -44,6 +44,8 @@ export type HandlePayload = {
 	search?: string;
 };
 
+type IndexedHandlePayload = HandlePayload & { provider: string; ref: string };
+
 export type Release = Omit<HandlePayload, "ref" | "magnet"> & { handle: string; hasMagnet: boolean };
 
 /** Why a site gave nothing, in one word the UI translates (#19). The upstream text goes to the log, never to a card. */
@@ -70,19 +72,20 @@ const scrubbed = (app: Reelix, text: string) => app.redact(text.replace(/\b[a-z]
 /** And whole stack traces: one short line for the agent. */
 const shortError = (app: Reelix, text: string) => outsideLine(scrubbed(app, text.split("\n")[0]!), 160);
 
-/** `keepMarks`: what the plugins said about this release stays until they have looked at it again. */
-function saveHandle(app: Reelix, payload: HandlePayload, o: { keepMarks?: boolean } = {}): string {
-	// Same release (by hash or reference) reuses its handle so the model sees stable IDs.
-	const key = payload.infoHash ?? (payload.ref ? `${payload.provider}:${payload.ref}` : undefined) ?? payload.magnet ?? payload.title;
-	const existing = app.db.prepare("SELECT id, payload_json FROM handles WHERE json_extract(payload_json, '$.key') = ?").get(key) as { id: string; payload_json: string } | undefined;
+/** Reuse handles for the same download and keep plugin marks until the next hook decision. */
+function saveHandle(app: Reelix, payload: IndexedHandlePayload): string {
+	const existing = app.db.prepare(`
+		SELECT id, payload_json FROM handles
+		WHERE json_extract(payload_json, '$.provider') = ? AND json_extract(payload_json, '$.ref') = ?
+		LIMIT 1
+	`).get(payload.provider, payload.ref) as { id: string; payload_json: string } | undefined;
 	if (existing) {
 		const old = json(existing.payload_json, {} as HandlePayload);
-		const marks = o.keepMarks ? { hidden: old.hidden, notes: old.notes } : {};
-		app.db.prepare("UPDATE handles SET payload_json = ? WHERE id = ?").run(JSON.stringify({ ...payload, ...marks, key }), existing.id);
+		app.db.prepare("UPDATE handles SET payload_json = ? WHERE id = ?").run(JSON.stringify({ ...payload, hidden: old.hidden, notes: old.notes }), existing.id);
 		return existing.id;
 	}
 	const id = "r" + newId().slice(0, 5);
-	app.db.prepare("INSERT INTO handles (id, payload_json, created_at) VALUES (?, ?, ?)").run(id, JSON.stringify({ ...payload, key }), nowIso());
+	app.db.prepare("INSERT INTO handles (id, payload_json, created_at) VALUES (?, ?, ?)").run(id, JSON.stringify(payload), nowIso());
 	return id;
 }
 
@@ -174,9 +177,74 @@ export async function indexerHealth(app: Reelix): Promise<IndexerOutcome[]> {
 	return app.seams.providers(SEAM).length ? (await searchIndexers(app, { queries: ["test"] })).outcomes : [];
 }
 
+type Hit = Found["hits"][number];
+const refKey = (hit: Hit) => JSON.stringify([hit.provider, hit.ref]);
+const betterSeeded = (best: Hit, hit: Hit) => (hit.seeders ?? 0) > (best.seeders ?? 0) ? hit : best;
+
+function compatible(hits: Hit[]): boolean {
+	let hash: string | undefined;
+	const ids = new Map<string, string>();
+	for (const hit of hits) {
+		if (hit.infoHash) {
+			const next = hit.infoHash.toLowerCase();
+			if (hash && hash !== next) return false;
+			hash = next;
+		}
+		if (hit.trackerTorrent) {
+			const { origin, id } = hit.trackerTorrent;
+			const previous = ids.get(origin);
+			if (previous && previous !== id) return false;
+			ids.set(origin, id);
+		}
+	}
+	return true;
+}
+
+function groupHits(hits: Hit[], keyOf: (hit: Hit) => string | undefined): Map<string, Hit[]> {
+	const buckets = new Map<string, Hit[]>();
+	for (const hit of hits) {
+		const key = keyOf(hit);
+		if (key === undefined) continue;
+		const bucket = buckets.get(key);
+		if (bucket) bucket.push(hit);
+		else buckets.set(key, [hit]);
+	}
+	return buckets;
+}
+
+function deduplicate(hits: Hit[]): Hit[] {
+	const byRef = new Map([...groupHits(hits, refKey)].map(([key, group]) => [key, group.reduce(betterSeeded)]));
+	const groups = new Map<Hit, Hit[]>([...byRef.values()].map((hit) => [hit, [hit]]));
+	const ordered = [...byRef.keys()].sort().map((key) => byRef.get(key)!);
+	const groupOf = (hit: Hit) => groups.get(hit)!;
+	const mergeBy = (keyOf: (hit: Hit) => string | undefined) => {
+		for (const bucket of groupHits(ordered, keyOf).values()) {
+			const remaining = new Set(bucket.map(groupOf));
+			for (let group of remaining) {
+				remaining.delete(group);
+				for (const candidate of remaining) {
+					const combined = [...group, ...candidate];
+					if (!compatible(combined)) continue;
+					remaining.delete(candidate);
+					group = combined;
+				}
+				for (const hit of group) groups.set(hit, group);
+			}
+		}
+	};
+	mergeBy((hit) => hit.infoHash?.toLowerCase() || undefined);
+	mergeBy((hit) => hit.trackerTorrent && JSON.stringify([hit.trackerTorrent.origin, hit.trackerTorrent.id]));
+	mergeBy((hit) => {
+		if (hit.infoHash || hit.attrs?.sizeApprox === true || hit.size === undefined || hit.size <= 0) return undefined;
+		return JSON.stringify([hit.title.toLowerCase(), hit.size]);
+	});
+
+	return [...new Set(groups.values())].map((group) => group.reduce(betterSeeded));
+}
+
 /**
  * Search every indexer provider, per site, by Chinese and English names, for the title's kind (§5.2).
- * Results are de-duplicated across providers by info-hash, else by name and size, keeping the best seeded.
+ * Results are de-duplicated across providers, keeping the best seeded copy.
  */
 export async function searchReleases(
 	app: Reelix,
@@ -197,18 +265,17 @@ export async function searchReleases(
 	const kind: Kind | undefined = t ? (t.media_class === "anime" ? "anime" : t.kind === "movie" ? "movie" : "show") : undefined;
 	const q: IndexerQuery = { queries: [...new Set(queries)], kind, ids: t ? { tmdb: t.tmdb_id ?? undefined, imdb: t.imdb_id ?? undefined } : undefined, season: opts.season, episode: opts.episode };
 	const { hits, outcomes } = await searchIndexers(app, q, opts.indexers);
+	const { season, episode } = opts;
+	const eligible = season !== undefined && (!t || t.kind === "tv") ? hits.filter((hit) => {
+		const parsed = parseReleaseName(hit.title);
+		const matchesSeason = parsed.season === undefined || parsed.season === season || parsed.seasons?.includes(season);
+		return matchesSeason && (episode === undefined || !parsed.episodes || parsed.absolute || parsed.episodes.includes(episode));
+	}) : hits;
 
-	// de-duplicate by info hash, else by title+size
-	const byKey = new Map<string, Found["hits"][number]>();
-	for (const r of hits) {
-		const key = r.infoHash?.toLowerCase() ?? `${r.title.toLowerCase()}|${r.size ?? 0}`;
-		const prev = byKey.get(key);
-		if (!prev || (r.seeders ?? 0) > (prev.seeders ?? 0)) byKey.set(key, r);
-	}
 	const search = newId("s_");
-	const stored = new Map<string, { payload: HandlePayload; kept: Pick<HandlePayload, "hidden" | "notes">; hit: Found["hits"][number] }>();
-	let releases = [...byKey.values()].map((r) => {
-		const payload: HandlePayload = {
+	const stored = new Map<string, { payload: IndexedHandlePayload; kept: Pick<HandlePayload, "hidden" | "notes">; hit: Hit }>();
+	const releases = deduplicate(eligible).map((r) => {
+		const payload: IndexedHandlePayload = {
 			provider: r.provider,
 			ref: r.ref,
 			hasMagnet: r.hasMagnet,
@@ -225,15 +292,10 @@ export async function searchReleases(
 			titleId: t?.id,
 			search,
 		};
-		const handle = saveHandle(app, payload, { keepMarks: true });
+		const handle = saveHandle(app, payload);
 		stored.set(handle, { payload, kept: getHandle(app, handle), hit: r });
 		return toRelease(handle, payload);
 	});
-	// For a TV episode search, drop results that clearly are other episodes.
-	if (t?.kind === "tv" && opts.season !== undefined) {
-		releases = releases.filter((r) => r.parsed.season === undefined || r.parsed.season === opts.season || r.parsed.seasons?.includes(opts.season!));
-		if (opts.episode !== undefined) releases = releases.filter((r) => !r.parsed.episodes || r.parsed.absolute || r.parsed.episodes.includes(opts.episode!));
-	}
 	const sort = opts.sort ?? "seeders";
 	releases.sort((a, b) => (sort === "size" ? (b.size ?? 0) - (a.size ?? 0) : sort === "date" ? String(b.publishDate).localeCompare(String(a.publishDate)) : (b.seeders ?? 0) - (a.seeders ?? 0)));
 
@@ -244,7 +306,14 @@ export async function searchReleases(
 		const notes = decided.notes.get(r.handle);
 		const done = { ...payload, ...(hidden && { hidden }), ...(notes && { notes }) };
 		// A running plugin that did not look at it this time (it failed, or the order was not its to set) has not changed its mind.
-		if (hidden || notes || kept.hidden || kept.notes) saveHandle(app, { ...done, hidden: hidden ?? (decided.guardsAnswered ? undefined : kept.hidden), notes: notes ?? (decided.rankersAnswered ? undefined : kept.notes) });
+		if (hidden || notes || kept.hidden || kept.notes) {
+			const remembered = {
+				...done,
+				hidden: hidden ?? (decided.guardsAnswered ? undefined : kept.hidden),
+				notes: notes ?? (decided.rankersAnswered ? undefined : kept.notes),
+			};
+			app.db.prepare("UPDATE handles SET payload_json = ? WHERE id = ?").run(JSON.stringify(remembered), r.handle);
+		}
 		replaceReasons(app, releaseSubject(r.handle), decided.reasons.get(r.handle) ?? []);
 		return toRelease(r.handle, done);
 	};

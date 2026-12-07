@@ -80,6 +80,8 @@
 		}
 	},
 	"ask": {
+		"secretSettingsChanged": "此密钥的设置已更改。请使用当前设置重新提问。",
+		"approvePluginOperation": "批准此插件操作？",
 		"yes": "是",
 		"no": "否"
 	},
@@ -107,6 +109,12 @@
 		"approvalBody": "{{reasons}}\n\n修改后会自动检查；如果某个角色的模型不再响应，会自动恢复原状。"
 	},
 	"plugins": {
+		"settingsRecovery": "设置写入中断。请重启 Reelix 以完成写入。",
+		"trackerLoginTitle": "需要重新输入站点登录信息",
+		"trackerLoginBody": "Reelix 无法确认已保存的登录信息属于哪个地址，因此已将其清除。请在设置 → 服务 → 站点账户中重新输入登录信息。",
+		"trackerDuplicate": "每个站点来源只能出现一次。请在设置 → 服务 → 站点账户中删除重复项。",
+		"settingsChanged": "设置已更改。请重新加载表单并重新应用修改。",
+		"trackerAddressChanged": "站点地址已更改。",
 		"waitingNext": "已开启，正在等待：{{seams}}。一旦可用会自动启动。",
 		"dependents": "{{names}} 需要 {{id}}：它们依赖它，或者它是它们所需接口的最后一个提供者。要一起关闭吗？",
 		"enabled": "插件已开始运行。",

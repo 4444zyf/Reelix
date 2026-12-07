@@ -64,7 +64,7 @@ function settingsAnnotations(): { name: string; key: string; meaning: string }[]
 }
 
 /** The named types the context calls of phase 3 lean on. */
-const CONTEXT_TYPES = ["PluginSeamId", "PluginEventId", "PluginSeamProvider", "SeamAnswer", "OperationPreview", "CardLayout", "CardButton", "Proposal", "ProposalStep", "ProposalOutcome", "ProposalStepResult", "DownloadRecord", "SettingOption"];
+const CONTEXT_TYPES = ["SettingsUpdate", "PluginSeamId", "PluginEventId", "PluginSeamProvider", "SeamAnswer", "OperationPreview", "CardLayout", "CardButton", "Proposal", "ProposalStep", "ProposalOutcome", "ProposalStepResult", "DownloadRecord", "SettingOption"];
 
 /** The named types a hook's or event's signature leans on, spelled out once. */
 const SUPPORT_TYPES = ["HookTitle", "ParsedFacts", "HookRelease", "HookReleases", "OrganiseItem", "ReleaseHit", "Notice", "DownloadBefore", "SubtitlePick"];

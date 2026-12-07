@@ -115,30 +115,7 @@
 			"title": "PT 账号",
 			"what": "维护你的 PT 站账号：每天访问、签到，并记录账号数据。",
 			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。",
-			"up": "上传",
-			"down": "下载",
-			"ratio": "分享率",
-			"bonus": "魔力",
-			"seeding_one": "做种 {{count}}",
-			"seeding_other": "做种 {{count}}",
-			"problem": "需要处理",
-			"ok": "已登录",
-			"notVisited": "还没访问过",
-			"warned": "被警告",
-			"messages_one": "{{count}} 条未读站内信",
-			"messages_other": "{{count}} 条未读站内信",
-			"visitNow": "立即访问",
-			"visiting": "正在访问…",
-			"queued": "等待访问…",
-			"since": "自 {{date}} 以来的变化",
-			"lastVisit": "{{when}}访问过",
-			"neverVisited": "从未访问",
-			"noCheckin": "这个站点没有签到",
-			"lastCheckin": "{{when}}签到",
-			"next": "下次访问 {{when}}",
-			"manual": "只在你点「立即访问」时访问",
-			"daysLeft_one": "距不活跃删号还有 {{count}} 天",
-			"daysLeft_other": "距不活跃删号还有 {{count}} 天"
+			"openPage": "查看数据和访问"
 		}
 	},
 	"secrets": {
@@ -378,6 +355,7 @@
 		"notSaved": "{{id}}：设置未保存",
 		"addEntry": "添加",
 		"removeEntry": "移除",
+		"loginForNewAddress": "地址已指向另一个站点：请为它输入登录信息。保存时会丢弃原来保存的登录。",
 		"buttonFailed": "{{label}} 失败",
 		"trial": "试用模式",
 		"trialHelp": "它的钩子照常运行，Reelix 记录它们会做的改动，但什么也不应用。它的代码仍会运行，包括网络请求。",
@@ -425,7 +403,10 @@
 			"plugins": "需要的插件",
 			"owns": "拥有",
 			"runtime": "运行方式",
-			"screen": "页面"
+			"screen": "页面",
+			"screenIcon": "图标：{{icon}}",
+			"screenKit": "页面组件 {{kit}}",
+			"screenCount": "可在名称旁显示一个数字"
 		},
 		"review": {
 			"install": "安装 {{id}} {{version}}？",

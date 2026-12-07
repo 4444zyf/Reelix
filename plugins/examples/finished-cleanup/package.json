@@ -20,7 +20,9 @@
     "settings": "./settings.schema.json",
     "screen": {
       "entry": "./screen/index.html",
-      "title": "Finished downloads"
+      "title": "Finished downloads",
+      "icon": "trash",
+      "kit": 1
     },
     "uses": {
       "operations": {

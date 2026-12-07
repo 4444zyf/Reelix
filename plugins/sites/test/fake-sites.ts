@@ -6,6 +6,7 @@ import { totp } from "../src/totp.ts";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 export type FakeOptions = {
+	searchMode?: "spa";
 	username: string;
 	password: string;
 	/** NexusPHP: an image captcha on the login form, answered with this text. */
@@ -22,7 +23,29 @@ export type FakeOptions = {
 	bar?: string;
 };
 
-type Fake = { url: string; logins: number; checkins: number; posts: Record<string, string>[]; expire(): void; close(): Promise<void> };
+export const FAKE_TORRENT = Buffer.from("d8:announce23:http://tracker/x?key=ok4:infod4:name4:testee");
+export const NEXUS_TITLE = "Sintel.2010.1080p.BluRay";
+const MTEAM_TITLE = "Sintel.2010.2160p.WEB";
+
+function searchRows(engine: "nexusphp" | "mteam", query: string | null) {
+	const nexus = engine === "nexusphp";
+	const id = nexus ? 71 : 72;
+	const link = nexus ? `details.php?id=${id}&passkey=outside-the-model` : `/detail/${id}`;
+	const title = nexus ? NEXUS_TITLE : MTEAM_TITLE;
+	const marks = nexus ? '<img class="pro_twoupfree" alt="2X Free"><img class="hnr" alt="H&R">' : '<span class="ant-tag" title="PERCENT_50">50%</span>';
+	const name = nexus
+		? `<table class="torrentname"><tbody><tr><td><a href="${link}" title="${title}">${title}</a><br>A short film ${marks}</td></tr></tbody></table>`
+		: `<div><a href="${link}">${title}</a><div class="subtitle">A short film</div>${marks}</div>`;
+	const row = query?.toLowerCase().includes("sintel") ? `<tr><td>${name}</td><td><span title="2026-12-05T12:15:00Z">Yesterday</span></td><td>1.5 GiB</td><td>123</td><td>7</td></tr>` : '';
+	return `<table class="torrents"><thead><tr><th>Torrent</th><th>Added</th><th>Size</th><th>Seeders</th><th>Leechers</th></tr></thead><tbody>${row}</tbody></table>`;
+}
+
+const download = (res: ServerResponse) => res.writeHead(200, {
+	"content-type": "application/x-bittorrent",
+	"content-disposition": 'attachment; filename="sintel.torrent"',
+}).end(FAKE_TORRENT);
+
+type Fake = { searches: string[]; url: string; logins: number; checkins: number; posts: Record<string, string>[]; expire(): void; close(): Promise<void> };
 
 const html = (res: ServerResponse, body: string, headers: Record<string, string> = {}) => res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers }).end(`<!doctype html><html><body>${body}</body></html>`);
 const redirect = (res: ServerResponse, to: string, headers: Record<string, string> = {}) => res.writeHead(302, { location: to, ...headers }).end();
@@ -35,7 +58,7 @@ const form = (req: IncomingMessage) =>
 const cookie = (req: IncomingMessage, name: string) => new RegExp(`(?:^|; )${name}=([^;]+)`).exec(req.headers.cookie ?? "")?.[1];
 
 async function listen(handler: (req: IncomingMessage, res: ServerResponse, f: Fake) => Promise<unknown> | unknown): Promise<Fake> {
-	const f: Fake = { url: "", logins: 0, checkins: 0, posts: [], expire: () => undefined, close: async () => undefined };
+	const f: Fake = { searches: [], url: "", logins: 0, checkins: 0, posts: [], expire: () => undefined, close: async () => undefined };
 	const server = createServer((req, res) => void handler(req, res, f));
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	f.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -51,12 +74,12 @@ export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
 	let checkedToday = false;
 	const bar = o.bar ?? `欢迎回来, <a href="userdetails.php?id=1">${o.username}</a> [<a href="logout.php">退出</a>] 等级: 精英用户<br>分享率: 2.512 上传量: 1.250 TB 下载量: 509.55 GB 当前做种: 42 H&R: 0 魔力值 [使用]: 12,345.6 收件箱 (0)`;
 	const f = await listen(async (req, res, f) => {
-		const path = new URL(req.url ?? "/", "http://x").pathname;
+		const url = new URL(req.url ?? "/", "http://x");
+		const path = url.pathname;
 		const sid = cookie(req, "c_secure_pass");
 		const signed = !!sid && sessions.has(sid);
 		if (path === "/" || path === "/index.php") {
 			if (!signed) return redirect(res, "/login.php?returnto=index.php");
-			const url = new URL(req.url ?? "/", "http://x");
 			if (o.checkinLink && url.searchParams.get("action") === "addbonus" && !checkedToday) {
 				checkedToday = true;
 				f.checkins++;
@@ -101,6 +124,14 @@ export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
 			f.checkins++;
 			return html(res, `<title>签到</title>${bar}<p>签到成功，这是您的第 3 次签到，已连续签到 3 天，本次签到获得 10 个魔力值。</p>`);
 		}
+		if (path === "/torrents.php") {
+			if (!signed) return redirect(res, "/login.php");
+			const query = url.searchParams.get("search");
+			if (query) f.searches.push(query);
+			return html(res, `${bar}${searchRows("nexusphp", query)}`);
+		}
+		if (path === "/details.php") return signed ? html(res, bar) : redirect(res, "/login.php");
+		if (path === "/download.php" && url.searchParams.get("id") === "71") return signed ? download(res) : redirect(res, "/login.php");
 		if (path === "/logout.php") return redirect(res, "/login.php");
 		res.writeHead(404).end("not found");
 	});
@@ -113,10 +144,49 @@ export async function fakeMTeam(o: FakeOptions): Promise<Fake> {
 	const sessions = new Set<string>();
 	const halfway = new Set<string>();
 	const f = await listen(async (req, res, f) => {
-		const path = new URL(req.url ?? "/", "http://x").pathname;
+		const url = new URL(req.url ?? "/", "http://x");
+		const path = url.pathname;
 		const sid = cookie(req, "auth");
 		const signed = !!sid && sessions.has(sid);
 		if (path === "/" || path === "/index") return signed ? html(res, `<title>M-Team - TP</title><header>${o.username} 上傳量: 3.21 TB 下載量: 1.07 TB 分享率: 3.000 魔力值: 98,765.4</header>`) : redirect(res, "/login");
+		if (path === "/browse/normal") {
+			if (!signed) return redirect(res, "/login");
+			const keyword = url.searchParams.get("keyword");
+			if (keyword) f.searches.push(keyword);
+			if (o.searchMode === "spa" && !keyword) {
+				return html(res, `<form><input type="search" name="keyword"><button type="submit">搜尋</button></form>
+					<div id="results">${searchRows("mteam", "Sintel").replace("2160p.WEB", "previous")}</div>
+					<script>
+						document.querySelector("form").onsubmit = async (event) => {
+							const keyword = document.querySelector("input").value;
+							if (keyword.endsWith("navigation")) return;
+							event.preventDefault();
+							if (keyword === "timeout") return;
+							const response = await fetch("/api/torrent/search", {
+								method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keyword }),
+							});
+							await response.json();
+							// The page never redraws. Search must use this exact response.
+						};
+					</script>`);
+			}
+			if (o.searchMode === "spa") return html(res, keyword === "empty" ? '<div class="ant-empty">No results</div>' : searchRows("mteam", keyword));
+			return html(res, `<form method="get"><input type="search" name="keyword"><button type="submit">搜尋</button></form>${searchRows("mteam", keyword)}`);
+		}
+		if (path === "/api/torrent/search" && req.method === "POST") {
+			if (!signed) return res.writeHead(401).end();
+			const chunks = [];
+			for await (const chunk of req) chunks.push(chunk);
+			const { keyword } = JSON.parse(Buffer.concat(chunks).toString());
+			f.searches.push(keyword);
+			const data = keyword.toLowerCase().includes("sintel") ? [{
+				id: "72", name: MTEAM_TITLE, smallDescr: "A short film", size: "1610612736",
+				status: { seeders: 123, leechers: 7, discount: "PERCENT_50" },
+			}] : [];
+			return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { data } }));
+		}
+		if (path === "/detail/72") return signed ? html(res, '<a download href="/download.php?id=72">下載</a>') : redirect(res, "/login");
+		if (path === "/download.php" && url.searchParams.get("id") === "72") return signed ? download(res) : redirect(res, "/login");
 		if (path === "/login" && req.method === "GET") return html(res, `<title>M-Team - TP</title><form method="post" action="/login"><input id="username" type="text"  name="username"><input id="password" type="password" name="password"><button type="submit">登錄</button></form>`);
 		if (path === "/login" && req.method === "POST") {
 			const p = await form(req);

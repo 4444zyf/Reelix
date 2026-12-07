@@ -34,7 +34,8 @@ const SINTEL_2160 = "Sintel.2010.2160p.WEB-DL.x265-OTHER";
 const sintel2160 = makeTorrent(SINTEL_2160, [{ path: [`${SINTEL_2160}.mkv`], length: 4 * GB }]);
 
 const OPP = "Oppenheimer.2023.2160p.WEB-DL.DDP5.1.H.265-GRP";
-const oppenheimer = makeTorrent(OPP, [{ path: [`${OPP}.mkv`], length: 20 * GB }]);
+const OPP_BYTES = 2 * GB;
+const oppenheimer = makeTorrent(OPP, [{ path: [`${OPP}.mkv`], length: OPP_BYTES }]);
 
 const SEV = "Severance.S01.1080p.WEB-DL.x265-GRP";
 const SEV_EPS = [1, 2, 3, 4, 6, 7, 8, 9]; // episode 5 is missing from this pack
@@ -70,7 +71,7 @@ function defaultIndexers(): FakeIndexer[] {
 			results: [
 				{ title: SINTEL_1080, size: 1.2 * GB, seeders: 40, peers: 3, torrent: sintel1080, category: [2040] },
 				{ title: SINTEL_2160, size: 4 * GB, seeders: 12, peers: 1, torrent: sintel2160, category: [2045] },
-				{ title: OPP, size: 20 * GB, seeders: 90, torrent: oppenheimer, category: [2045] },
+				{ title: OPP, size: OPP_BYTES, seeders: 90, torrent: oppenheimer, category: [2045] },
 				{ title: SEV, size: 12 * GB, seeders: 30, torrent: severancePack, category: [5040] },
 			],
 		},

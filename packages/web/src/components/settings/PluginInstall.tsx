@@ -172,7 +172,7 @@ export function ReviewDialog({ review, onClose, onApproved }: { review?: PluginR
 						</div>
 					)}
 					{d.kind === "plugin" && <Row label={t("plugins.decl.runtime")} items={[t(d.runtime === "process" ? "plugins.runtimeProcess" : d.processAllowed ? "plugins.runtimeInProcess" : "plugins.runtimeNoProcess")]} />}
-					{d.screen && <Row label={t("plugins.decl.screen")} items={[d.screen]} />}
+					{d.screen && <Row label={t("plugins.decl.screen")} items={[d.screen, d.screenIcon && t("plugins.decl.screenIcon", { icon: d.screenIcon }), d.screenKit && t("plugins.decl.screenKit", { kit: d.screenKit }), t("plugins.decl.screenCount")].filter((x): x is string => !!x)} />}
 					{d.native && <p className="text-xs text-muted-foreground">{t("plugins.nativeHelp")}</p>}
 					<Row label={t("plugins.nativeFound")} items={review.nativeFound} />
 					<Row label={t("plugins.scriptsNotRun")} items={review.scriptsNotRun} />

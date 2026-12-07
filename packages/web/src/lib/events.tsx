@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { toast } from "../components/hooks/use-toast";
 import { useEventStream } from "./api";
 import i18n from "./i18n";
@@ -43,11 +43,27 @@ export const refreshTitleViews = (qc: QueryClient) => qc.invalidateQueries({ pre
 const NOT_ON_SWITCH = new Set(["session", "releases", "subtitles", "doctor-quick", "folder-checks"]);
 export const refreshForLanguage = (qc: QueryClient) => qc.invalidateQueries({ predicate: (q) => !NOT_ON_SWITCH.has(String(q.queryKey[0])) });
 
+// ------------------------------------------------------------------ plugin screens told that their data changed
+
+const screenListeners = new Map<string, Set<() => void>>();
+
+/** Called when the plugin says its screen's data changed (`ctx.screen.changed()`, docs/plugin-pages.md §1.6). */
+export function onPluginScreenChanged(plugin: string, fn: () => void): () => void {
+	const set = screenListeners.get(plugin) ?? new Set();
+	screenListeners.set(plugin, set);
+	set.add(fn);
+	return () => {
+		set.delete(fn);
+		if (!set.size) screenListeners.delete(plugin);
+	};
+}
+
 // ------------------------------------------------------------------ the app-wide stream
 
 /** Listens to `GET /api/events` and keeps TanStack Query caches fresh. Mounted once. */
 export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEvent, { type: "thread" }>) => void }) {
 	const qc = useQueryClient();
+	const connected = useRef(false);
 	useEventStream({
 		url: () => "/api/events",
 		event: "app",
@@ -55,6 +71,11 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 			// After a reconnect anything may have changed, a re-read of the titles too (a language switch reconnects).
 			qc.invalidateQueries({ queryKey: ["status"] });
 			void refreshTitleViews(qc);
+			if (connected.current) {
+				qc.invalidateQueries({ queryKey: ["plugins"] });
+				for (const listeners of screenListeners.values()) for (const fn of listeners) fn();
+			}
+			connected.current = true;
 		},
 		onMessage: (e: AppEvent) => {
 			switch (e.type) {
@@ -89,6 +110,10 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					break;
 				case "notice":
 					toast({ title: e.level === "error" ? i18n.t("chat:notices.problem") : i18n.t("chat:notices.notice"), description: e.text, variant: e.level === "error" ? "destructive" : "default" });
+					break;
+				case "plugin-screen":
+					if (e.change === "badge") qc.invalidateQueries({ queryKey: ["plugins"] });
+					else for (const fn of screenListeners.get(e.plugin) ?? []) fn();
 					break;
 				case "thread":
 					qc.invalidateQueries({ queryKey: ["threads"] });

@@ -156,7 +156,7 @@ export type Translator = { id: string; label: string; translate(job: TranslateJo
 Kind: one of several. Contract: `Browser`
 
 ```ts
-export type Browser = { id: string; label: string; external: boolean; open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>; act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>; close(page: string, call: Call): Promise<void>; };
+export type Browser = { id: string; label: string; external: boolean; open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>; act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>; close(page: string, call: Call): Promise<void>; removeProfile?(o: { plugin: string; profile: string }, call: Call): Promise<void>; };
 ```
 
 | Method | Limit | Outcome | Optional |
@@ -164,6 +164,7 @@ export type Browser = { id: string; label: string; external: boolean; open(o: { 
 | `open` | 60 s | no | no |
 | `act` | 150 s | no | no |
 | `close` | 60 s | no | no |
+| `removeProfile` | 60 s | no | yes |
 
 ### Types used by seams
 
@@ -317,7 +318,7 @@ export type ParsedFacts = { resolution?: string; source?: string; codec?: string
 export type HookRelease = Omit<ReleaseHit, "ref"> & ParsedFacts & { ref: string; siteName: string };
 export type HookReleases = { title?: HookTitle; releases: HookRelease[]; };
 export type OrganiseItem = { source: string; path: string; kind: "video" | "subtitle" | "extra" | "audio" | "disc"; parsed: ParsedFacts };
-export type ReleaseHit = { ref: string; title: string; site: string; size?: number; seeders?: number; peers?: number; infoHash?: string; publishedAt?: string; hasMagnet: boolean; downloadFactor?: number; uploadFactor?: number; minSeedSeconds?: number; minRatio?: number; attrs?: Record<string, string | number | boolean>; };
+export type ReleaseHit = { ref: string; title: string; site: string; size?: number; trackerTorrent?: { origin: string; id: string }; seeders?: number; peers?: number; infoHash?: string; publishedAt?: string; hasMagnet: boolean; downloadFactor?: number; uploadFactor?: number; minSeedSeconds?: number; minRatio?: number; attrs?: Record<string, string | number | boolean>; };
 export type Notice = { inboxId: string; kind: string; title: string; body?: string; answer: { kind: "none" | "choice" | "text"; options: { id: string; label: string }[] }; image?: Uint8Array; path: string; urgent: boolean; badge: number; };
 export type DownloadBefore = { release?: HookRelease; title?: HookTitle; options: { files: { path: string; size: number; wanted: boolean }[]; size: number; episodes: { season: number; episode: number }[]; }; };
 export type SubtitlePick = { files: { name: string; languages: string[]; format: string; score: number }[] };
@@ -366,6 +367,9 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 | Call | Needs in the manifest | Signature | Meaning |
 | --- | --- | --- | --- |
 | `ctx.signal` |  | `AbortSignal` | Aborted when the plugin stops. |
+| `ctx.settings.update` |  | `(change: (settings: Record<string, unknown>) => SettingsUpdate \| Promise<SettingsUpdate>): Promise<void>;` | Update this plugin's settings from a copy, inside one of its non-read operations. Secrets stay in Reelix. |
+| `ctx.screen.badge` | `screen` | `(count: number): Promise<void>;` | Set its navigation count. Zero clears it. |
+| `ctx.screen.changed` | `screen` | `(): Promise<void>;` | Ask the open screen to read its data again. |
 | `ctx.job` | `uses.jobs` | `(job: { name: string; every?: `${number}m`; run(run: PluginJobRun): Promise<PluginJobResult> }): Promise<void>;` | Register a job. Its kind in the job list is `<plugin id>.<name>`. `every`: run it every so many minutes ("60m"). |
 | `ctx.jobs.enqueue` |  | `(name: string, payload: Record<string, unknown>, options?: { dedupe?: string }): Promise<string>;` | Queue one run of this plugin's own job; returns the run id. |
 | `ctx.operation` | `uses.operations` | `<S extends TSchema>(op: { name: string; summary: string; effect: Effect; agentMay?: boolean; input: S; run(input: Static<S>, call: OperationCall): Promise<unknown>; toText?(output: any): string; tool?: boolean; preview?(input: Static<S>): Promise<OperationPreview>; card?: string; recordInput?(input: Static<S>): unknown; recordOutput?(output: any): unknown; }): Promise<void>;` | Register the operation `<plugin id>.<name>`, listed in `uses.operations` by its short name. |
@@ -390,9 +394,11 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 | `ctx.route` |  | `(method: "GET" \| "POST", path: string, handler: (request: RouteRequest) => Promise<RouteResponse>): Promise<void>;` | HTTP under `/api/plugins/<id>/<path>`, behind the owner's sign-in. `path` may hold `:name` parts, given in `params`. |
 | `ctx.folder` |  | `(): Promise<string>;` | The plugin's own folder for larger files (`<data>/plugin-data/<id>`): kept while it is off, deleted with its data at uninstall. |
 | `ctx.inbox.add` | `uses.inbox` | `(item: { title: string; body?: string; key?: string; ask?: "text" \| "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;` |  |
+| `ctx.inbox.jobHasOpenQuestion` | `uses.inbox` | `(jobRunId: string): Promise<boolean>;` | Whether a run of this plugin's own jobs has an open Inbox question. |
 | `ctx.browser.open` | `uses.browser` | `(profile: string): Promise<{ page: string }>;` |  |
 | `ctx.browser.act` | `uses.browser` | `(page: string, action: PluginBrowserAction): Promise<BrowserResult>;` |  |
 | `ctx.browser.close` | `uses.browser` | `(page: string): Promise<void>;` |  |
+| `ctx.browser.removeProfile` | `uses.browser` | `(profile: string): Promise<void>;` | Delete this plugin’s saved browser profile. |
 | `ctx.inbox.answer` |  | `(inboxId: string, answer: { optionId: string; sender: string }): Promise<ChatReceipt>;` | The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. |
 | `ctx.owner.pair` |  | `(): Promise<{ code: string; expiresAt: string }>;` | A one-time code for the owner to send from the chat app. Refused while every channel of the plugin has its owner. |
 | `ctx.owner.of` |  | `(channel: string): Promise<string \| undefined>;` | The sender paired with a channel of this plugin: whom to send to. |
@@ -414,6 +420,7 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 ### Types used by context calls
 
 ```ts
+export type SettingsUpdate = { settings: Record<string, unknown>; origins?: Record<string, (number | null)[]>; };
 export type PluginSeamId = `${string}:${string}@${number}`;
 export type PluginEventId = `${string}:${string}`;
 export type PluginSeamProvider = { id: string; label: string };
@@ -439,10 +446,10 @@ Plugins in this repository that run in a process of their own by default: `jacke
 
 ## Screens
 
-`screen`: One screen of its own, shown under Plugins in a sandboxed frame: `entry` is an HTML file in its folder (the scripts and style sheets it names from its own folder are put inline), `title` its English name (`screen.title` in its locales for the others). The screen talks to Reelix only through `window.reelix` (docs/plugin-guide.md).
+`screen`: One screen of its own, shown in a sandboxed frame: `entry` is an HTML file in its folder (the scripts and style sheets it names from its own folder are put inline), `title` its English name (`screen.title` in its locales for the others). Optional `icon` takes one of the SDK's `SCREEN_ICONS` values: `puzzle`, `shield-check`, `activity`, `chart`, `download`, `film`, `tv`, `bell`, `calendar`, `list`, `database`, `globe`, `server`, `sparkles`, `subtitles`, `trash`. The default icon is `puzzle`. Optional `kit: 1` loads Reelix's CSS and JavaScript before the bridge. Kit files are excluded from the 1 MB limit. The screen appears under Plugins by default. Built-in plugins may set `place: "main"` to appear in the main navigation. Installed and proposed plugins cannot use it. Await `ctx.screen.badge(count)` to set a non-negative navigation count or pass zero to clear it. Reelix clears the count when the plugin stops. Await `ctx.screen.changed()` to ask an open screen to refresh. Reelix emits at most one change per second per plugin and retains a trailing call. Both calls reject if the manifest has no screen and work in both runtimes.
 
 The frame is `<iframe sandbox="allow-scripts">` with the document as `srcdoc`: no origin of its own, so no cookies, no storage of Reelix's, no calls to `/api` with the owner's session, no forms, pop-ups or navigation of the page around it. Reelix puts this Content-Security-Policy before anything the plugin wrote: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'`.
 
-`window.reelix`: `run(operation, input)` runs one of the plugin's own operations (as the plugin) and resolves with `{ output, text }`; `lang`, `theme`, `scheme` and `onContext(fn)` follow the owner's language and theme tokens, which are also set as CSS variables (`--bg`, `--fg`, `--primary`, …). It says `ready` to the page once; the page answers with a message port, and everything after goes over that port. A document the frame navigates to later never has the port (docs/plugins.md §16, phase 8).
+`window.reelix`: `run(operation, input)` runs one of the plugin's own operations (as the plugin) and resolves with `{ output, text }`; `lang`, `theme`, `scheme` and `onContext(fn)` follow the owner's language and theme tokens, which are also set as CSS variables (`--bg`, `--fg`, `--primary`, …). `lang` is `en`, `zh`, `fr` or `ru`; the document's `<html lang>` is the app's own tag for it (`zh-CN` for `zh`), so Chinese text gets Simplified Chinese glyphs. The app's webfonts cannot load in the frame: the font variables (`--ui-font`, `--display-font`) name the fonts installed on the device instead, with Simplified Chinese ones where the app uses its Chinese webfont. The root page is `/plugins/<id>` and has an empty `path`. Subpages use `/plugins/<id>/<path>`. Read `path` or subscribe with `onPath(fn)`. Call `go(path, { title, replace? })` to navigate in the same frame and name the breadcrumb; `go` to the current path with a title only names it. Paths have at most 200 characters from `[A-Za-z0-9._~/-]`. Dot segments and a leading `//` are invalid. Titles are plain text and have at most 120 characters. Call `actions([{ id, label, primary?, busy?, open? }])` to set up to two header buttons. Labels are plain text and have at most 60 characters. Subscribe with `onAction(fn)` to receive the pressed button's ID. The optional `open: "inbox"` tells Reelix to open its Inbox. Subscribe with `onChanged(fn)` to refresh data after a plugin change. `t(key, values?)` reads the plugin's `screen.*` messages for the current language, with English fallback. It substitutes `{name}` and `{{name}}` placeholders. A numeric `count` selects a plural suffix such as `_one` or `_other`. It returns the key if the message is missing. With kit 1, `format` supplies `bytes(n)`, `number(n)`, `ratio(n)`, `ago(iso)`, and `date(iso)`. `spark(el, numbers)` draws a small chart. It says `ready` to the page once; the page answers with a message port, and everything after goes over that port. A document the frame navigates to later never has the port (docs/plugins.md §16, phase 8).
 
-Plugins in this repository with a screen: `finished-cleanup` (Finished downloads).
+Plugins in this repository with a screen: `sites` (Tracker accounts), `finished-cleanup` (Finished downloads).

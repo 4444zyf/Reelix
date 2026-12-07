@@ -18,6 +18,13 @@
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",
+    "screen": {
+      "entry": "./screen/index.html",
+      "title": "Tracker accounts",
+      "icon": "shield-check",
+      "kit": 1,
+      "place": "main"
+    },
     "optional": true,
     "describe": "tracker accounts at {sites.*.url} (login {secret:password})",
     "requires": {
@@ -28,7 +35,11 @@
     "uses": {
       "operations": {
         "status": "read",
-        "visit": "write"
+        "visit": "write",
+        "visit_all": "write",
+        "add": "admin",
+        "change": "admin",
+        "remove": "destructive"
       },
       "tools": [
         "status",
@@ -56,7 +67,10 @@
       ],
       "agent": true,
       "inbox": true,
-      "browser": true
+      "browser": true,
+      "provides": [
+        "reelix:indexer@1"
+      ]
     }
   }
 }
