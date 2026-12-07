@@ -39,6 +39,16 @@
 		"scan": "Analyser maintenant"
 	},
 	"screen": {
-		"title": "Téléchargements terminés"
+		"title": "Téléchargements terminés",
+		"none": "Aucun téléchargement terminé n’a partagé aussi longtemps.",
+		"some_one": "{{count}} téléchargement terminé a assez partagé pour être retiré.",
+		"some_other": "{{count}} téléchargements terminés ont assez partagé pour être retirés.",
+		"refresh": "Analyser à nouveau",
+		"propose": "Proposer le retrait",
+		"proposed_one": "Retrait de {{count}} proposé ; décidez dans la boîte de réception.",
+		"proposed_other": "Retrait de {{count}} proposé ; décidez dans la boîte de réception.",
+		"nothing": "Rien à proposer.",
+		"last_one": "Dernière proposition : {{status}}, {{count}} retiré.",
+		"last_other": "Dernière proposition : {{status}}, {{count}} retirés."
 	}
 }

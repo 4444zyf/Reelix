@@ -8,7 +8,7 @@ import { registerTools } from "./tools.ts";
  * The browser: real Chromium with saved profiles, its tools in every agent session (a raw pi extension), the owner's
  * live view of the same pages (routes under /api/plugins/browser/), and `reelix:browser@1` for other plugins, each in
  * profiles of its own (docs/sites.md). A session's tabs go when the session ends; Chromium closes after ten idle
- * minutes and when the plugin stops. With `cdp`, a browser the owner runs is used instead.
+ * minutes and when the plugin stops. With `cdp`, ordinary browsing uses the owner’s browser. Plugin profiles use local Chromium.
  */
 export default definePlugin({
 	config: Type.Object({
@@ -50,6 +50,9 @@ export default definePlugin({
 				const tab = pageOf(page);
 				tab.leasedAt = Date.now();
 				return act(tab.page, action);
+			},
+			async removeProfile({ plugin, profile }) {
+				await browser.removeProfile(`${plugin}/${profile}`);
 			},
 			async close(page) {
 				await pageOf(page).page.close();

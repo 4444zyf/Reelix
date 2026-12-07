@@ -8,7 +8,7 @@ import { ReelixError, newId, nowIso } from "./util.ts";
  * The owner's approval of one run of one operation with one input (docs/plugins.md §11.2). A record
  * is made only for an answer that came from the owner, is used once, and expires.
  */
-export type ApprovalRequest = { operation: string; input: unknown; requestedBy: string; expiresAt: string };
+export type ApprovalRequest = { operation: string; input: unknown; target?: unknown; requestedBy: string; expiresAt: string };
 
 function canonical(v: unknown): unknown {
 	if (Array.isArray(v)) return v.map(canonical);
@@ -19,18 +19,19 @@ function canonical(v: unknown): unknown {
 /** Whether two plain values are the same data, whatever the order of their keys. */
 export const sameData = (a: unknown, b: unknown): boolean => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-function inputHash(app: Reelix, operation: string, input: unknown): string {
+function inputHash(app: Reelix, operation: string, input: unknown, target?: unknown): string {
 	const op = app.operations.get(operation);
-	return createHash("sha256").update(JSON.stringify(canonical(op ? prepareInput(op, input) : input))).digest("hex");
+	const normalized = op ? prepareInput(op, input) : input;
+	return createHash("sha256").update(JSON.stringify(canonical(target === undefined ? normalized : { input: normalized, target }))).digest("hex");
 }
 
 /** What is put on an Inbox question, so that the owner's yes there makes the record. */
-export const approvalRequest = (operation: string, input: unknown, requestedBy: string, expiresAt: string): ApprovalRequest => ({ operation, input, requestedBy, expiresAt });
+export const approvalRequest = (operation: string, input: unknown, requestedBy: string, expiresAt: string, target?: unknown): ApprovalRequest => ({ operation, input, requestedBy, expiresAt, target });
 
 export function createApproval(app: Reelix, r: ApprovalRequest & { approvedBy: string }): string {
 	if (!r.approvedBy.startsWith("owner:")) throw new ReelixError("owner_only", "Only the owner can approve this.");
 	const id = newId("apr_");
-	app.db.prepare("INSERT INTO approvals (id, operation, input_hash, requested_by, approved_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, r.operation, inputHash(app, r.operation, r.input), r.requestedBy, r.approvedBy, nowIso(), r.expiresAt);
+	app.db.prepare("INSERT INTO approvals (id, operation, input_hash, requested_by, approved_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, r.operation, inputHash(app, r.operation, r.input, r.target), r.requestedBy, r.approvedBy, nowIso(), r.expiresAt);
 	return id;
 }
 
@@ -41,14 +42,14 @@ export function dropApproval(app: Reelix, id: string): void {
 
 const MATCH = "operation = ? AND input_hash = ? AND requested_by = ? AND used_at IS NULL AND expires_at > ?";
 
-export function hasApproval(app: Reelix, operation: string, input: unknown, actor: string): boolean {
-	return !!app.db.prepare(`SELECT id FROM approvals WHERE ${MATCH}`).get(operation, inputHash(app, operation, input), actor, nowIso());
+export function hasApproval(app: Reelix, operation: string, input: unknown, actor: string, target?: unknown): boolean {
+	return !!app.db.prepare(`SELECT id FROM approvals WHERE ${MATCH}`).get(operation, inputHash(app, operation, input, target), actor, nowIso());
 }
 
 /** Use up a matching record. False when there is none. */
-export function consumeApproval(app: Reelix, operation: string, input: unknown, actor: string): boolean {
+export function consumeApproval(app: Reelix, operation: string, input: unknown, actor: string, target?: unknown): boolean {
 	const now = nowIso();
-	const r = app.db.prepare(`UPDATE approvals SET used_at = ? WHERE id = (SELECT id FROM approvals WHERE ${MATCH} ORDER BY created_at LIMIT 1) RETURNING id`).get(now, operation, inputHash(app, operation, input), actor, now);
+	const r = app.db.prepare(`UPDATE approvals SET used_at = ? WHERE id = (SELECT id FROM approvals WHERE ${MATCH} ORDER BY created_at LIMIT 1) RETURNING id`).get(now, operation, inputHash(app, operation, input, target), actor, now);
 	return !!r;
 }
 

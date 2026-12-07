@@ -128,6 +128,8 @@ export type ReleaseHit = {
 	/** A Site id. */
 	site: string;
 	size?: number;
+	/** A numeric torrent ID scoped to the tracker origin. */
+	trackerTorrent?: { origin: string; id: string };
 	seeders?: number;
 	peers?: number;
 	infoHash?: string;
@@ -443,6 +445,7 @@ export type BrowserTarget = { ref?: string; text?: string; selector?: string; x?
 export type BrowserAction =
 	| { do: "goto"; url: string }
 	| { do: "snapshot" }
+	| { do: "download"; target: BrowserTarget }
 	| { do: "click"; target: BrowserTarget }
 	| { do: "fill"; target: BrowserTarget; value: string; origin?: string }
 	| { do: "press"; key: string }
@@ -451,7 +454,7 @@ export type BrowserAction =
 	| { do: "eval"; expression: string };
 
 /** Where the page is after an action, and what the action read: the page as text with numbered elements, a PNG, a JSON value. */
-export type BrowserResult = { url: string; title: string; snapshot?: { text: string; elements: string[] }; image?: Uint8Array; value?: unknown };
+export type BrowserResult = { url: string; title: string; snapshot?: { text: string; elements: string[] }; image?: Uint8Array; bytes?: Uint8Array; value?: unknown };
 
 /**
  * A real browser for plugins (docs/sites.md). Reelix calls it with the calling plugin's id, so a plugin only opens its
@@ -464,6 +467,7 @@ export type Browser = {
 	open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>;
 	act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>;
 	close(page: string, call: Call): Promise<void>;
+	removeProfile?(o: { plugin: string; profile: string }, call: Call): Promise<void>;
 };
 
 /** The seams this version of Reelix has, by id. */

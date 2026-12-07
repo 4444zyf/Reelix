@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import { type Catalog, type Effect, HOOK_IDS, LANGUAGES, type Messages, MODEL_ROLES, type ModelRole, type OwnedSeamDeclaration, PLUGIN_EVENTS, type PluginDeclarations, SEAM_IDS } from "@reelix/core";
-import { type HookId, PLUGIN_CATEGORIES, type PluginCategory, type PluginManifest, type SeamId } from "@reelix/plugin";
+import { type HookId, PLUGIN_CATEGORIES, type PluginCategory, type PluginManifest, SCREEN_ICONS, type SeamId } from "@reelix/plugin";
 import { satisfies, understoodRange } from "./semver.ts";
 
 /** The plugin API of this Reelix (docs/plugins.md §5.1). `0` until the review gate. */
@@ -13,7 +13,7 @@ type Uses = Required<NonNullable<PluginManifest["uses"]>>;
 /** An event a plugin owns, as its manifest declares it: what it means and a JSON Schema of its payload. */
 export type OwnedEventDeclaration = { summary: string; payload: Record<string, unknown> };
 
-export type Manifest = Omit<PluginManifest, "uses" | "requires" | "settings" | "entry" | "owns" | "env" | "describe" | "screen"> & {
+export type Manifest = Omit<PluginManifest, "uses" | "requires" | "settings" | "entry" | "owns" | "env" | "describe"> & {
 	/** Absent for a skill pack. */
 	entry?: string;
 	/** The copy of the settings schema, a path inside the folder; absent when it ships none. */
@@ -29,8 +29,6 @@ export type Manifest = Omit<PluginManifest, "uses" | "requires" | "settings" | "
 	describe?: string;
 	/** Reelix works fully without it: "not used" until any of its required setup is filled in. */
 	optional: boolean;
-	/** Its screen: the HTML file inside the folder, and its English title. */
-	screen?: { entry: string; title: string };
 	uses: {
 		/** Reelix's seams, and seams other plugins own (`<id>:<name>@<n>`). */
 		provides: string[];
@@ -214,16 +212,21 @@ export const processAllowed = (m: Manifest): boolean => !!m.entry && !m.uses.pi 
 const SCREEN_TITLE_LIMIT = 40;
 
 /** `screen`: an HTML file inside the folder and a short title. */
-function screenOf(dir: string, value: unknown): Manifest["screen"] {
+function screenOf(dir: string, value: unknown, builtIn: boolean): Manifest["screen"] {
 	if (value === undefined) return undefined;
-	const v = value as { entry?: unknown; title?: unknown };
-	if (!isObject(value) || Object.keys(value).some((k) => k !== "entry" && k !== "title")) throw new Error('reelix.screen must be { "entry": "screen/index.html", "title": "…" }');
+	if (!isObject(value) || Object.keys(value).some((k) => !["entry", "title", "icon", "kit", "place"].includes(k))) throw new Error('reelix.screen must be an object with entry, title and optional icon, kit and place');
+	const v = value;
 	if (typeof v.entry !== "string" || !v.entry.endsWith(".html")) throw new Error("reelix.screen.entry must name an .html file");
 	const file = normalize(v.entry);
 	if (isAbsolute(file) || file.split(sep).some((part) => part === ".." || part === "node_modules")) throw new Error("reelix.screen.entry must be inside the plugin's folder");
 	if (!existsSync(join(dir, file))) throw new Error(`the screen file ${v.entry} does not exist`);
 	if (typeof v.title !== "string" || !v.title.trim() || v.title.length > SCREEN_TITLE_LIMIT || /[\r\n]/.test(v.title)) throw new Error(`reelix.screen.title must be one line of 1 to ${SCREEN_TITLE_LIMIT} characters`);
-	return { entry: file, title: v.title };
+	const icon = SCREEN_ICONS.find((name) => name === v.icon);
+	if (v.icon !== undefined && icon === undefined) throw new Error(`reelix.screen.icon must be one of ${SCREEN_ICONS.join(", ")}`);
+	if (v.kit !== undefined && v.kit !== 1) throw new Error("reelix.screen.kit must be 1");
+	if (v.place !== undefined && v.place !== "main") throw new Error('reelix.screen.place must be "main"');
+	if (v.place === "main" && !builtIn) throw new Error('reelix.screen.place: "main" is only available to built-in plugins');
+	return { entry: file, title: v.title, ...(icon && { icon }), ...(v.kit === 1 && { kit: v.kit }), ...(v.place === "main" && { place: v.place }) };
 }
 
 function readPackage(dir: string): Record<string, any> {
@@ -276,7 +279,7 @@ export function skillScripts(dir: string): string[] {
 }
 
 /** Read and check the `reelix` key of a plugin folder's package.json (docs/plugins.md §5.1). Unknown keys are ignored. */
-export function readManifest(dir: string, reservedWords: ReadonlySet<string>): Manifest {
+export function readManifest(dir: string, reservedWords: ReadonlySet<string>, builtIn = false): Manifest {
 	const pkg = readPackage(dir);
 	const r = pkg.reelix;
 	if (typeof r !== "object" || r === null) throw new Error('package.json has no "reelix" section');
@@ -331,7 +334,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>): M
 		describe: describeLine(r.describe),
 		optional: r.optional === true,
 		category: (PLUGIN_CATEGORIES as readonly unknown[]).includes(r.category) ? (r.category as PluginCategory) : undefined,
-		screen: screenOf(dir, r.screen),
+		screen: screenOf(dir, r.screen, builtIn),
 		uses: {
 			provides: foreignNames(stringList(uses.provides, "uses.provides"), "uses.provides", r.id, plugins, SEAM_IDS, PLUGIN_SEAM, "seam"),
 			hooks: hookList(uses.hooks, "uses.hooks"),
@@ -388,6 +391,8 @@ export function declarations(dir: string, m: Manifest): PluginDeclarations {
 		runtime: m.runtime,
 		processAllowed: processAllowed(m),
 		screen: m.screen?.title,
+		screenIcon: m.screen?.icon,
+		screenKit: m.screen?.kit,
 	};
 }
 

@@ -1,9 +1,10 @@
+import { trackerAddress } from "@reelix/core/tracker-settings.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type ModelAnswer, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, isOperationError } from "@reelix/plugin";
-import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
+import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type ModelAnswer, OperationError, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
+import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getPath, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
 import type { ChatBridge } from "../chat.ts";
 import { CapReached, type JobContext, type JobRunner, Postpone } from "../jobs.ts";
 import { pluginCheckResult } from "./checks.ts";
@@ -25,6 +26,8 @@ type ContextDeps = {
 	messages: Catalog;
 	/** The plugin's settings, checked against its schema. */
 	settings: unknown;
+	updateSettings(change: (settings: Record<string, unknown>) => SettingsUpdate | Promise<SettingsUpdate>, assertActive: () => void): Promise<boolean>;
+	restartAfterSettings(): void;
 	builtIn: boolean;
 	/** Where its hook handlers stand in a pipeline. */
 	hookOrder: number;
@@ -44,6 +47,8 @@ type ContextDeps = {
 	/** An event a running plugin owns, and where such events are emitted (docs/plugins.md §7.11). */
 	ownedEvent: (event: string) => { plugin: string; declaration: OwnedEventDeclaration } | undefined;
 	ownedEmitter: EventEmitter;
+	screenBadge: (count: number) => void;
+	screenChanged: () => void;
 };
 
 /**
@@ -55,6 +60,9 @@ export const readsProxy = new Set<string>();
 
 export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.signal": null,
+	"ctx.settings.update": null,
+	"ctx.screen.badge": "screen",
+	"ctx.screen.changed": "screen",
 	"ctx.job": "uses.jobs",
 	"ctx.jobs.enqueue": null,
 	"ctx.operation": "uses.operations",
@@ -79,9 +87,11 @@ export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.route": null,
 	"ctx.folder": null,
 	"ctx.inbox.add": "uses.inbox",
+	"ctx.inbox.jobHasOpenQuestion": "uses.inbox",
 	"ctx.browser.open": "uses.browser",
 	"ctx.browser.act": "uses.browser",
 	"ctx.browser.close": "uses.browser",
+	"ctx.browser.removeProfile": "uses.browser",
 	"ctx.inbox.answer": null,
 	"ctx.owner.pair": null,
 	"ctx.owner.of": null,
@@ -185,6 +195,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 	let modelTurn: Promise<unknown> = Promise.resolve();
 	const registered: Registered = { jobs: [], events: [], provides: [], hooks: [], operations: [], tools: [], checks: [], tasks: [], cards: [], routes: [], pi: false };
 	const currentJob = new AsyncLocalStorage<JobContext>();
+	const settingsOperation = new AsyncLocalStorage<{ open: boolean; changed: boolean }>();
 	/** The browser pages this plugin opened; they close when it stops. */
 	const pages = new Set<string>();
 	scope.add(() => {
@@ -200,6 +211,14 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 	const ownPage = (page: string) => {
 		if (!pages.has(page)) throw new Error(`page "${page}" is not one this plugin opened, or it was closed`);
 	};
+	const secretKey = (name: string) => `plugins.${id}.${name}`;
+	const secretAtCurrentAddress = (name: string) => {
+		if (id !== "sites" || !/^sites\.\d+\./.test(name)) return true;
+		const entry = name.slice(0, name.lastIndexOf("."));
+		return getPath(d.settings, entry + ".url") === trackerAddress(app.config, secretKey(name));
+	};
+	const readSecret = (name: string) => secretAtCurrentAddress(name) ? app.secrets[secretKey(name)] : undefined;
+
 	/** A profile and secrets for one background turn, checked against what the plugin declared. */
 	const browserGrant = (b: { profile: string; secrets: { name: string; origin: string }[] }): BrowserGrant => {
 		if (!uses.browser) throw refuse("the browser", "browser");
@@ -216,7 +235,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			secrets: secrets.map((x) => x.name),
 			secret(name) {
 				const x = secrets.find((y) => y.name === name);
-				const value = x && app.secrets[`plugins.${id}.${name}`];
+				const value = x && readSecret(name);
 				return x && value ? { value, origin: x.origin } : undefined;
 			},
 		};
@@ -243,7 +262,45 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 		onFailure: (registration: string, f: { error: unknown; timedOutSince?: number }) => d.onFailure(registration, f.error, f.timedOutSince),
 	};
 
+	let lastScreenChange = -Infinity;
+	let screenTimer: ReturnType<typeof setTimeout> | undefined;
+	const assertScreen = () => {
+		scope.assertOpen();
+		if (!manifest.screen) throw new OperationError("no_screen", "the plugin has no reelix.screen declaration");
+	};
+	const changed = () => {
+		screenTimer = undefined;
+		lastScreenChange = performance.now();
+		d.screenChanged();
+	};
+	scope.signal.addEventListener("abort", () => clearTimeout(screenTimer), { once: true });
+
 	const ctx: PluginContext = {
+		settings: {
+			async update(change) {
+				const operation = settingsOperation.getStore();
+				const assertActive = () => {
+					scope.assertOpen();
+					if (!operation?.open) throw new OperationError("settings_operation_required", "Update settings inside one of this plugin's non-read operations.");
+				};
+				assertActive();
+				if (await d.updateSettings(change, assertActive)) operation!.changed = true;
+			},
+		},
+		screen: {
+			async badge(count) {
+				assertScreen();
+				if (!Number.isInteger(count) || count < 0) throw new Error("screen badge must be a non-negative integer");
+				d.screenBadge(count);
+			},
+			async changed() {
+				assertScreen();
+				if (screenTimer) return;
+				const delay = 1000 - (performance.now() - lastScreenChange);
+				if (delay <= 0) changed();
+				else screenTimer = setTimeout(changed, Math.ceil(delay)).unref();
+			},
+		},
 		signal: scope.signal,
 		async job({ name, run, every }) {
 			scope.assertOpen();
@@ -292,6 +349,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				app.operations.add({
 					name: `${id}.${name}`,
 					plugin: id,
+					trackOperation: (run) => scope.trackOperation(run),
 					summary,
 					effect,
 					agentMay: agentMay || undefined,
@@ -299,7 +357,15 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 					tool: tool ? `${id}_${name}` : undefined,
 					card: card === undefined ? undefined : `${id}.${card}`,
 					preview: preview && ((_op, i) => guarded(`preview ${name}`, async () => plain(await preview(plain(i) as never)))),
-					run: (op, i) => guarded(`operation ${name}`, async () => plain(await run(plain(i) as never, { actor: op.actor, request: op.request }))),
+					run: (op, i) => guarded(`operation ${name}`, async () => {
+						const operation = { open: effect !== "read", changed: false };
+						try {
+							return plain(await settingsOperation.run(operation, () => run(plain(i) as never, { actor: op.actor, request: op.request })));
+						} finally {
+							operation.open = false;
+							if (operation.changed) op.afterAnswer?.(d.restartAfterSettings);
+						}
+					}),
 					toText,
 					recordInput: recordInput as ((i: unknown) => unknown) | undefined,
 					recordOutput,
@@ -431,12 +497,13 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			async get(name) {
 				scope.assertNotClosed();
 				if (!declaredSecret(uses.secrets, name)) throw refuse(`secret "${name}"`, "secrets");
-				return app.secrets[`plugins.${id}.${name}`];
+				return readSecret(name);
 			},
 			async set(name, value) {
 				scope.assertNotClosed();
 				if (!declaredSecret(uses.secrets, name)) throw refuse(`secret "${name}"`, "secrets");
-				app.setSecret(`plugins.${id}.${name}`, value, id);
+				if (!secretAtCurrentAddress(name)) throw new OperationError("settings_changed", tr(app, "plugins.trackerAddressChanged"));
+				app.setSecret(secretKey(name), value, id);
 			},
 		},
 		http: {
@@ -474,12 +541,20 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				if (a.do === "fill" && a.secret !== undefined) {
 					if (!declaredSecret(uses.secrets, a.secret)) throw refuse(`secret "${a.secret}"`, "secrets");
 					if (!originOf(a.origin)) throw new Error("filling in a secret needs the origin the page must be on, such as https://example.org");
-					const value = app.secrets[`plugins.${id}.${a.secret}`];
+					const value = readSecret(a.secret);
 					if (!value) throw new ReelixError("no_secret", `The secret ${a.secret} is empty.`);
 					given = { do: "fill", target: a.target, value, origin: originOf(a.origin) };
 				}
 				const r = await browserProvider().call("act", [page, given]);
-				return { ...plain({ ...r, image: undefined }), ...(r.image ? { image: new Uint8Array(r.image) } : {}) };
+				return { ...plain({ ...r, image: undefined, bytes: undefined }), ...(r.image ? { image: new Uint8Array(r.image) } : {}), ...(r.bytes ? { bytes: new Uint8Array(r.bytes) } : {}) };
+			},
+			async removeProfile(profile) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!PROFILE.test(profile)) throw new Error("invalid browser profile");
+				const provider = browserProvider();
+				if (!provider.has("removeProfile")) throw new OperationError("unavailable", "This browser cannot remove profiles.");
+				await provider.call("removeProfile", [{ plugin: id, profile }]);
 			},
 			async close(page) {
 				scope.assertNotClosed();
@@ -595,6 +670,13 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				}
 				const it = addInbox(app, { kind: ask ? "question" : "notice", title: app.redact(title), body, options: ask === "choice" ? options : undefined, image_path, source: `plugin:${id}`, dedupeKey, payload: { urgent: !!ask || urgent === true, ...(ask ? { forPlugin: id } : {}) } });
 				return { added: true, id: it.id };
+			},
+			async jobHasOpenQuestion(jobRunId) {
+				scope.assertNotClosed();
+				if (!uses.inbox) throw refuse("Inbox questions", "inbox");
+				return !!app.db.prepare(`SELECT 1 FROM inbox JOIN job_runs ON job_runs.id = inbox.job_run_id
+					WHERE job_runs.id = ? AND instr(job_runs.kind, ?) = 1 AND inbox.kind = 'question' AND inbox.status = 'open' LIMIT 1`)
+					.get(jobRunId, `${id}.`);
 			},
 			async answer(inboxId, answer) {
 				scope.assertNotClosed();

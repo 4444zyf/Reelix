@@ -1,3 +1,4 @@
+import { resolvePromptSecret } from "@reelix/core/tracker-settings.ts";
 import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import {
@@ -19,7 +20,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
-import { type Reelix, channelMayApprove, channelOfThread, errorMessage, getTitle, markOutside, newId, nowIso, overCap, recordSpend, spentToday, toolResultForModel, unmarkOutside, watchApprovals } from "@reelix/core";
+import { type Reelix, askableSecret, channelMayApprove, channelOfThread, errorMessage, getPath, getTitle, markOutside, newId, nowIso, overCap, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
 import { proxyModelRequests } from "../model-proxy.ts";
@@ -36,7 +37,7 @@ type RunOutcome = { state: string; text: string; parkedOn?: string; model?: stri
 
 export type ThreadRow = { id: string; name: string; kind: string; session_file: string | null; title_id: string | null; job_run_id: string | null; created_at: string; updated_at: string; archived: number };
 
-type PendingAsk = { req: AskRequest; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
+type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
 
 const WEB_OWNER = "owner:web";
 
@@ -533,7 +534,8 @@ export class AgentHost {
 
 	private waitForAnswer(rt: ThreadRuntime, req: AskRequest, signal?: AbortSignal): Promise<AskAnswer> {
 		return new Promise((resolve, reject) => {
-			rt.pendingAsk = { req, resolve, reject };
+			const path = req.kind === "secret" ? /^(plugins\.[^.]+\.[^.]+\.\d+)\.[^.]+$/.exec(req.secret_key ?? "")?.[1] : undefined;
+			rt.pendingAsk = { req, resolve, reject, entry: path ? { path, value: structuredClone(getPath(this.app.config, path)) } : undefined };
 			this.push(rt, { type: "ask", ...req });
 			signal?.addEventListener("abort", () => {
 				if (rt.pendingAsk?.req.id === req.id) rt.pendingAsk = undefined;
@@ -550,9 +552,17 @@ export class AgentHost {
 		rt.pendingAsk = undefined;
 		if (p.req.kind === "secret") {
 			// Straight to secrets.yaml; the conversation only records that it was provided (§7.2).
-			if (value) this.app.setSecret(p.req.secret_key!, value);
-			this.push(rt, { type: "ask_answered", id: questionId, text: value ? `(${p.req.secret_key} provided)` : "(not provided)" });
-			p.resolve({ value: value ? "provided" : "", by });
+			const key = resolvePromptSecret(this.app.config, p.req.secret_key!);
+			const matches = !p.entry || sameData(p.entry.value, getPath(this.app.config, p.entry.path));
+			if (value && matches && key && askableSecret(this.app, key)) {
+				this.app.setSecret(key, value);
+				this.push(rt, { type: "ask_answered", id: questionId, text: `(${p.req.secret_key} provided)` });
+				p.resolve({ value: "provided", by });
+			} else {
+				this.push(rt, { type: "ask_answered", id: questionId, text: "(not provided)" });
+				if (value) p.reject(new Error(tr(this.app, "ask.secretSettingsChanged")));
+				else p.resolve({ value: "", by });
+			}
 		} else {
 			this.push(rt, { type: "ask_answered", id: questionId, text: value });
 			p.resolve({ value, by });

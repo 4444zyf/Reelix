@@ -15,6 +15,8 @@ export type OpCtx = {
 	requestId: string;
 	signal?: AbortSignal;
 	progress?: (text: string) => void;
+	/** Work to schedule after the ledger and the operation’s response are complete. */
+	afterAnswer?: (fn: () => void) => void;
 	/** Set for a signed-in browser's request. `origin` is present only after passing `originAllowed`. */
 	request?: { origin?: string };
 };
@@ -50,6 +52,8 @@ export type Operation<S extends TSchema = TSchema, O = unknown> = {
 	titleOf?(input: Static<S>, output?: O): string | undefined;
 	/** The plugin that registered it; absent for Reelix's own operations. */
 	plugin?: string;
+	/** Keep the activation alive until the operation’s response and ledger have settled. */
+	trackOperation?<T>(run: () => Promise<T>): Promise<T>;
 };
 
 /** What `/api/ops` says about an operation: everything the CLI needs to list, parse and label it. */
@@ -138,17 +142,32 @@ export function prepareInput(op: Operation, raw: unknown): unknown {
 	return v;
 }
 
+/** The approval for an agent-run plugin operation includes the target it showed to the owner. */
+export async function pluginDestructiveApproval(op: Operation, ctx: OpCtx, input: unknown) {
+	if (!op.plugin || op.effect !== "destructive" || ctx.actor.startsWith("owner:") || ctx.actor.startsWith("plugin:")) return;
+	const preview = await op.preview?.(ctx, input as never);
+	return { target: preview?.target, text: preview?.text ?? op.summary };
+}
+
 /**
  * Run an operation by name. `write` and `destructive` operations are recorded in the ledger
  * before they run and settled afterwards (§6.2). Re-sending the same request ID returns the
  * first result instead of running again.
  */
-export async function runOperation(app: Reelix, name: string, rawInput: unknown, opts: { actor: string; requestId?: string; signal?: AbortSignal; progress?: (t: string) => void; request?: OpCtx["request"] }): Promise<OpResult> {
+type RunOptions = { actor: string; requestId?: string; signal?: AbortSignal; progress?: (t: string) => void; request?: OpCtx["request"] };
+
+export async function runOperation(app: Reelix, name: string, rawInput: unknown, opts: RunOptions): Promise<OpResult> {
 	const op = app.operations.get(name);
 	if (!op) throw new ReelixError("unknown_operation", `No operation named "${name}". Run \`reelix help\` for the list.`);
+	const run = () => runRegistered(app, op, rawInput, opts);
+	return op.trackOperation ? op.trackOperation(run) : run();
+}
+
+async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts: RunOptions): Promise<OpResult> {
 	checkActor(op, opts.actor);
 	const input = prepareInput(op, rawInput);
-	const ctx: OpCtx = { app, actor: opts.actor, requestId: opts.requestId ?? newId("req_"), signal: opts.signal, progress: opts.progress, request: opts.request };
+	const afterAnswer: (() => void)[] = [];
+	const ctx: OpCtx = { app, actor: opts.actor, requestId: opts.requestId ?? newId("req_"), signal: opts.signal, progress: opts.progress, request: opts.request, afterAnswer: (fn) => afterAnswer.push(fn) };
 	const textOf = async (o: unknown) => app.redact(op.toText ? await op.toText(o as never, input as never) : JSON.stringify(o, null, 1));
 
 	if (op.effect === "read") {
@@ -156,47 +175,82 @@ export async function runOperation(app: Reelix, name: string, rawInput: unknown,
 		return { output, text: await textOf(output) };
 	}
 
-	// --- ledger
-	const existing = app.db.prepare("SELECT * FROM actions WHERE request_id = ?").get(ctx.requestId) as Record<string, any> | undefined;
-	if (existing) {
-		if (existing.status === "succeeded") return { output: json(existing.output_json, null), text: await textOf(json(existing.output_json, null)), actionId: existing.id, repeated: true };
+	// Formatting is part of the response, so a broken renderer must not change the action's outcome.
+	const render = async (output: unknown, fallback: unknown = output) => {
+		try {
+			return await textOf(output);
+		} catch {
+			return app.redact(JSON.stringify(fallback, null, 1));
+		}
+	};
+	const read = app.db.prepare("SELECT id, status, output_json, error FROM actions WHERE request_id = ?");
+	const claim = app.db.prepare("INSERT INTO actions (request_id, op, effect, actor, input_json, status, title_id, started_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT(request_id) DO NOTHING RETURNING id");
+	let started: string;
+	let actionId: number;
+	for (;;) {
+		const existing = read.get(ctx.requestId);
+		if (!existing) {
+			const recorded = op.recordInput ? await op.recordInput(input as never) : input;
+			started = nowIso();
+			const inserted = claim.get(ctx.requestId, op.name, op.effect, ctx.actor, app.redact(JSON.stringify(recorded)), safeTitle(op, input), started);
+			if (!inserted) continue;
+			actionId = Number(inserted.id);
+			break;
+		}
+		const id = Number(existing.id);
+		if (existing.status === "succeeded") {
+			const output = json(typeof existing.output_json === "string" ? existing.output_json : null, null);
+			return { output, text: await render(output), actionId: id, repeated: true };
+		}
 		if (existing.status === "failed") throw new ReelixError("repeated_failure", `This request already ran and failed: ${existing.error}`);
 		if (existing.status === "pending") throw new ReelixError("in_progress", "This request is already running.");
-		if (existing.status === "unknown") {
-			const settled = await reconcileAction(app, existing.id);
-			if (settled === "succeeded") {
-				const row = app.db.prepare("SELECT output_json FROM actions WHERE id = ?").get(existing.id) as { output_json: string };
-				return { output: json(row.output_json, null), text: await textOf(json(row.output_json, null)), actionId: existing.id, repeated: true };
-			}
-			if (settled === "unknown") throw new ReelixError("outcome_unknown", "An earlier attempt of this request has an unknown outcome and cannot be checked automatically. Look at the current state before retrying with a new request.");
-			// failed: fall through and run again under a fresh ledger row
-			app.db.prepare("UPDATE actions SET request_id = request_id || ':' || id WHERE id = ?").run(existing.id);
+		const settled = await reconcileAction(app, id);
+		if (settled === "unknown") throw new ReelixError("outcome_unknown", "An earlier attempt of this request has an unknown outcome and cannot be checked automatically. Look at the current state before retrying with a new request.");
+		if (settled === "failed") {
+			app.db.prepare("UPDATE actions SET request_id = request_id || ':' || id WHERE id = ? AND request_id = ?").run(id, ctx.requestId);
 		}
 	}
-	// A plugin runs something destructive only on the owner's recorded approval, used up here (§11.2).
-	if (op.effect === "destructive" && ctx.actor.startsWith("plugin:") && !consumeApproval(app, op.name, input, ctx.actor)) {
-		throw new ReelixError("approval_required", `${op.name} is destructive; a plugin cannot run it without the owner's approval.`);
-	}
-	const recorded = op.recordInput ? await op.recordInput(input as never) : input;
-	const started = nowIso();
-	const info = app.db
-		.prepare("INSERT INTO actions (request_id, op, effect, actor, input_json, status, title_id, started_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)")
-		.run(ctx.requestId, op.name, op.effect, ctx.actor, app.redact(JSON.stringify(recorded)), safeTitle(op, input), started);
-	const actionId = Number(info.lastInsertRowid);
-	app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: "pending", started_at: started } });
+
 	try {
-		const output = await op.run(ctx, input as never);
-		const title = safeTitle(op, input, output);
-		const kept = op.recordOutput ? await op.recordOutput(output) : output;
-		app.db.prepare("UPDATE actions SET status = 'succeeded', output_json = ?, finished_at = ?, title_id = COALESCE(?, title_id) WHERE id = ?").run(app.redact(JSON.stringify(kept ?? null)), nowIso(), title ?? null, actionId);
+		// Only the request that owns the ledger row can consume an approval.
+		try {
+			if (op.effect === "destructive" && ctx.actor.startsWith("plugin:") && !consumeApproval(app, op.name, input, ctx.actor)) {
+				throw new ReelixError("approval_required", `${op.name} is destructive; a plugin cannot run it without the owner's approval.`);
+			}
+			const approval = await pluginDestructiveApproval(op, ctx, input);
+			if (approval && !consumeApproval(app, op.name, input, ctx.actor, approval.target)) {
+				throw new ReelixError("approval_required", `${op.name} needs the owner's approval.`);
+			}
+		} catch (error) {
+			app.db.prepare("DELETE FROM actions WHERE id = ?").run(actionId);
+			throw error;
+		}
+
+		app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: "pending", started_at: started } });
+		let output: unknown;
+		try {
+			output = await op.run(ctx, input as never);
+		} catch (e) {
+			// A timeout or cancellation leaves the outcome unknown; a refusal is a failure.
+			const unknown = ctx.signal?.aborted || (e instanceof ReelixError && (e.code === "network_timeout" || e.code === "outcome_unknown"));
+			const status = unknown ? "unknown" : "failed";
+			app.db.prepare("UPDATE actions SET status = ?, error = ?, finished_at = ? WHERE id = ?").run(status, app.redact(errorMessage(e)), nowIso(), actionId);
+			app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status } });
+			throw e;
+		}
+
+		let outputJson = "null";
+		try {
+			const kept = op.recordOutput ? await op.recordOutput(output) : output;
+			outputJson = app.redact(JSON.stringify(kept ?? null));
+		} catch {
+			// A broken output recorder must not store values it would normally omit.
+		}
+		app.db.prepare("UPDATE actions SET status = 'succeeded', output_json = ?, finished_at = ?, title_id = COALESCE(?, title_id) WHERE id = ?").run(outputJson, nowIso(), safeTitle(op, input, output), actionId);
 		app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: "succeeded" } });
-		return { output, text: await textOf(output), actionId };
-	} catch (e) {
-		// A timeout or cancellation leaves the outcome unknown; a refusal is a failure.
-		const unknown = ctx.signal?.aborted || (e instanceof ReelixError && (e.code === "network_timeout" || e.code === "outcome_unknown"));
-		app.db.prepare("UPDATE actions SET status = ?, error = ?, finished_at = ? WHERE id = ?").run(unknown ? "unknown" : "failed", app.redact(errorMessage(e)), nowIso(), actionId);
-		app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: unknown ? "unknown" : "failed" } });
-		throw e;
+		return { output, text: await render(output, json(outputJson, null)), actionId };
+	} finally {
+		for (const fn of afterAnswer) setImmediate(fn);
 	}
 }
 

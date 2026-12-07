@@ -25,6 +25,8 @@ export function outsideLine(text: string, limit = 300): string {
 	return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
 }
 
+export const SCREEN_ICONS = ["puzzle", "shield-check", "activity", "chart", "download", "film", "tv", "bell", "calendar", "list", "database", "globe", "server", "sparkles", "subtitles", "trash"] as const;
+
 /**
  * The `reelix` key of a plugin's package.json, as far as this version of Reelix reads it. A skill pack
  * has no `entry`: it is only its `skills` folder (docs/plugins.md §4).
@@ -40,11 +42,14 @@ export type PluginManifest = {
 	 */
 	runtime: "in-process" | "process";
 	/**
-	 * One screen of its own, shown under Plugins in a sandboxed frame: `entry` is an HTML file in its folder
+	 * One screen of its own, shown in a sandboxed frame: `entry` is an HTML file in its folder
 	 * (the scripts and style sheets it names from its own folder are put inline), `title` its English name (`screen.title` in its
-	 * locales for the others). The screen talks to Reelix only through `window.reelix` (docs/plugin-guide.md).
+	 * locales for the others). Optional `icon` takes one of the SDK's `SCREEN_ICONS` values: `puzzle`, `shield-check`, `activity`, `chart`, `download`, `film`, `tv`, `bell`, `calendar`, `list`, `database`, `globe`, `server`, `sparkles`, `subtitles`, `trash`. The default icon is `puzzle`. Optional `kit: 1` loads Reelix's CSS and JavaScript before the bridge. Kit files are excluded from the 1 MB limit.
+	 * The screen appears under Plugins by default. Built-in plugins may set `place: "main"` to appear in the main navigation. Installed and proposed plugins cannot use it.
+	 * Await `ctx.screen.badge(count)` to set a non-negative navigation count or pass zero to clear it. Reelix clears the count when the plugin stops.
+	 * Await `ctx.screen.changed()` to ask an open screen to refresh. Reelix emits at most one change per second per plugin and retains a trailing call. Both calls reject if the manifest has no screen and work in both runtimes.
 	 */
-	screen?: { entry: string; title: string };
+	screen?: { entry: string; title: string; icon?: (typeof SCREEN_ICONS)[number]; kit?: 1; place?: "main" };
 	/**
 	 * A copy of the `config` schema as JSON, so that the settings form can be shown without loading the
 	 * plugin's code (docs/plugins.md §12.2). It must equal the code's schema, or the plugin does not start.
@@ -418,7 +423,24 @@ export type ChatIncoming = {
  */
 export type ChatReceipt = { status: "ignored" | "paired" | "sent" | "closed" | "approve_in_web" } | { status: "answered"; answer: string };
 
+export type SettingsUpdate = {
+	settings: Record<string, unknown>;
+	/** For each changed list with per-entry secrets, its previous indexes in the new order. Null means a new entry. */
+	origins?: Record<string, (number | null)[]>;
+};
+
 export type PluginContext = {
+	settings: {
+		/** Update this plugin's settings from a copy, inside one of its non-read operations. Secrets stay in Reelix. */
+		update(change: (settings: Record<string, unknown>) => SettingsUpdate | Promise<SettingsUpdate>): Promise<void>;
+	};
+	/** Available to plugins that declare a screen. */
+	screen: {
+		/** Set its navigation count. Zero clears it. */
+		badge(count: number): Promise<void>;
+		/** Ask the open screen to read its data again. */
+		changed(): Promise<void>;
+	};
 	/** Aborted when the plugin stops. */
 	signal: AbortSignal;
 	/** Register a job. Its kind in the job list is `<plugin id>.<name>`. `every`: run it every so many minutes ("60m"). */
@@ -511,6 +533,8 @@ export type PluginContext = {
 		open(profile: string): Promise<{ page: string }>;
 		act(page: string, action: PluginBrowserAction): Promise<BrowserResult>;
 		close(page: string): Promise<void>;
+		/** Delete this plugin’s saved browser profile. */
+		removeProfile(profile: string): Promise<void>;
 	};
 	/**
 	 * Needs `uses.inbox`. `key` keeps one open item per key (a question replaces the open one). Too many in an hour are
@@ -520,6 +544,8 @@ export type PluginContext = {
 	 */
 	inbox: {
 		add(item: { title: string; body?: string; key?: string; ask?: "text" | "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;
+		/** Whether a run of this plugin's own jobs has an open Inbox question. */
+		jobHasOpenQuestion(jobRunId: string): Promise<boolean>;
 		/** The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. */
 		answer(inboxId: string, answer: { optionId: string; sender: string }): Promise<ChatReceipt>;
 	};

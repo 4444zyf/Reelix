@@ -1,5 +1,7 @@
 # Tracker accounts
 
+Open **Tracker accounts** in the main navigation for visit status, figures, and the retained daily history for each site. The navigation badge counts sites that need your attention. **Visit all now** runs `sites.visit_all`, which queues the sites with **Visit** switched on. The jobs visit them one at a time. `sites.status` returns each site’s route-safe `id`, `history` for the last 30 UTC days, and `question` for an open tracker sign-in question.
+
 The plugin `sites` ("Tracker accounts") keeps the owner's private-tracker (PT) and BT site accounts alive. It visits each site, checks in, reads the account's figures and warns before something goes wrong. It was agreed in the owner's interview of 2026-11-27; the answers are recorded under "Decisions" at the end.
 
 ## What it does
@@ -13,11 +15,11 @@ Private trackers delete or punish accounts that are not looked after:
 
 Version 1 looks after the first, the second and the fourth: it visits, checks in, and watches the figures. **Downloading to raise the ratio is not part of this document**; it gets its own design. This one only records what that will need: each site's H&R count and the ratio it shows.
 
-Searching these sites stays with Jackett (`reelix:indexer@1`). This plugin does not search.
+Since 2026-12-06 the plugin can also **search these sites and download from them** with the owner's own account, next to Jackett ("Searching and downloading", below).
 
 ## Sites
 
-There is no built-in list of sites. The owner adds a site by its address. Reelix recognises its engine, and the owner can correct it:
+There is no built-in list of sites. Add a site by its address in Settings or in chat. In chat, the assistant uses `sites.add`, asks for your login in the secret field using keys tied to the site’s origin, and runs **Visit now** to check it. It uses `sites.change` for the switches or engine and asks for your approval before `sites.remove`. See [Changing the sites from chat](plugin-pages.md#25-changing-the-sites-from-chat). Reelix can recognise these engines:
 
 | Engine | Sites | How Reelix reads it |
 | --- | --- | --- |
@@ -26,7 +28,7 @@ There is no built-in list of sites. The owner adds a site by its address. Reelix
 
 Other engines (Unit3D, Gazelle) are not built; a site of another engine can still be added, and then only the assistant (below) can sign in, and no figures are read.
 
-Every feature is switched on per site, and all are off when a site is added: **visit** (keep the account active) and **check in**. A site's rules may forbid automated visits or check-in. Reelix cannot know every site's rules; following them stays the owner's responsibility, and Settings says so next to the switches.
+Each site starts with **Visit**, **Check in**, and **Search** switched off. Check the site's rules before enabling any of them.
 
 ## Signing in
 
@@ -45,6 +47,7 @@ Every feature is switched on per site, and all are off when a site is added: **v
 - **Signing in only when needed.** A visit opens the site with its saved session. Reelix signs in only when the session has expired, so a 2FA question comes every few weeks at most, not daily.
 - **A visit** checks the session (signs in if needed), checks in when that is switched on, reads the figures, and saves them.
 - **"Visit now"** (Settings, or the assistant's `sites_visit`) does the same at once, whatever the switches say: it signs in, checks in when that is switched on, and reads the figures.
+- If tracker removal blocks a queued visit, Reelix clears the queue status so you can select **Visit now** again.
 
 ## What it records
 
@@ -58,7 +61,7 @@ Once a day, per site, whatever the site shows:
 - unread site messages, and whether the account is warned;
 - the last visit, the last sign-in and the last check-in.
 
-Figures are kept for 30 days, so Settings can show the change. Each figure is optional: not every engine shows all of them.
+History covers the current UTC day and the preceding 29 days. Each visit updates its day’s record, including its result and check-in, even when Reelix reads no figures. The detail page shows the changes from the figures available in that window.
 
 **The inactivity limit** is a per-site field, "deletes inactive accounts after N days", filled in by the owner from the site's rules. Without it, the daily visit is still made; with it, Reelix also warns before the limit (below).
 
@@ -77,7 +80,8 @@ Figures are kept for 30 days, so Settings can show the change. Each figure is op
 
 ## The owner's side
 
-- **Settings → Services → Tracker accounts.** The sites in one form, each entry with its address, engine, username, password, 2FA secret, the two switches and the inactivity days, and one Save for the card (docs/settings.md, "Forms and saving"). Under the form, each site: its latest figures with the change over 30 days, its last visit and sign-in, what is wrong if anything, and **Visit now**.
+- **Settings → Services → Tracker accounts.** The sites in one form, each entry with its address, engine, username, password, 2FA secret, the three switches and the inactivity days, and one Save for the card (docs/settings.md, "Forms and saving"). The main Tracker accounts screen shows the figures, history, and **Visit now**.
+- **One row per origin.** Settings and chat reject new duplicates. If duplicate rows already exist, remove an extra row in Settings before using that tracker. Logins are tied to their origin. On upgrade, Reelix binds older logins to the origins in the saved settings. If a hand edit changes a bound origin, the Inbox asks you to enter the login again. If you change the origin in Settings, enter the login for the new origin. As soon as the row names another origin than when the form opened, its login fields show as unset with a note to enter the login for the new address, and Save drops the saved login. A login typed into that row before the change is cleared, so it is never saved for the other site. Changing the address back to the origin the form opened with shows the saved login again. If settings changed while the form was open, reload the form and apply your edits again.
 - **Attention.** A site that needs the owner shows in Settings → Status through its Doctor line, and in the Inbox. (The agreed design said "a card on Home"; Reelix has no Home screen, and Status is where Settings collects what needs the owner.)
 - **The assistant.** Two typed tools: `sites_status` ("how is my ratio on HDSky?", "is anything at risk?") and `sites_visit` (visit and check in now).
 
@@ -90,7 +94,28 @@ The plugin needs three things Reelix did not have. They are general, and documen
 3. **The assistant's full control of the browser, and secrets it cannot read** (§10.4, §10.5).
    - Besides reading a page as structured text with numbered elements, it can work from screenshots: click, double-click, drag, scroll and type by position, press keys, manage tabs, upload a file.
    - A background turn a plugin starts can be given a browser profile and secrets: the assistant names one in `browser_type` and Reelix types it, only into pages on the address it is tied to; the model never sees it.
-   - The browser plugin can also use **a browser the owner already runs**, by its remote-debugging address (CDP). Settings then warns that the browser's own logins are used, and that sites' profiles cannot be kept apart in it.
+   - The browser plugin can also use **a browser the owner already runs**, by its remote-debugging address (CDP). CDP applies to ordinary browsing and uses that browser’s own logins. Tracker accounts use local Chromium with a persistent profile per origin. Existing HTTPS sites with ordinary hostnames keep their profiles. Reelix cleans up a legacy HTTP or port-based profile when only one configured row owns its old name and that name is unused by any current profile. Those sites sign in again in their origin-specific profile. Removing a site queues cleanup of its figures and browser profiles, including any unshared legacy profile. Reelix retries failed cleanup when the plugin starts and adds an Inbox notice if the retry fails.
+
+## Searching and downloading
+
+Asked by the owner on 2026-12-06: "when I use this plugin, we could download things from Jackett and also these sites". The plugin becomes a second provider of `reelix:indexer@1`, next to Jackett. Jackett results need a download link or a magnet to appear in search.
+
+When you specify a season in a TV or free-text search, Reelix filters out results that clearly belong to another season or episode before removing duplicates. Within each provider, hits with the same download reference count as one. Reelix keeps the best-seeded hit and uses its metadata when comparing it with other results. Results can also match by info hash or by torrent ID on the same tracker origin. For hits without hashes, Reelix compares titles ignoring case and requires both results to report the same exact, positive byte count. Sizes read from tracker display text, such as `10.00 GB`, are approximate. Those hits can still match by info hash or torrent ID. Reelix checks each merge for conflicting hashes or different torrent IDs from the same origin. When there is a choice between compatible matches, provider IDs and download references determine the merge order. Reelix shows the best-seeded copy of a match. Its download handle stays tied to that copy's provider and download reference across searches.
+
+- **A third switch per site, "search"**, off when a site is added, beside "visit" and "check in". Only sites with it on, a working sign-in and an engine Reelix can read are searched. A site's rules may forbid automated searching; as with the other switches, that is the owner's responsibility, and Settings says so.
+- **Signed in as the owner, in the site's own profile.** A search opens the site's search page in the site's browser profile (`ctx.browser`), the same session the daily visit keeps. Each search uses the first non-empty query name. If the session has expired, the search does not sign in: that site answers `needs_auth` for this search, the other sites and Jackett carry on, and the next visit signs in again.
+- **What is read per engine.**
+  - `nexusphp`: `torrents.php?search=<query>`; each row's title and subtitle, size, seeders, leechers, the time it was added, and the promotion (free, 2× up, 50%, …) as `downloadFactor` and `uploadFactor`, and an H&R mark as `attrs.hnr`. The handle is the torrent's id on that site.
+  - `mteam`: its browse page and search field. Reelix reads the submitted query’s search API response, or the results page when the search navigates to a new address. An empty response returns zero hits. Without confirmation Reelix reports a timeout. Fetch opens the detail page and uses its download control.
+  - Other engines are not searched.
+- **Downloading.** `fetch(ref)` asks the site for the `.torrent` file (`download.php?id=…` on NexusPHP) from inside the signed-in page and hands the bytes to Reelix, which adds them to the downloader as it adds a Jackett `.torrent`. The file carries the owner's passkey for the tracker, as any download from the site does; Reelix never shows it, the link or the cookies to the model, and the handle the model sees is opaque, as for Jackett.
+- **Results are named by site** (`hdsky.me`), so the owner and the assistant can see where each came from.
+- To search one tracker account, use its full origin as the indexer ID. For example, `https://hdsky.me` selects the HTTPS account even if an HTTP account uses the same host.
+- Edit tracker addresses only after the first start following the update, because Reelix ties each saved login to the address in its row at that start.
+- **Pace.** At most one search per site every 10 seconds and 200 per UTC day per site; past that the site answers `rate_limited` until the time it names. Searches happen only when Reelix searches anyway: the owner or the assistant looking for a release, and the nightly follow checks. Nothing browses a site on its own.
+- **The same site in Jackett and here.** Both are asked. Matching results appear once. The owner can switch the site's search off here or remove it from Jackett.
+- **Promotions help the choice.** A free or 2× up release is preferred among otherwise equal ones, through the existing ranking of `downloadFactor` (choosing-releases skill), so downloading from a site does not cost the ratio when it does not have to. Raising the ratio on purpose stays outside this document.
+- **Doctor and the page.** Each site's line says whether search is on and whether the last search worked; a site whose searches fail shows it on its card. The plugin's indexer check runs one search on each site with search on, at most once a day.
 
 ## Tests
 
@@ -114,7 +139,7 @@ The owner's interview, 26 questions; the owner took the recommendation for all b
 | 8 | Who drives the browser | Fixed steps per engine, the assistant as fallback |
 | 9 | How often it signs in | Only when the session expired; one visit a day |
 | 10 | No answer to a question | Wait 30 minutes, retry tomorrow, urgent near the inactivity limit |
-| 11 | Searching | Stays with Jackett |
+| 11 | Searching | Stays with Jackett. **Changed by the owner on 2026-12-06:** the plugin also searches and downloads from the sites, next to Jackett ("Searching and downloading") |
 | 12 | Site list | None built in; added by address, engine detected |
 | 13 | Plugin questions | Yes: typed answer, picture, urgency, an id to wait on |
 | 14 | Browser profiles | One per site, the plugin's alone |
@@ -143,7 +168,7 @@ Built as agreed, with these differences:
 Verified:
 - `npm run typecheck`, the web typecheck and build, the locale check, the plugin reference, and `npm test`.
 - `plugins/sites/test/sites.test.ts` against fake NexusPHP and M-Team sites: detection, a check-in that is a front-page link, one sign-in kept across visits and repeated when the session expired, check-in, figures; a captcha and a 2FA code asked of the owner (urgent, with the picture; the assistant may not answer); the TOTP secret answering by itself; a wrong password (an urgent notice, Doctor failed, no assistant turn); steps that do not fit, with the assistant signing in in the site's profile and a secret refused on another site; the round, the inactivity warning, Visit now.
-- `plugins/browser`: the conformance suite of `reelix:browser@1` (profiles kept apart, the origin lock, screenshots), and an external Chromium over CDP (pages in the owner's browser, closed when the plugin stops, the browser left running). A full visit also ran through an external Chromium over CDP.
+- `plugins/browser`: the conformance suite of `reelix:browser@1` (profiles kept apart, the origin lock, screenshots), and an external Chromium over CDP (pages in the owner's browser, closed when the plugin stops, the browser left running). Tracker profiles use local Chromium even when ordinary browsing connects over CDP.
 - A demo server in headless Chromium: the card in Settings → Services, a site added with its login and saved, Visit now, the captcha question answered in the Inbox, the account's figures and check-in shown on the card.
 
 - **The live check (decision 25), 2026-11-28, on BTSchool (NexusPHP), the site the owner gave.** In a local Reelix the site was added in Settings with the owner's login and Visit now pressed. The captcha reached the Inbox as an urgent question with its picture and was answered there; Reelix signed in, and the card's figures matched the site's user bar (upload, download, ratio 2.529, bonus, H&R 0, one new message, which became a notice). The check found two faults, both fixed with tests: BTSchool has no `attendance.php`, its check-in is the front-page link "每日签到" (`index.php?action=addbonus`), which the steps now follow; and its "当前活动: 15 1" (seeding, then downloading) was not read. A second visit used the saved session (no captcha), checked in (the bonus rose by the day's reward) and read 15 seeding. The login was kept only for the check and deleted with the demo's data; the owner was asked to change the password, which had been pasted into the conversation.

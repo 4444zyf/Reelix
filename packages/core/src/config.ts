@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -18,6 +18,7 @@ export function dataPaths(root = dataDir()) {
 		config: join(root, "config.yaml"),
 		configGood: join(root, ".config.last-good.yaml"),
 		secrets: join(root, "secrets.yaml"),
+		settingsRecovery: join(root, ".settings-recovery.json"),
 		db: join(root, "reelix.db"),
 		notes: join(root, "notes"),
 		skills: join(root, "skills"),
@@ -559,6 +560,46 @@ export function saveSecrets(p: DataPaths, secrets: Secrets): void {
 	writeFileSync(tmp, "# Reelix secrets. Readable only by Reelix's user. Do not paste into chat.\n" + YAML.stringify(nested), { mode: 0o600 });
 	renameSync(tmp, p.secrets);
 	chmodSync(p.secrets, 0o600);
+}
+
+/** Commit settings and secrets together. After interruption, finish before either file is loaded. */
+export function saveSettingsAndSecrets(paths: DataPaths, config: Config, secrets: Secrets): void {
+	const tmp = paths.settingsRecovery + ".tmp";
+	const fd = openSync(tmp, "wx", 0o600);
+	try {
+		try {
+			writeFileSync(fd, JSON.stringify({ config, secrets }), { flush: true });
+		} finally {
+			closeSync(fd);
+		}
+		renameSync(tmp, paths.settingsRecovery);
+	} catch (error) {
+		rmSync(tmp, { force: true });
+		throw error;
+	}
+	recoverSettings(paths);
+}
+
+export function recoverSettings(paths: DataPaths): void {
+	rmSync(paths.settingsRecovery + ".tmp", { force: true });
+	if (!existsSync(paths.settingsRecovery)) return;
+	let config: Config;
+	let secrets: Secrets;
+	try {
+		const journal = JSON.parse(readFileSync(paths.settingsRecovery, "utf8"));
+		if (!journal.config || typeof journal.config !== "object" || Array.isArray(journal.config) ||
+			!journal.secrets || typeof journal.secrets !== "object" || Array.isArray(journal.secrets) ||
+			Object.entries(journal.secrets).some(([key, value]) => isUnsafePath(key.split(".")) || typeof value !== "string")) {
+			throw new Error();
+		}
+		config = parseConfig(journal.config);
+		secrets = journal.secrets;
+	} catch {
+		throw new ReelixError("settings_recovery", "The settings recovery file is invalid.");
+	}
+	saveConfig(paths, config);
+	saveSecrets(paths, secrets);
+	unlinkSync(paths.settingsRecovery);
 }
 
 // ---------------------------------------------------------------- path maps

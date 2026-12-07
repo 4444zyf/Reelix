@@ -1,0 +1,171 @@
+/*
+ * Reelix page kit, version 1 (docs/plugin-pages.md §1.4). Put into a plugin's screen before its own styles when the
+ * manifest asks for `"kit": 1`. Drawn only with the theme's variables, which Reelix sets on the frame's root: a screen
+ * written with it needs no colours of its own. A change that would alter how an existing screen looks is version 2.
+ */
+
+:root {
+	color-scheme: light dark;
+	-webkit-text-size-adjust: 100%;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body {
+	color: var(--fg);
+	font: 14px/1.5 var(--ui-font, system-ui, sans-serif);
+	font-feature-settings: "cv11", "ss01";
+	-webkit-font-smoothing: antialiased;
+}
+a { color: var(--primary); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.display {
+	font-family: var(--display-font, serif);
+	font-weight: var(--display-weight, 600);
+	letter-spacing: var(--display-tracking, normal);
+}
+
+/* ------------------------------------------------------------------ page, parts, grid */
+
+.rx-page { max-width: 1400px; margin: 0 auto; padding: 4px 0 24px; display: grid; gap: 24px; }
+.rx-section { display: grid; gap: 12px; }
+.rx-section > h2, .rx-section > header h2 {
+	margin: 0;
+	font-family: var(--display-font, serif);
+	font-weight: var(--display-weight, 600);
+	letter-spacing: var(--display-tracking, normal);
+	font-size: 1.25rem;
+	line-height: 1.25;
+}
+.rx-section > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rx-section > p, .rx-muted { margin: 0; color: var(--muted-fg); }
+.rx-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.rx-grid.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+
+/* ------------------------------------------------------------------ cards */
+
+.rx-card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	padding: 16px;
+	border-radius: calc(var(--radius, 0.5rem) + 4px);
+	background: var(--card-bg, var(--card));
+	border: 1px solid var(--card-border, var(--border));
+	box-shadow: var(--card-shadow, none);
+	color: var(--card-fg, var(--fg));
+}
+.rx-card[role="link"], a.rx-card { cursor: pointer; text-decoration: none; transition: border-color 0.15s; }
+.rx-card[role="link"]:hover, a.rx-card:hover { border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+.rx-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.rx-card-head > :first-child { min-width: 0; }
+.rx-card-head h3, .rx-card-head strong { margin: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.rx-card-head small { display: block; color: var(--muted-fg); font-size: 0.8125rem; }
+.rx-card-foot {
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+	margin-top: auto; padding-top: 12px;
+	border-top: 1px solid var(--line, var(--border));
+	color: var(--muted-fg); font-size: 0.8125rem;
+}
+
+/* ------------------------------------------------------------------ figures */
+
+.rx-stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+.rx-stat { display: grid; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; }
+.rx-stat > b, .rx-stat > strong { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.rx-stat.large > b, .rx-stat.large > strong {
+	font-family: var(--display-font, serif);
+	font-weight: var(--display-weight, 600);
+	letter-spacing: var(--display-tracking, normal);
+	font-size: 2.25rem;
+	line-height: 1.1;
+}
+.rx-stat-label { color: var(--muted-fg); font-size: 0.75rem; }
+.rx-stat-change { font-size: 0.75rem; color: var(--muted-fg); }
+.rx-stat-change.up { color: var(--success); }
+.rx-stat-change.down { color: var(--destructive-fg); }
+.rx-stat-change.up::before { content: "↑ "; }
+.rx-stat-change.down::before { content: "↓ "; }
+.rx-warn { color: var(--warning); }
+.rx-bad { color: var(--destructive-fg); }
+
+/* ------------------------------------------------------------------ badges */
+
+.rx-badge {
+	display: inline-flex; align-items: center; gap: 4px;
+	padding: 4px 6px; border-radius: 4px;
+	font-size: 0.75rem; font-weight: 500; line-height: 1; white-space: nowrap;
+	background: var(--surface-hover); color: var(--fg);
+}
+.rx-badge.ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.rx-badge.warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
+.rx-badge.bad { background: color-mix(in srgb, var(--destructive) 30%, transparent); color: var(--destructive-fg); }
+.rx-badge.quiet { background: var(--muted); color: var(--muted-fg); }
+
+/* ------------------------------------------------------------------ buttons and fields */
+
+.rx-button {
+	display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+	height: 36px; padding: 0 12px;
+	border: 1px solid var(--input); border-radius: var(--radius-control, var(--radius, 0.5rem));
+	background: transparent; color: var(--fg);
+	font: 500 0.875rem/1 var(--ui-font, system-ui, sans-serif); white-space: nowrap;
+	cursor: pointer; text-decoration: none;
+	transition: background-color 0.15s, opacity 0.15s;
+}
+.rx-button:hover { background: var(--accent); color: var(--accent-fg); }
+.rx-button.primary { border-color: transparent; background: var(--primary); color: var(--primary-fg); }
+.rx-button.primary:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); }
+.rx-button.quiet { border-color: transparent; }
+.rx-button.danger { border-color: transparent; background: var(--destructive); color: var(--destructive-fg); }
+.rx-button:disabled, .rx-button[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+.rx-field {
+	height: 40px; width: 100%; padding: 0 12px;
+	border: 1px solid var(--input); border-radius: var(--radius, 0.5rem);
+	background: transparent; color: var(--fg);
+	font: 0.875rem var(--ui-font, system-ui, sans-serif);
+}
+@media (pointer: coarse) {
+	.rx-button { height: 44px; }
+	/* 16px, so the phone does not zoom into the field. */
+	.rx-field { height: 44px; font-size: 16px; }
+}
+
+/* ------------------------------------------------------------------ tables and lists */
+
+.rx-table { overflow-x: auto; border: 1px solid var(--line, var(--border)); border-radius: var(--radius, 0.5rem); }
+.rx-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rx-table th, .rx-table td { padding: 8px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line, var(--border)); }
+.rx-table th { color: var(--muted-fg); font-weight: 500; font-size: 0.75rem; }
+.rx-table tr:last-child td { border-bottom: 0; }
+.rx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rx-row {
+	display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	padding: 10px 12px; border-radius: var(--radius, 0.5rem); background: var(--surface);
+}
+.rx-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.rx-row small { display: block; color: var(--muted-fg); font-size: 0.8125rem; }
+
+/* ------------------------------------------------------------------ states */
+
+.rx-empty, .rx-error {
+	display: grid; justify-items: center; gap: 8px;
+	padding: 48px 16px; text-align: center; color: var(--muted-fg);
+}
+.rx-empty strong, .rx-error strong { color: var(--fg); font-size: 1rem; }
+.rx-error strong { color: var(--destructive-fg); }
+.rx-spinner {
+	display: inline-block; width: 16px; height: 16px; flex: none;
+	border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+	animation: rx-spin 0.8s linear infinite;
+}
+@keyframes rx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rx-spinner { animation-duration: 2.4s; } }
+
+/* ------------------------------------------------------------------ sparkline */
+
+.rx-spark { display: block; width: 100%; height: 28px; color: var(--muted-fg); }
+.rx-spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rx-spark.up { color: var(--info); }
+.rx-spark.down { color: var(--destructive-fg); }

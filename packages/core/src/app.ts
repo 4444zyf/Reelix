@@ -14,23 +14,30 @@ import {
 	loadConfig,
 	loadSecrets,
 	parseConfig,
+	recoverSettings,
 	saveConfig,
 	saveSecrets,
+	saveSettingsAndSecrets,
 	setPath,
 	TMDB_LOCALES,
 } from "./config.ts";
 import { adoptChannelOwner } from "./channels.ts";
 import { type Db, openDb } from "./db.ts";
 import { proxyFor } from "./http.ts";
+import { addInbox } from "./inbox.ts";
 import { HookHub } from "./hooks.ts";
+import { tr } from "./i18n.ts";
 import { NotificationDispatcher } from "./notify.ts";
 import { CORE_OPERATIONS } from "./ops/index.ts";
 import type { Check, CheckResult } from "./doctor.ts";
 import type { PluginCardKind, PluginControl } from "./plugins.ts";
 import { OperationRegistry } from "./registry.ts";
 import { SeamHub } from "./seams.ts";
+import { boundTrackerSecrets, displacedTrackerSecrets, newTrackerDuplicate, verifiedTrackerSecrets } from "./tracker-settings.ts";
+import { ReelixError } from "./util.ts";
 
 export type AppEvent =
+	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" }
 	| { type: "action"; action: Record<string, unknown> }
 	| { type: "download"; hash: string; state: string; progress?: number }
 	| { type: "inbox"; id: string; status: string }
@@ -50,7 +57,7 @@ export class Reelix {
 	paths: DataPaths;
 	db: Db;
 	config: Config;
-	secrets: Secrets;
+	secrets: Secrets = {};
 	configWarning?: string;
 	/** What this process is running on which model right now (set by the agent host; docs/magpie.md). */
 	modelsInUse?: () => { actor: string; spec: string; label: string }[];
@@ -80,13 +87,26 @@ export class Reelix {
 	constructor(root?: string) {
 		this.paths = dataPaths(root);
 		ensureDataDirs(this.paths);
+		recoverSettings(this.paths);
 		this.db = openDb(this.paths.db);
 		const { config, warning } = loadConfig(this.paths, this.keepOwner);
 		this.config = config;
 		this.configWarning = warning;
-		this.secrets = loadSecrets(this.paths);
+		this.readSecrets();
 		this.events.setMaxListeners(100);
 		this.pluginEvents.setMaxListeners(100);
+	}
+
+	private readSecrets(): void {
+		const { secrets, dropped, migrated } = verifiedTrackerSecrets(this.config, loadSecrets(this.paths));
+		this.secrets = secrets;
+		if (dropped || migrated) saveSecrets(this.paths, boundTrackerSecrets(this.config, secrets));
+		if (dropped) {
+			addInbox(this, {
+				kind: "notice", title: tr(this, "plugins.trackerLoginTitle"), body: tr(this, "plugins.trackerLoginBody"),
+				dedupeKey: "tracker-login-origin", payload: { urgent: true },
+			});
+		}
 	}
 
 	private keepOwner = (o: MovedOwner) => adoptChannelOwner(this.db, o);
@@ -113,12 +133,13 @@ export class Reelix {
 	}
 
 	reload(): void {
+		recoverSettings(this.paths);
 		const before = this.config;
 		const secretsBefore = this.secrets;
 		const { config, warning } = loadConfig(this.paths, this.keepOwner);
 		this.config = config;
 		this.configWarning = warning;
-		this.secrets = loadSecrets(this.paths);
+		this.readSecrets();
 		this.configApplied(before);
 		const changed = changedPaths(secretsBefore, this.secrets);
 		if (changed.length) this.emit({ type: "secrets", keys: changed });
@@ -139,15 +160,61 @@ export class Reelix {
 		const next = structuredClone(this.config) as Record<string, unknown>;
 		setPath(next, path, value);
 		const parsed = parseConfig(next);
-		saveConfig(this.paths, parsed);
+		return this.applySettings(parsed, {});
+	}
+
+	/** A validated plugin Settings form or settings update, including its positional secret remaps. */
+	applyPluginSettings(id: string, value: unknown, changes: Record<string, string | undefined>): void {
+		if (value === undefined) {
+			if (Object.keys(changes).length) this.setSecrets(changes, id);
+		} else {
+			const next = parseConfig({ ...this.config, plugins: { ...this.config.plugins, [id]: value } });
+			this.applySettings(next, changes, id);
+		}
+	}
+
+	private applySettings(parsed: Config, changes: Record<string, string | undefined>, byPlugin?: string): Config {
+		this.assertSettingsWritable();
+		if (newTrackerDuplicate(this.config.plugins.sites, parsed.plugins.sites)) {
+			throw new ReelixError("duplicate_tracker", tr(this, "plugins.trackerDuplicate"));
+		}
+		const displaced = new Set(displacedTrackerSecrets(this.config, parsed, this.secrets));
+		const removals = Object.fromEntries([...displaced].map((key) => [key, undefined]));
+		// A remapped or newly entered secret may equal the value previously stored at that index.
+		changes = Object.fromEntries(Object.entries({ ...removals, ...changes })
+			.filter(([key, value]) => displaced.has(key) || this.secrets[key] !== value));
+		const changed = Object.keys(changes).length > 0;
+		const nextSecrets = changed ? this.changedSecrets(changes) : this.secrets;
+		try {
+			if (changed) saveSettingsAndSecrets(this.paths, parsed, boundTrackerSecrets(parsed, nextSecrets));
+			else saveConfig(this.paths, parsed);
+		} catch (error) {
+			if (existsSync(this.paths.settingsRecovery)) throw new ReelixError("outcome_unknown", tr(this, "plugins.settingsRecovery"));
+			throw error;
+		}
 		try {
 			this.configMtime = statSync(this.paths.config).mtimeMs;
 		} catch {}
 		const before = this.config;
 		this.config = parsed;
+		this.secrets = nextSecrets;
 		this.configWarning = undefined;
 		this.configApplied(before);
+		if (changed) this.emit({ type: "secrets", keys: Object.keys(changes), byPlugin });
 		return parsed;
+	}
+
+	private assertSettingsWritable(): void {
+		if (existsSync(this.paths.settingsRecovery)) throw new ReelixError("settings_recovery", tr(this, "plugins.settingsRecovery"));
+	}
+
+	private changedSecrets(changes: Record<string, string | undefined>): Secrets {
+		const next = { ...this.secrets };
+		for (const [key, value] of Object.entries(changes)) {
+			if (value === undefined || value === "") delete next[key];
+			else next[key] = value;
+		}
+		return next;
 	}
 
 	/** `byPlugin`: the plugin stored it itself, and need not restart for it. */
@@ -155,14 +222,11 @@ export class Reelix {
 		this.setSecrets({ [key]: value }, byPlugin);
 	}
 
-	/** Several secrets in one write; undefined or "" removes one. `byPlugin`: that plugin is not restarted for them (it stored them, or its caller restarts it). */
+	/** Several secrets in one write; undefined or "" removes one. */
 	setSecrets(changes: Record<string, string | undefined>, byPlugin?: string): void {
-		const next = { ...this.secrets };
-		for (const [key, value] of Object.entries(changes)) {
-			if (value === undefined || value === "") delete next[key];
-			else next[key] = value;
-		}
-		saveSecrets(this.paths, next);
+		this.assertSettingsWritable();
+		const next = this.changedSecrets(changes);
+		saveSecrets(this.paths, boundTrackerSecrets(this.config, next));
 		this.secrets = next;
 		this.clients.clear();
 		this.emit({ type: "secrets", keys: Object.keys(changes), byPlugin });

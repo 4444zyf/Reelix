@@ -66,7 +66,7 @@ test("the browser: tools in a session, the live view's routes and stream, the ta
 	rmSync(cwd, { recursive: true, force: true });
 });
 
-test("a browser the owner runs, over CDP: plugins' pages open in it, and it stays open when the plugin stops", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
+test("ordinary browsing uses the owner's CDP browser and leaves it running", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
 	const port = await new Promise<number>((r) => {
 		const s = createNetServer().listen(0, "127.0.0.1", () => {
 			const p = (s.address() as { port: number }).port;
@@ -75,7 +75,7 @@ test("a browser the owner runs, over CDP: plugins' pages open in it, and it stay
 	});
 	const data = mkdtempSync(join(tmpdir(), "reelix-owner-browser-"));
 	const own = spawn(findChromium()!, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${port}`, `--user-data-dir=${data}`, "--no-first-run", "about:blank"], { stdio: "ignore", detached: true });
-	const page = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<title>Owner's page</title><input name=q>"));
+	const page = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<title>Owner's page</title>"));
 	await new Promise<void>((r) => page.listen(0, "127.0.0.1", r));
 	const url = `http://127.0.0.1:${(page.address() as any).port}/`;
 	for (let i = 0; i < 100; i++) {
@@ -87,19 +87,18 @@ test("a browser the owner runs, over CDP: plugins' pages open in it, and it stay
 		const p = t.app.seams.provider("reelix:browser@1", "browser")!;
 		assert.equal(p.impl.external, true);
 		assert.match(p.label, /^Browser \(yours\)/);
-		const { page: id } = await p.call("open", [{ plugin: "sites", profile: "a.example" }]);
-		assert.equal((await p.call("act", [id, { do: "goto", url }])).title, "Owner's page");
-		await p.call("act", [id, { do: "fill", target: { selector: "input" }, value: "hello", origin: url }]);
-		assert.equal((await p.call("act", [id, { do: "eval", expression: "document.querySelector('input').value" }])).value, "hello");
+		const session = await t.piSession({ threadId: "cdp", kind: "chat", cwd: data });
+		await session.call("browser_open", { url });
 		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[];
-		assert.ok(targets.some((x) => x.url === url), "the page is in the owner's browser");
-		assert.ok(!existsSync(join(t.app.paths.pluginData, "browser", "profiles")), "no profile of Reelix's own");
+		assert.ok(targets.some((tab) => tab.url === url), "the page is in the owner's browser");
+		assert.ok(!existsSync(join(t.app.paths.pluginData, "browser", "chromium-profile")), "ordinary browsing uses CDP");
+
 	} finally {
 		await t.close();
 		page.close();
 	}
 	try {
-		const left = async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[]).filter((x) => x.url === url).length;
+		const left = async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[]).filter((x) => x.url.startsWith(url)).length;
 		for (let i = 0; i < 50 && (await left()); i++) await new Promise((r) => setTimeout(r, 100));
 		assert.equal(await left(), 0, "Reelix's pages closed");
 		assert.equal(own.exitCode, null, "the owner's browser still runs");
@@ -109,5 +108,37 @@ test("a browser the owner runs, over CDP: plugins' pages open in it, and it stay
 		process.kill(-own.pid!, "SIGTERM");
 		await exited;
 		rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+	}
+});
+
+
+test("plugin profiles use persistent local Chromium even when CDP is configured", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
+	let cdpRequests = 0;
+	const endpoint = createServer((_req, res) => {
+		cdpRequests++;
+		res.writeHead(503).end();
+	});
+	const tracker = createServer((req, res) => {
+		res.writeHead(200, { "content-type": "text/html", ...(req.url === "/login" ? { "set-cookie": "test_session=1; Path=/" } : {}) }).end("<a download href='/download'>Download</a>");
+	});
+	for (const server of [endpoint, tracker]) await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const address = (server: typeof endpoint) => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+	const t = await startPlugins([DIR], { settings: { browser: { chromium: findChromium(), cdp: address(endpoint) } } });
+	try {
+		const provider = t.app.seams.provider("reelix:browser@1", "browser")!;
+		const profile = { plugin: "sites", profile: "tracker.example" };
+		const first = await provider.call("open", [profile]);
+		await provider.call("act", [first.page, { do: "goto", url: address(tracker) + "/login" }]);
+		await provider.call("close", [first.page]);
+		const next = await provider.call("open", [profile]);
+		await provider.call("act", [next.page, { do: "goto", url: address(tracker) }]);
+		assert.equal((await provider.call("act", [next.page, { do: "eval", expression: "document.cookie" }])).value, "test_session=1");
+		await provider.call("removeProfile", [profile]);
+		assert.equal(existsSync(join(t.app.paths.pluginData, "browser", "profiles", "sites", "tracker.example")), false);
+		assert.equal(cdpRequests, 0);
+	} finally {
+		await t.close();
+		endpoint.close();
+		tracker.close();
 	}
 });

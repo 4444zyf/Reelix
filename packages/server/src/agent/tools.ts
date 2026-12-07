@@ -1,8 +1,9 @@
+import { resolvePromptSecret } from "@reelix/core/tracker-settings.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, hiddenApprovalInput, newId, planNeedsApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, tr, typedToolsOff } from "@reelix/core";
+import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, hiddenApprovalInput, newId, planNeedsApproval, pluginDestructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, tr, typedToolsOff } from "@reelix/core";
 
 /** How long the owner's yes to a hidden release or a setting stays good. */
 const APPROVAL_MS = 60 * 60_000;
@@ -144,6 +145,23 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 				if (refused) return refused;
 			}
 		}
+		const op = tc.app.operations.get(opName);
+		if (op?.plugin && op.effect === "destructive") {
+			const input = prepareInput(op, params);
+			const approval = await pluginDestructiveApproval(op, { app: tc.app, actor: tc.actor, requestId: `${tc.threadId}:${toolCallId}`, signal }, input);
+			if (approval && !hasApproval(tc.app, opName, input, tc.actor, approval.target)) {
+				const refused = await ownerApproves(tc, signal, {
+					title: tr(tc.app, "ask.approvePluginOperation"),
+					body: approval.text,
+					request: approvalRequest(opName, input, tc.actor, new Date(Date.now() + APPROVAL_MS).toISOString(), approval.target),
+					what: approval.text,
+					again: `call reelix with command=${opName} and the same input again`,
+					againLater: `Call ${opName} with the same input after approval.`,
+				});
+				if (refused) return refused;
+			}
+		}
+
 		const r = await runOperation(tc.app, opName, params, { actor: tc.actor, requestId: `${tc.threadId}:${toolCallId}`, signal });
 		const out = r.output as any;
 		const images = out && typeof out === "object" && typeof out.frame === "string" ? [imageOf(out.frame)].filter((x): x is { data: string; mimeType: string } => !!x) : [];
@@ -270,12 +288,13 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 				question: Type.String(),
 				kind: Type.Optional(Type.Union([Type.Literal("choice"), Type.Literal("confirm"), Type.Literal("text"), Type.Literal("secret")])),
 				options: Type.Optional(Type.Array(Type.String())),
-				secret_key: Type.Optional(Type.String({ description: "for kind=secret, e.g. plugins.jackett.servers.0.api_key" })),
+				secret_key: Type.Optional(Type.String({ description: "for kind=secret. Use the exact origin-bound key returned by sites.add for trackers." })),
 			}),
 			async execute(_id: string, p: { question: string; kind?: AskRequest["kind"]; options?: string[]; secret_key?: string }, signal?: AbortSignal) {
 				const kind = p.kind ?? (p.options?.length ? "choice" : "text");
 				if (kind === "secret" && !p.secret_key) throw new Error("kind=secret needs secret_key");
-				if (kind === "secret" && !askableSecret(tc.app, p.secret_key!)) throw new Error(`"${p.secret_key}" is not a secret you can ask for: use a name from \`reelix secret list\` or one a plugin declares; the web login is never asked for here.`);
+				const key = p.secret_key && resolvePromptSecret(tc.app.config, p.secret_key);
+				if (kind === "secret" && (!key || !askableSecret(tc.app, key))) throw new Error(`"${p.secret_key}" is not a secret you can ask for: use a name from \`reelix secret list\` or one a plugin declares; the web login is never asked for here.`);
 				const { value: answer } = await ask({ id: newId("q_"), question: p.question, kind, options: kind === "confirm" ? [tr(tc.app, "ask.yes"), tr(tc.app, "ask.no")] : p.options, secret_key: p.secret_key }, signal);
 				if (kind === "secret") return textResult(answer ? `The owner provided ${p.secret_key}; it is stored in secrets.yaml.` : `The owner did not provide ${p.secret_key}.`, { secret_key: p.secret_key, provided: !!answer });
 				return textResult(`Owner answered: ${answer}`, { answer });

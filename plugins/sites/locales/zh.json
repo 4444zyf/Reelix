@@ -17,7 +17,9 @@
 		"sites.checkin": "每天签到",
 		"sites.checkin_help": "在有签到的站点领取每日魔力。有些站点禁止自动签到。",
 		"sites.inactive_days": "不活跃多少天后删号",
-		"sites.inactive_days_help": "见站点规则；不清楚就填 0。Reelix 会提前一周提醒。"
+		"sites.inactive_days_help": "见站点规则；不清楚就填 0。Reelix 会提前一周提醒。",
+		"sites.search": "搜索此站点",
+		"sites.search_help": "使用此账号搜索并下载发布资源。请确认站点允许自动搜索。"
 	},
 	"secrets": {
 		"username": "用户名",
@@ -52,11 +54,13 @@
 		"inactive_body": "最近的访问都没有成功。请到 设置 → 连接 → PT 账号 查看该站点。"
 	},
 	"problem": {
+		"duplicate": "每个站点来源只能出现一次。请在设置 → 服务 → 站点账户中删除重复项。",
 		"credentials": "站点拒绝了用户名、密码或验证码。",
 		"no_answer": "站点要求验证码，但没有及时收到回复；下次访问时再试。",
 		"steps": "登录步骤失败，助手也没能登录。",
 		"checkin": "签到失败；下次访问时再试。",
-		"error": "访问失败。"
+		"error": "访问失败。",
+		"no_login": "尚未设置登录信息"
 	},
 	"checks": {
 		"none": "还没有设置 PT 站点",
@@ -68,6 +72,151 @@
 		"checkin": "签到失败：{{sites}}",
 		"not_visited": "还没有访问过",
 		"fine_one": "正在维护 {{count}} 个账号",
-		"fine_other": "正在维护 {{count}} 个账号"
+		"fine_other": "正在维护 {{count}} 个账号",
+		"search_off": "所有受支持的站点均未开启搜索",
+		"search_failed": "以下站点搜索失败：{{sites}}",
+		"search_limited": "搜索测试需等待频率限制解除",
+		"search_ok": "站点搜索通过",
+		"no_login": "以下站点尚未设置登录信息：{{sites}}"
+	},
+	"screen": {
+		"open_question": "打开问题",
+		"title": "PT 账号",
+		"visit_all": "全部立即访问",
+		"visit_now": "立即访问",
+		"see_site": "查看站点页面",
+		"open_site": "打开 {{site}}",
+		"summary": {
+			"sites_one": "{{count}} 个站点",
+			"sites_other": "{{count}} 个站点",
+			"need_one": "{{count}} 个需要你处理",
+			"need_other": "{{count}} 个需要你处理",
+			"next": "下次访问 {{when}}"
+		},
+		"needs_title": "需要你处理（{{count}}）",
+		"fine_title": "一切正常（{{count}}）",
+		"all_fine": "所有站点都照看好了。",
+		"state": {
+			"ok": "正常",
+			"needs": "需要你处理",
+			"warning": "警告",
+			"visiting": "访问中…",
+			"queued": "等待访问…",
+			"not_visited": "尚未访问",
+			"off": "已关闭"
+		},
+		"reason": {
+			"question": "收件箱中有一个问题等待回答。",
+			"warned": "站点已警告该账号。",
+			"ratio_low": "分享率为 {{ratio}}，低于 {{level}}，多数站点从这里开始警告。",
+			"below_one": "分享率为 {{ratio}}，低于 1。",
+			"new_hnr_one": "账号上有新的 H&R（共 {{count}} 个）。",
+			"new_hnr_other": "账号上有新的 H&R（共 {{count}} 个）。",
+			"inactive_one": "距站点的不活跃删号还有 {{count}} 天。",
+			"inactive_other": "距站点的不活跃删号还有 {{count}} 天。"
+		},
+		"advice": {
+			"credentials": "请在插件设置（上方齿轮）中检查用户名、密码和 2FA 密钥，然后再访问一次。",
+			"no_answer": "问题在收件箱中等待：下次访问提问时在那里回答，或点“立即访问”并及时回答。",
+			"steps": "站点的登录页面可能变了。再访问一次；如果一直失败，登录步骤需要修复。",
+			"error": "再访问一次；如果一直失败，请在插件设置中查看它的检查结果。",
+			"no_login": "在设置或机密输入框中填写用户名和密码，然后选择立即访问。"
+		},
+		"ratio": "分享率",
+		"ratio_word": "分享率",
+		"upload": "上传",
+		"download": "下载",
+		"bonus": "魔力值",
+		"seeding": "做种",
+		"hnr": "H&R",
+		"inactivity": "不活跃期限",
+		"days_one": "{{count}} 天",
+		"days_other": "{{count}} 天",
+		"days_left_one": "距期限 {{count}} 天",
+		"days_left_other": "距期限 {{count}} 天",
+		"unread_one": "{{count}} 条未读",
+		"unread_other": "{{count}} 条未读",
+		"last_visit": "上次访问",
+		"never": "从未",
+		"never_visited": "从未访问",
+		"checked_in_today": "今天已签到",
+		"checkin_off": "签到已关闭",
+		"no_checkin": "该站点没有签到",
+		"engine_unknown": "站点程序尚不清楚",
+		"engine_other": "其他",
+		"change_hint": "保留天数内的变化",
+		"empty": {
+			"title": "还没有设置 PT 站点",
+			"body": "在插件设置（上方齿轮）中添加一个有你账号的站点。"
+		},
+		"not_found": {
+			"title": "没有站点 {{site}}",
+			"body": "它不在已设置的站点中。",
+			"back": "全部站点"
+		},
+		"what_is_wrong": "出了什么问题",
+		"figures_title": "数据",
+		"since": "自 {{date}} 以来的变化",
+		"account_title": "账号",
+		"switches_hint": "在设置或聊天中修改这些开关。",
+		"state_label": "状态",
+		"engine": "站点程序",
+		"user_class": "用户等级",
+		"last_login": "上次登录",
+		"last_checkin": "上次签到",
+		"next_visit": "下次访问",
+		"visit_daily": "每天访问",
+		"checkin_daily": "每天签到",
+		"on": "开",
+		"off": "关",
+		"messages": "站内未读消息",
+		"days_title": "最近 30 天",
+		"date": "日期",
+		"visited": "已访问",
+		"checked_in": "已签到",
+		"no_days": "还没有访问读到数据。",
+		"failed": "无法读取站点。",
+		"retry": "重试",
+		"visit_failed": "访问未能开始。",
+		"dismiss": "关闭",
+		"search_label": "搜索",
+		"last_search": "上次搜索",
+		"search_state": {
+			"search_on": "搜索已开启",
+			"search_off": "搜索已关闭",
+			"search_ok": "上次搜索成功",
+			"needs_auth": "搜索需要重新登录",
+			"unavailable": "上次搜索失败"
+		}
+	},
+	"status": {
+		"search_on": "搜索已开启",
+		"search_off": "搜索已关闭",
+		"search_ok": "上次搜索成功",
+		"needs_auth": "搜索需要重新登录",
+		"unavailable": "上次搜索失败"
+	},
+	"operations": {
+		"cleanup_title": "站点 {{site}} 的清理尚未完成",
+		"cleanup_body": "Reelix 未能删除此站点的全部已保存数据。站点账户插件启动时会重试。",
+		"changed": "站点条目已变更。请检查当前设置后重试。",
+		"address": "请输入站点的 HTTP 或 HTTPS 地址，仅包含协议和主机，不含路径或登录信息。",
+		"exists": "此浏览器配置已属于一个站点。",
+		"change_fields": "只能修改站点程序、访问、签到、搜索或不活跃天数。站点地址固定。",
+		"busy": "请等待当前站点任务结束后重试。",
+		"remove": "移除 {{site}} 及其登录信息、统计数据和已保存的浏览器配置。",
+		"added": "已添加 {{site}}。请在机密输入框中填写 {{username}}、{{password}}，也可填写 {{totp}}，然后选择立即访问。"
+	},
+	"search": {
+		"field": "找不到站点的搜索输入框。",
+		"page": "无法识别站点的搜索页面。",
+		"torrent": "站点未返回种子文件。",
+		"timeout": "浏览器等待站点响应超时。",
+		"browser": "站点未在浏览器中响应。",
+		"test": "上次搜索测试失败。",
+		"search_unsupported": "此站点程序不支持搜索。",
+		"download_unsupported": "此站点程序不支持下载。",
+		"reference": "站点资源引用无效。",
+		"setup": "此站点已关闭搜索或已移除。"
 	}
 }

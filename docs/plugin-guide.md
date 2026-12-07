@@ -99,7 +99,7 @@ You need a checkout of Reelix with `npm install` done. In this guide `reelix` me
 - `env` (optional, only for plugins shipped with Reelix or named at start, never for one the owner installed): environment variables (`REELIX_…`) that fill one of its settings at start while it is empty: `{ "REELIX_DEFAULT_QBITTORRENT_URL": "url" }`. This is how `docker-compose.yml` passes addresses. Doctor warns when such an address points at Reelix's own container.
 - `category` (optional): where Settings → Plugins lists it: `"connections"` (a service the owner connects, with a card under Connections), `"library"`, `"subtitles"`, `"notifications"`, `"assistant"` or `"example"`. Anything else, or none, lists it under Other. Its readable name is `name` in its locale files (`"name": "Tracker accounts"`); without one, the id is shown.
 - `runtime`: `"in-process"` (inside Reelix) or `"process"` (a process of its own, section 5.26). A plugin with `uses.pi` or `uses.native` can only be `"in-process"`. The owner can change it on the plugin's page.
-- `screen` (optional): `{ "entry": "./screen/index.html", "title": "Finished downloads" }`, a screen of its own under Plugins (section 5.27).
+- `screen` (optional): `{ "entry": "./screen/index.html", "title": "Finished downloads", "icon": "trash", "kit": 1 }`, a screen of its own under Plugins (section 5.27).
 - `uses`: every key is in [plugins.md §5.1](plugins.md#51-manifest). `network` lists hosts (`api.example.org`, `*.example.org`), `config:<setting>` (the host of an address the owner typed into that setting, which may be on the home network) or `*` (any public host).
 
 ### 4.2 The entry
@@ -452,9 +452,16 @@ Reference: `plugins/examples/finished-cleanup/screen/` (off by default), which l
 - **A sandboxed frame**: `<iframe sandbox="allow-scripts">` with your document as `srcdoc`. It has no origin of its own, so it cannot read Reelix's cookies or storage, call `/api` with the owner's session, open pop-ups, submit forms or navigate the page around it. `window.reelix` talks to the page through a message port the page gives only to your document as it first loads; if the frame goes to another page (a link you show, `location = …`), that page gets no port, and your screen's bridge is closed until it is opened again.
 - **`window.reelix`** is all it has:
   - `await reelix.run("scan", input)` runs one of your plugin's own operations, by its short name, and gives `{ output, text }`. It runs as `plugin:<id>`, exactly as when your plugin calls it: a `destructive` operation is refused unless the owner approved it, so a screen that removes things does it through a proposal (section 5.13). Another plugin's operations and Reelix's own are refused. Errors reject with `code` and `message`.
-  - `reelix.lang` (`en`, `zh`, `fr`, `ru`) and `reelix.onContext(fn)`, called when the screen starts and whenever the owner's language or theme changes. The theme tokens are set as CSS variables on your document (`--bg`, `--fg`, `--card`, `--primary`, `--primary-fg`, `--muted-fg`, `--border`, `--radius`, `--ui-font`, …; [ui-themes.md](ui-themes.md)) and given in `reelix.theme`, with `reelix.scheme` (`dark` or `light`).
-- Keep the screen's own strings in the four languages inside the screen; `reelix.lang` picks them.
+  - `reelix.lang` (`en`, `zh`, `fr`, `ru`) and `reelix.onContext(fn)`, called when the screen starts and whenever the owner's language or theme changes. The theme tokens are set as CSS variables on your document (`--bg`, `--fg`, `--card`, `--primary`, `--primary-fg`, `--muted-fg`, `--border`, `--radius`, `--ui-font`, …; [ui-themes.md](ui-themes.md)) and given in `reelix.theme`, with `reelix.scheme` (`dark` or `light`). Your document's `<html lang>` is set to the app's own tag for the language (`zh-CN` for `zh`). The app's webfonts cannot load in the frame, so `--ui-font` and `--display-font` end in the device's fonts, with installed Simplified Chinese ones named where the app uses its Chinese webfont: use these variables for your text and Chinese looks as it does on a device without the webfont, not in whatever the browser picks. Do not embed a Chinese font; it would not fit in 1 MB.
+- Choose an optional icon from `SCREEN_ICONS`, listed in the [screen reference](plugin-reference.md#screens). The default is `puzzle`. Set `kit: 1` to load the page kit. Its styles and scripts are excluded from the 1 MB limit.
+- Call `reelix.go("history", { title: reelix.t("screen.history") })` to open `/plugins/<id>/history` in the same frame. Read `reelix.path` and subscribe with `reelix.onPath(fn)` for direct links and Back. The root path is empty. Pass `replace: true` to replace the browser history entry. Call `reelix.go` with the path already shown and a title to name a page opened from its address.
+- Use `reelix.actions([{ id: "refresh", label: reelix.t("screen.refresh"), primary: true }])` to set header buttons. Pass an empty array to clear them. Register `reelix.onAction(fn)` to handle a button by ID. The bridge accepts `open: "inbox"` as a Reelix-owned destination.
+- Put screen text under `screen` in each of your four locale files. Call `reelix.t("screen.greeting", { name: "Alex" })` to replace `{name}` or `{{name}}` in a message. Use a numeric `count` to select a plural suffix, such as `_one` or `_other`. Reelix falls back to English, then to the key.
+- With kit 1, use `reelix.format.bytes(n)`, `number(n)`, `ratio(n)`, `ago(iso)`, and `date(iso)` for localized figures. Call `reelix.spark(el, numbers)` to draw a small chart.
+- In the plugin, await `ctx.screen.badge(count)` to set the navigation count. Pass zero to clear it. Await `ctx.screen.changed()` when your data changes, and use `reelix.onChanged(fn)` to read it again in the frame.
 - The screen runs in the owner's browser, not in your plugin's process: what it can reach is what your operations give it.
+
+- Built-in plugins can declare `"place": "main"` to appear in Reelix’s main navigation. The `plugin.list` operation returns that value as `screen.place`. Reelix refuses the field when it installs, loads, or reviews a proposal for a third-party plugin.
 
 ### 5.28 Pages in a real browser, and questions for the owner: `ctx.browser`, `ctx.inbox.add` with `ask`
 
@@ -470,10 +477,18 @@ const a = await ctx.reelix.read.answer(q.id!);                    // poll until 
 await ctx.browser.close(page);
 ```
 
-- `uses.browser: true`, and `"requires": { "seams": ["reelix:browser@1"] }` so you wait while the browser plugin is off. Actions: `goto`, `snapshot` (the page as text with numbered elements), `click`, `fill`, `press`, `wait`, `screenshot` (PNG bytes), `eval` (a JSON value). A target is a `ref` from a snapshot, visible `text`, a CSS `selector`, or `x` and `y`.
+- `uses.browser: true`, and `"requires": { "seams": ["reelix:browser@1"] }` so you wait while the browser plugin is off. Actions: `goto`, `snapshot` (the page as text with numbered elements), `click`, `fill`, `press`, `wait`, `screenshot` (PNG bytes), `download` (click a target and get file bytes), `eval` (a JSON value). A target is a `ref` from a snapshot, visible `text`, a CSS `selector`, or `x` and `y`.
 - A `fill` with `secret` types one of your own secrets, and only while the page is on `origin`; the value never comes back to you through the browser. Your pages close when your plugin stops.
 - `ask: "text"` or `ask: "choice"` (with `options`) makes an Inbox item a question only the owner answers, on the web or by replying in a chat app; it always reaches their devices. A new question with the same `key` replaces the open one.
+- Use `ctx.browser.removeProfile(profile)` to delete your plugin’s saved browser profile. CDP applies to ordinary browsing. Plugin profiles use local Chromium.
+- Use `ctx.inbox.jobHasOpenQuestion(jobRunId)` to check for an open question from one of your own job runs.
 - Inside a job, `ctx.agent.run({ prompt, browser: { profile, secrets: [{ name, origin }] } })` lets the agent work in that profile and type those secrets by name (`browser_type` with `secret`), never seeing them.
+
+### 5.29 Change your plugin’s settings
+
+Call `ctx.settings.update(change)` from one of your plugin’s non-read operations. The callback receives a copy of the current settings. Return `{ settings, origins }` with the new settings. For a changed list with per-entry secrets, give one former index per entry in the new order. Use `null` for a new entry. For example, `origins: { sites: [1, null] }` moves the second entry’s secrets to the first position if its address stays the same.
+
+Reelix validates the settings, keeps secrets in its secret store, and records the originating operation under its caller in Activity. The plugin restarts after the operation returns, including its response text. This works in both runtimes.
 
 ## 6. Testing
 
@@ -524,6 +539,7 @@ export default {
 - `settings` are the plugin's own settings; `secrets` are by the names in `uses.secrets`.
 - `http` must be **answers recorded from the real service**, not invented ones: that is what makes the suite mean something. Record them once with `curl` and keep them.
 - `seams` needs one entry per seam the plugin provides. A chat channel's entry has an `owner`, the sender id it is paired with before the suites run.
+- `browser` supplies recorded browser responses for a plugin that requires `reelix:browser@1` (see `plugins/sites/test/check.ts`).
 - `prepare(t)` runs before the suites, for state the provider needs (`plugins/push/test/check.ts` subscribes a browser).
 - `plugins` names the folders, relative to yours, of the plugins yours requires; they start with it. `pluginSeams` gives, for each seam another plugin owns that yours provides, the provider id and calls to make; each answer must fit the owner's contract. From `plugins/examples/tag-hdr/test/check.ts`:
 

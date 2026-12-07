@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Languages, LayoutPanelLeft, LogOut, Menu, Palette, Settings, User } from "lucide-react";
+import { ChevronLeft, Languages, LogOut, Menu, Palette, Settings, User } from "lucide-react";
+import type { ElementType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { ThreadList } from "../components/chat/ThreadList";
@@ -9,16 +10,17 @@ import { endpoints } from "../lib/api";
 import { LanguagePickerItems } from "../components/common/LanguageMenu";
 import { localized, useTheme } from "../lib/theme";
 import { cn } from "../lib/utils";
+import { screenIcon } from "../lib/screen-icons";
 import { NAV } from "./nav";
 
 export function useStatus() {
 	return useQuery({ queryKey: ["status"], queryFn: endpoints.status, refetchInterval: 60_000 });
 }
 
-/** Plugins' screens, while their plugin runs (docs/plugins.md §16, phase 8). */
+/** Plugins' screens, while their plugin runs (docs/plugins.md §16, phase 8); `main`: listed with Reelix's own (docs/plugin-pages.md §1.5). */
 export function usePluginScreens() {
 	const { data } = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins, staleTime: 30_000 });
-	return (data ?? []).flatMap((p) => (p.state === "active" && p.screen ? [{ id: p.id, title: p.screen.title, href: `/plugins/${encodeURIComponent(p.id)}` }] : []));
+	return (data ?? []).flatMap((p) => (p.state === "active" && p.screen ? [{ id: p.id, title: p.screen.title, icon: screenIcon(p.screen.icon), badge: p.screen.badge, main: p.screen.place === "main", href: `/plugins/${encodeURIComponent(p.id)}` }] : []));
 }
 
 export function CountBadge({ n, className }: { n?: number; className?: string }) {
@@ -36,11 +38,35 @@ export function useSignOut() {
 	};
 }
 
+/** One entry of the sidebar's lists: Reelix's own screens and plugins' screens look the same. */
+function NavRow({ href, icon: Icon, label, count, active, collapsed }: { href: string; icon: ElementType; label: string; count?: number; active: boolean; collapsed: boolean }) {
+	return (
+		<Link
+			to={href}
+			aria-current={active ? "page" : undefined}
+			className={cn(
+				"relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+				active ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+				collapsed && "justify-center px-2",
+			)}
+			title={collapsed ? label : undefined}
+		>
+			<Icon className="h-4 w-4" />
+			{!collapsed && <span className="flex-1 truncate">{label}</span>}
+			{/* On the active row the badge and dot take the row's own colours: Marquee's row is the badge's amber. */}
+			{!collapsed && <CountBadge n={count} className={cn(active && "bg-background text-foreground")} />}
+			{collapsed && count ? <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 rounded-full", active ? "bg-nav-active-foreground" : "bg-primary")} /> : null}
+		</Link>
+	);
+}
+
 /** `current`: the href of the nav entry the page belongs to (nav.ts, currentHref). */
 export function Sidebar({ collapsed, onToggle, current }: { collapsed: boolean; onToggle: () => void; current?: string }) {
 	const navigate = useNavigate();
 	const { data: status } = useStatus();
 	const screens = usePluginScreens();
+	const main = screens.filter((s) => s.main);
+	const others = screens.filter((s) => !s.main);
 	const theme = useTheme();
 	const { t } = useTranslation(["nav", "appearance"]);
 	const logout = useSignOut();
@@ -56,49 +82,18 @@ export function Sidebar({ collapsed, onToggle, current }: { collapsed: boolean; 
 			</div>
 
 			<nav className="grid shrink-0 gap-1 px-2 py-2" aria-label={t("mainNav")}>
-				{NAV.map((item) => {
-					const active = current === item.href;
-					const count = item.badge === "inbox" ? status?.inbox : undefined;
-					return (
-						<Link
-							key={item.href}
-							to={item.href}
-							aria-current={active ? "page" : undefined}
-							className={cn(
-								"relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-								active ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-								collapsed && "justify-center px-2",
-							)}
-							title={collapsed ? t(`items.${item.key}`) : undefined}
-						>
-							<item.icon className="h-4 w-4" />
-							{!collapsed && <span className="flex-1">{t(`items.${item.key}`)}</span>}
-							{/* On the active row the badge and dot take the row's own colours: Marquee's row is the badge's amber. */}
-							{!collapsed && <CountBadge n={count} className={cn(active && "bg-background text-foreground")} />}
-							{collapsed && count ? <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 rounded-full", active ? "bg-nav-active-foreground" : "bg-primary")} /> : null}
-						</Link>
-					);
+				{NAV.flatMap((item) => {
+					const own = <NavRow key={item.href} href={item.href} icon={item.icon} label={t(`items.${item.key}`)} count={item.badge === "inbox" ? status?.inbox : undefined} active={current === item.href} collapsed={collapsed} />;
+					// Native screens of built-in plugins come after Downloads (docs/plugin-pages.md §1.5).
+					return item.key === "downloads" ? [own, ...main.map((s) => <NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />)] : [own];
 				})}
 			</nav>
 
-			{screens.length > 0 && (
+			{others.length > 0 && (
 				<nav className="grid shrink-0 gap-1 border-t border-border px-2 py-2" aria-label={t("plugins")}>
 					{!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("plugins")}</p>}
-					{screens.map((s) => (
-						<Link
-							key={s.href}
-							to={s.href}
-							aria-current={current === s.href ? "page" : undefined}
-							className={cn(
-								"flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-								current === s.href ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-								collapsed && "justify-center px-2",
-							)}
-							title={collapsed ? s.title : undefined}
-						>
-							<LayoutPanelLeft className="h-4 w-4" />
-							{!collapsed && <span className="flex-1 truncate">{s.title}</span>}
-						</Link>
+					{others.map((s) => (
+						<NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />
 					))}
 				</nav>
 			)}

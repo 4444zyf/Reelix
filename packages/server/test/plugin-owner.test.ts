@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import type { HookRelease } from "@reelix/plugin";
-import { createProposal, expireProposals, getProposal, listInbox, runOperation, setHookOrder, trialSummary } from "@reelix/core";
+import { type PluginConfigureResult, createProposal, expireProposals, getProposal, listInbox, runOperation, setHookOrder, trialSummary } from "@reelix/core";
 import { startPlugins } from "@reelix/plugin-testing";
 import { buildTools } from "../src/agent/tools.ts";
 
@@ -65,10 +65,10 @@ test("settings form: schema from the manifest's copy before any code runs, label
 		assert.deepEqual(listed.find((s) => s.key === "plugins.jackett.servers.0.api_key"), { key: "plugins.jackett.servers.0.api_key", what: "API key", set: true });
 
 		// Settings and keys in one save; a key follows its server when the one above it goes.
-		const two = (await runOperation(t.app, "plugin.configure", { id: "jackett", settings: { servers: [{ url: "http://a:9117" }, { url: "http://b:9117" }] }, secrets: { "servers.1.api_key": "k-second-1234" }, origins: { servers: [0, null] } }, { actor: "owner:web" })).output as any;
+		const two = (await runOperation(t.app, "plugin.configure", { id: "jackett", settings: { servers: [{ url: "http://a:9117" }, { url: "http://b:9117" }] }, secrets: { "servers.1.api_key": "k-second-1234" }, origins: { servers: [0, null] }, revision: one.revision }, { actor: "owner:web" })).output as any;
 		assert.equal(two.result, "applied");
 		assert.deepEqual([t.app.secrets["plugins.jackett.servers.0.api_key"], t.app.secrets["plugins.jackett.servers.1.api_key"]], ["k-123456789", "k-second-1234"]);
-		await runOperation(t.app, "plugin.configure", { id: "jackett", settings: { servers: [{ url: "http://b:9117" }] }, origins: { servers: [1] } }, { actor: "owner:web" });
+		await runOperation(t.app, "plugin.configure", { id: "jackett", settings: { servers: [{ url: "http://b:9117" }] }, origins: { servers: [1] }, revision: t.manager.settings("jackett", "en").revision }, { actor: "owner:web" });
 		assert.equal(t.app.secrets["plugins.jackett.servers.0.api_key"], "k-second-1234", "the second server's key moved up with it");
 		assert.equal(t.app.secrets["plugins.jackett.servers.1.api_key"], undefined, "the removed server's key is gone");
 		const refused = (await runOperation(t.app, "plugin.configure", { id: "jackett", secrets: { password: "x" } }, { actor: "owner:web" })).output as any;
@@ -302,6 +302,38 @@ test("what a plugin needs before it works, and the secrets it makes itself, are 
 		assert.deepEqual([refused.result, refused.errors[0].message], ["failed", "made by the plugin itself"]);
 		await t.manager.disable("jellyfin");
 		assert.deepEqual(info("jellyfin").needsSetup, [], "a plugin that is off needs nothing");
+	} finally {
+		await t.close();
+	}
+});
+
+test("a stale tracker form cannot restore removed rows or move another tracker's login", async () => {
+	const alpha = { url: "https://alpha.example" };
+	const beta = { url: "https://beta.example" };
+	const dir = join(REPO, "plugins/sites");
+	const t = await startPlugins([dir], {
+		builtIn: [dir],
+		settings: { sites: { sites: [alpha, beta] } },
+		secrets: { "plugins.sites.sites.0.password": "alpha-login", "plugins.sites.sites.1.password": "beta-login" },
+	});
+	try {
+		const save = async (sites: { url: string; search?: boolean }[], origins: number[], revision?: string) => {
+			const { output } = await runOperation(t.app, "plugin.configure", { id: "sites", settings: { sites }, origins: { sites: origins }, ...(revision && { revision }) }, { actor: "owner:web" });
+			return output as PluginConfigureResult;
+		};
+		const stale = t.manager.settings("sites", "en");
+		assert.equal((await save([beta], [1], stale.revision)).result, "applied");
+		const result = await save([{ ...alpha, search: true }, beta], [0, 1], stale.revision);
+		assert.equal(result.result, "failed");
+		assert.match(result.next, /settings changed.*reload/i);
+		assert.equal(t.app.getConfig("plugins.sites.sites.0.url"), beta.url);
+		assert.equal(t.app.secrets["plugins.sites.sites.0.password"], "beta-login");
+
+		assert.equal((await save([alpha], [0])).result, "failed", "a positional remap needs the loaded revision");
+		const current = t.manager.settings("sites", "en");
+		const saved = await save([alpha], [0], current.revision);
+		assert.equal(saved.result, "applied");
+		assert.equal(t.app.secrets["plugins.sites.sites.0.password"], undefined);
 	} finally {
 		await t.close();
 	}

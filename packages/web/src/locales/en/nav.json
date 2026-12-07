@@ -41,5 +41,8 @@
 	"plugins": "Plugins",
 	"screenFailed": "The screen of {{name}} could not be shown.",
 	"screenTitle": "{{title}} — a screen of the plugin {{name}}",
-	"openPluginSettings": "Open Settings → Plugins"
+	"openPluginSettings": "Open Settings → Plugins",
+	"breadcrumb": "Breadcrumb",
+	"backTo": "Back to {{page}}",
+	"pluginSettings": "Settings of {{name}}"
 }

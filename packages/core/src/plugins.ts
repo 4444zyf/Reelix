@@ -58,6 +58,8 @@ export type PluginDeclarations = {
 	processAllowed: boolean;
 	/** The title of the screen it ships (docs/plugins.md §16, phase 8). */
 	screen?: string;
+	screenIcon?: string;
+	screenKit?: 1;
 };
 
 /** Where a plugin's code runs: inside Reelix, or in a process of its own that has only its context (docs/plugins.md §11.7). */
@@ -225,7 +227,7 @@ export type PluginInfo = {
 	runtimeDefault: PluginRuntime;
 	processAllowed: boolean;
 	/** The screen it ships, in the owner's language; shown while it runs (docs/plugins.md §16, phase 8). */
-	screen?: { title: string };
+	screen?: { title: string; icon?: string; badge?: number; place?: "main" };
 	/** Its own checks' last results (Doctor or "Test connection"), kept until it restarts; absent: not tested since. */
 	lastCheck?: { at: string; results: Check[] };
 };
@@ -248,6 +250,8 @@ export type PluginSettingsView = {
 	schema?: Record<string, unknown>;
 	/** Its settings now, defaults filled in. */
 	values: Record<string, unknown>;
+	/** Identifies the settings that any positional secret remap uses. */
+	revision: string;
 	/** The plugin's own strings for the form in the asked language: `settings.*`, `buttons.*` and `secrets.*`. */
 	strings: Record<string, string>;
 	/** One row per secret; for a secret declared per list entry, one per entry (`entry`: its index). */
@@ -276,7 +280,7 @@ export type PluginControl = {
 	enable(id: string): Promise<PluginActionResult>;
 	disable(id: string, options?: { withDependents?: boolean }): Promise<PluginActionResult>;
 	settings(id: string, lang: Language): PluginSettingsView;
-	configure(id: string, settings: unknown, secrets?: Record<string, string | null>, origins?: Record<string, (number | null)[]>): Promise<PluginConfigureResult>;
+	configure(id: string, settings: unknown, secrets?: Record<string, string | null>, origins?: Record<string, (number | null)[]>, revision?: string): Promise<PluginConfigureResult>;
 	inspect(id?: string): PluginInspection;
 	/** What a declared secret is, in the owner's language. */
 	secretLabel(key: string): string | undefined;
@@ -403,7 +407,7 @@ export function reviewText(r: PluginReview): string {
 		...list("compiled code found (ready-made binaries; nothing is compiled here)", r.nativeFound),
 		...list("install scripts (never run)", r.scriptsNotRun),
 		...(d.kind === "plugin" ? [`  runs: ${d.runtime === "process" ? "in a process of its own" : "inside Reelix"}${d.processAllowed ? "" : " (it cannot run in a process of its own: it has a raw pi extension or compiled dependencies)"}`] : []),
-		...(d.screen ? [`  a screen: ${d.screen} (shown in a sandboxed frame)`] : []),
+		...(d.screen ? [`  a screen: ${d.screen} (shown in a sandboxed frame${d.screenIcon ? `, icon ${d.screenIcon}` : ""}${d.screenKit ? `, kit ${d.screenKit}` : ""})`] : []),
 	];
 	if (r.diff) {
 		const diff = r.diff;
@@ -485,11 +489,12 @@ defineOperation({
 		settings: Type.Optional(Type.Unknown({ description: "the whole settings object" })),
 		secrets: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]), { description: "owner only (the web form): secrets by name, a value or null to remove; stored with the settings, one restart" })),
 		origins: Type.Optional(Type.Record(Type.String(), Type.Array(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])), { description: "for a list with a secret per entry: each entry's index before the change, null for a new one" })),
+		revision: Type.Optional(Type.String({ description: "settings revision from plugin.settings, required with origins" })),
 	}),
 	positional: ["id"],
 	recordInput: (i) => ({ ...i, ...(i.secrets ? { secrets: Object.fromEntries(Object.keys(i.secrets).map((k) => [k, i.secrets![k] === null ? null : "[secret]"])) } : {}) }),
 	async run(ctx, i) {
-		return control(ctx.app).configure(i.id, i.settings, i.secrets, i.origins);
+		return control(ctx.app).configure(i.id, i.settings, i.secrets, i.origins, i.revision);
 	},
 	toText: (o: PluginConfigureResult) => [actionText(o), ...(o.errors ?? []).map((e) => `${e.path}: ${e.message}`)].join("\n"),
 });

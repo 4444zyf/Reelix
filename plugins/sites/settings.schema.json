@@ -12,6 +12,7 @@
 					"engine",
 					"visit",
 					"checkin",
+					"search",
 					"inactive_days"
 				],
 				"properties": {
@@ -48,11 +49,15 @@
 						"type": "boolean",
 						"default": false
 					},
+					"search": {
+						"type": "boolean",
+						"default": false
+					},
 					"inactive_days": {
 						"type": "number",
-						"default": 0,
 						"minimum": 0,
-						"maximum": 3650
+						"maximum": 3650,
+						"default": 0
 					}
 				}
 			},

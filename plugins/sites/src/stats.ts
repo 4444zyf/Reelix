@@ -18,8 +18,11 @@ const UNITS: Record<string, number> = { B: 0, K: 1, M: 2, G: 3, T: 4, P: 5, E: 6
 export function parseSize(text: string): number | undefined {
 	const m = /([\d.,]+)\s*([KMGTPE]?)i?B/i.exec(text);
 	if (!m) return undefined;
-	const n = Number(m[1]!.replace(/,/g, ""));
-	return Number.isFinite(n) ? Math.round(n * 1024 ** UNITS[m[2]!.toUpperCase() || "B"]!) : undefined;
+	const digits = m[1]!.replace(/,/g, "");
+	const n = Number(digits);
+	if (!Number.isFinite(n)) return undefined;
+	const unit = 1024 ** UNITS[m[2]!.toUpperCase() || "B"]!;
+	return Math.round(n * unit);
 }
 
 const num = (s: string | undefined) => {

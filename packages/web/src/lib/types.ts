@@ -278,8 +278,12 @@ export type PluginInfo = {
 	runtime: PluginRuntime;
 	runtimeDefault: PluginRuntime;
 	processAllowed: boolean;
-	/** The screen it ships, shown under Plugins while it runs. */
-	screen?: { title: string };
+	/**
+	 * The screen it ships, shown under Plugins while it runs, with its icon and its count of things that need the owner
+	 * (only when above 0). `place: "main"` (built-ins only): listed in the main list after Downloads, with no "Plugins"
+	 * crumb (docs/plugin-pages.md §1.5).
+	 */
+	screen?: { title: string; icon?: string; badge?: number; place?: "main" };
 	/** Its own checks' last results, until it restarts; absent: not tested since. */
 	lastCheck?: { at: string; results: DoctorCheck[] };
 };
@@ -326,6 +330,9 @@ export type PluginDeclarations = {
 	runtime: PluginRuntime;
 	processAllowed: boolean;
 	screen?: string;
+	/** The screen's icon in the navigation (SCREEN_ICONS) and the page kit it asks for (docs/plugin-pages.md §1.1). */
+	screenIcon?: string;
+	screenKit?: number;
 };
 export type DeclarationDiff = { added: Record<string, string[]>; removed: Record<string, string[]>; effects: { operation: string; from?: Effect; to: Effect }[]; flags: string[] };
 /** A plugin the agent wrote and proposed: its files and what changed since its previous proposal. */
@@ -381,6 +388,7 @@ export type PluginSettings = {
 	state: PluginInfo["state"];
 	schema?: SettingSchema;
 	values: Record<string, unknown>;
+	revision: string;
 	strings: Record<string, string>;
 	secrets: PluginSecretRow[];
 	perEntry: { per: string; name: string; required: boolean }[];
@@ -460,7 +468,8 @@ export type AppEvent =
 	| { type: "job"; id: string; state: string; kind: string }
 	| { type: "config" }
 	| { type: "notice"; level: string; text: string }
-	| { type: "thread"; threadId: string; event: "run_start" | "run_end" | "ask" };
+	| { type: "thread"; threadId: string; event: "run_start" | "run_end" | "ask" }
+	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" };
 
 // ------------------------------------------------------------------ added subsystems
 

@@ -17,7 +17,9 @@
 		"sites.checkin": "Check in daily",
 		"sites.checkin_help": "Earns the daily bonus where the site has a check-in. Some sites forbid automated check-ins.",
 		"sites.inactive_days": "Deletes inactive accounts after (days)",
-		"sites.inactive_days_help": "From the site's rules; 0 if you do not know. Reelix warns a week before."
+		"sites.inactive_days_help": "From the site's rules; 0 if you do not know. Reelix warns a week before.",
+		"sites.search": "Search this site",
+		"sites.search_help": "Use this account to find and download releases. Check whether the site allows automated searches."
 	},
 	"secrets": {
 		"username": "Username",
@@ -52,11 +54,13 @@
 		"inactive_body": "No visit has worked lately. Check the site's card in Settings → Connections → Tracker accounts."
 	},
 	"problem": {
+		"duplicate": "Each tracker origin can appear only once. Remove the duplicate in Settings → Services → Tracker accounts.",
 		"credentials": "The site refused the username, the password or the code.",
 		"no_answer": "The site asked for a code or a captcha and no answer came in time; Reelix tries again at the next visit.",
 		"steps": "The sign-in steps did not work, and the assistant could not sign in either.",
 		"checkin": "The check-in did not work; Reelix tries again at the next visit.",
-		"error": "The visit failed."
+		"error": "The visit failed.",
+		"no_login": "No login yet"
 	},
 	"checks": {
 		"none": "No tracker site is set up",
@@ -68,6 +72,151 @@
 		"checkin": "Check-in failed: {{sites}}",
 		"not_visited": "Not visited yet",
 		"fine_one": "{{count}} account looked after",
-		"fine_other": "{{count}} accounts looked after"
+		"fine_other": "{{count}} accounts looked after",
+		"search_off": "Search is off on all supported trackers",
+		"search_failed": "Search failed on {{sites}}",
+		"search_limited": "The tracker search test is waiting for the rate limit",
+		"search_ok": "Tracker search passed",
+		"no_login": "No login yet for {{sites}}"
+	},
+	"screen": {
+		"open_question": "Open the question",
+		"title": "Tracker accounts",
+		"visit_all": "Visit all now",
+		"visit_now": "Visit now",
+		"see_site": "See the site's page",
+		"open_site": "Open {{site}}",
+		"summary": {
+			"sites_one": "{{count}} site",
+			"sites_other": "{{count}} sites",
+			"need_one": "{{count}} needs you",
+			"need_other": "{{count}} need you",
+			"next": "next visit {{when}}"
+		},
+		"needs_title": "Needs you ({{count}})",
+		"fine_title": "Looked after ({{count}})",
+		"all_fine": "Everything is looked after.",
+		"state": {
+			"ok": "OK",
+			"needs": "Needs you",
+			"warning": "Warning",
+			"visiting": "Visiting…",
+			"queued": "Waiting to visit…",
+			"not_visited": "Not visited yet",
+			"off": "Off"
+		},
+		"reason": {
+			"question": "A question is waiting in the Inbox.",
+			"warned": "The site has warned the account.",
+			"ratio_low": "The ratio is {{ratio}}, below {{level}}, where most sites start warning.",
+			"below_one": "The ratio is {{ratio}}, below 1.",
+			"new_hnr_one": "A new H&R on the account ({{count}} in all).",
+			"new_hnr_other": "A new H&R on the account ({{count}} in all).",
+			"inactive_one": "{{count}} day before the site's inactivity limit.",
+			"inactive_other": "{{count}} days before the site's inactivity limit."
+		},
+		"advice": {
+			"credentials": "Check the username, the password and the 2FA secret in the plugin's settings (the gear above), then visit again.",
+			"no_answer": "The question waits in the Inbox: answer it there when the next visit asks, or press Visit now and answer in time.",
+			"steps": "The site's sign-in page may have changed. Visit again; if it keeps failing, the steps need fixing.",
+			"error": "Visit again; if it keeps failing, look at the plugin's checks in its settings.",
+			"no_login": "Add the username and password in Settings or through the secret prompt, then select Visit now."
+		},
+		"ratio": "Ratio",
+		"ratio_word": "ratio",
+		"upload": "Upload",
+		"download": "Download",
+		"bonus": "Bonus",
+		"seeding": "Seeding",
+		"hnr": "H&R",
+		"inactivity": "Inactivity limit",
+		"days_one": "{{count}} day",
+		"days_other": "{{count}} days",
+		"days_left_one": "{{count}} day before the limit",
+		"days_left_other": "{{count}} days before the limit",
+		"unread_one": "{{count}} unread",
+		"unread_other": "{{count}} unread",
+		"last_visit": "Last visit",
+		"never": "never",
+		"never_visited": "never visited",
+		"checked_in_today": "Checked in today",
+		"checkin_off": "check-in off",
+		"no_checkin": "no check-in on this site",
+		"engine_unknown": "Software not known yet",
+		"engine_other": "Other",
+		"change_hint": "Change over the days kept",
+		"empty": {
+			"title": "No tracker site is set up",
+			"body": "Add a site with your account on it in the plugin's settings: the gear above."
+		},
+		"not_found": {
+			"title": "No site {{site}}",
+			"body": "It is not among the sites set up.",
+			"back": "All sites"
+		},
+		"what_is_wrong": "What is wrong",
+		"figures_title": "Figures",
+		"since": "Change since {{date}}",
+		"account_title": "Account",
+		"switches_hint": "Change these switches in Settings or in chat.",
+		"state_label": "State",
+		"engine": "Site software",
+		"user_class": "User class",
+		"last_login": "Last sign-in",
+		"last_checkin": "Last check-in",
+		"next_visit": "Next visit",
+		"visit_daily": "Visit daily",
+		"checkin_daily": "Check in daily",
+		"on": "On",
+		"off": "Off",
+		"messages": "Unread site messages",
+		"days_title": "Last 30 days",
+		"date": "Date",
+		"visited": "Visited",
+		"checked_in": "Checked in",
+		"no_days": "No visit has read the figures yet.",
+		"failed": "The sites could not be read.",
+		"retry": "Retry",
+		"visit_failed": "The visit could not start.",
+		"dismiss": "Dismiss",
+		"search_label": "Search",
+		"last_search": "Last search",
+		"search_state": {
+			"search_on": "Search on",
+			"search_off": "Search off",
+			"search_ok": "Last search passed",
+			"needs_auth": "Search needs a new sign-in",
+			"unavailable": "Last search failed"
+		}
+	},
+	"status": {
+		"search_on": "Search on",
+		"search_off": "Search off",
+		"search_ok": "Last search passed",
+		"needs_auth": "Search needs a new sign-in",
+		"unavailable": "Last search failed"
+	},
+	"operations": {
+		"cleanup_title": "Tracker cleanup is pending for {{site}}",
+		"cleanup_body": "Reelix could not finish deleting this tracker’s saved data. It will retry when Tracker accounts starts.",
+		"changed": "The tracker row changed. Review the current settings and try again.",
+		"address": "Enter a tracker’s HTTP or HTTPS origin, without a path or credentials.",
+		"exists": "This browser profile already belongs to a tracker.",
+		"change_fields": "Change only the engine, visit, check-in, search or inactivity days. The address is fixed.",
+		"busy": "Wait for the current tracker work to finish, then try again.",
+		"remove": "Remove {{site}}, its login, figures and saved browser profile.",
+		"added": "Added {{site}}. No login yet. Ask for {{username}}, {{password}} and optional {{totp}} in the secret field. Then select Visit now."
+	},
+	"search": {
+		"field": "The tracker search field was not found.",
+		"page": "The tracker search page was not recognized.",
+		"torrent": "The tracker returned no torrent file.",
+		"timeout": "The tracker browser call timed out.",
+		"browser": "The tracker did not answer in the browser.",
+		"test": "The last test search failed.",
+		"search_unsupported": "This tracker software is not supported for search.",
+		"download_unsupported": "This tracker software is not supported for download.",
+		"reference": "The tracker release reference is invalid.",
+		"setup": "This tracker is no longer set up for search."
 	}
 }

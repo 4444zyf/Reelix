@@ -131,6 +131,17 @@ export class Channel {
 		});
 	}
 
+	/** A callback argument used by just one call. Keep its handler until the other side has answered. */
+	async callWithCallback(to: string, callback: (...args: unknown[]) => unknown): Promise<unknown> {
+		const once = (...args: unknown[]) => callback(...args);
+		try {
+			return await this.call(to, [once]);
+		} finally {
+			const id = this.handlerIds.get(once);
+			if (id !== undefined) this.handlers.delete(id);
+		}
+	}
+
 	/** Call without waiting for an answer (a log line). */
 	post(to: string, args: unknown[]): void {
 		if (!this.closed) this.trySend({ k: "post", to, args: this.marshal(args) as unknown[] });

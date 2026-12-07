@@ -106,3 +106,58 @@ test("secrets are blanked from text", () => {
 	assert.equal(app.redact("key=abcdef123456 and http://x/dl?apikey=zzz&file=1"), "key=[secret:plugins.jackett.api_key] and http://x/dl?apikey=[redacted]&file=1");
 	app.close();
 });
+
+test("a write stays succeeded when its response renderer throws", async () => {
+	const { app } = emptyApp();
+	let calls = 0;
+	app.operations.add({
+		name: "test.render", summary: "test", effect: "write", input: Type.Object({}),
+		async run() { calls++; return { saved: true }; },
+		async toText() { throw new Error("renderer failed"); },
+	});
+	try {
+		const request = { actor: "owner:web", requestId: "renderer" };
+		const first = await runOperation(app, "test.render", {}, request);
+		assert.deepEqual(JSON.parse(first.text), { saved: true });
+		assert.equal(app.db.prepare("SELECT status FROM actions WHERE request_id = ?").get(request.requestId)?.status, "succeeded");
+		const retry = await runOperation(app, "test.render", {}, request);
+		assert.equal(retry.repeated, true);
+		assert.deepEqual(retry.output, first.output);
+		assert.equal(calls, 1);
+	} finally {
+		app.close();
+	}
+});
+
+test("simultaneous writes claim a request ID only once", async () => {
+	const { app } = emptyApp();
+	let start!: () => void;
+	let finish!: () => void;
+	const started = new Promise<void>((resolve) => { start = resolve; });
+	const finished = new Promise<void>((resolve) => { finish = resolve; });
+	let calls = 0;
+	app.operations.add({
+		name: "test.claim", summary: "test", effect: "write", input: Type.Object({}),
+		async recordInput(input) { return input; },
+		async run() {
+			calls++;
+			start();
+			await finished;
+			return { saved: true };
+		},
+	});
+	const request = { actor: "owner:web", requestId: "simultaneous" };
+	const first = runOperation(app, "test.claim", {}, request);
+	const second = runOperation(app, "test.claim", {}, request);
+	try {
+		await started;
+		await assert.rejects(second, { code: "in_progress" });
+		finish();
+		assert.equal((await first).repeated, undefined);
+		assert.equal(calls, 1);
+	} finally {
+		finish();
+		await Promise.allSettled([first, second]);
+		app.close();
+	}
+});

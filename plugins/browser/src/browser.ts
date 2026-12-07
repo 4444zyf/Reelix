@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser as PwBrowser, type BrowserContext, type Page, chromium } from "playwright-core";
 import { findChromium } from "./chromium.ts";
@@ -27,7 +28,7 @@ type Options = {
  * (docs/sites.md) is a context of its own with its own cookies. Each session gets its own tab on a lease, released
  * when its session ends; the owner sees and drives the same page in the live view. Chromium closes after ten
  * idle minutes unless a plugin holds a page, and when the plugin stops. With `cdp`, the owner's own browser is
- * used: one context, its own logins, profiles not kept apart.
+ * used for ordinary browsing. Plugin profiles still use local Chromium.
  */
 export class Browser {
 	tabs = new Map<string, Tab>();
@@ -47,12 +48,12 @@ export class Browser {
 	}
 
 	private async context(profile: string): Promise<BrowserContext> {
-		const key = this.o.cdp ? "" : profile;
+		const key = profile;
 		const have = this.contexts.get(key);
 		if (have) return have;
 		let starting = this.starting.get(key);
 		if (!starting) {
-			starting = this.o.cdp ? this.connect() : this.launch(this.profileFolder(key));
+			starting = this.o.cdp && !key ? this.connect() : this.launch(this.profileFolder(key));
 			this.starting.set(key, starting);
 		}
 		try {
@@ -146,6 +147,13 @@ export class Browser {
 		this.touch();
 	}
 
+	async removeProfile(profile: string): Promise<void> {
+		for (const tab of this.tabs.values()) if (tab.profile === profile) await tab.page.close().catch(() => {});
+		const context = this.contexts.get(profile) ?? await this.starting.get(profile)?.catch(() => undefined);
+		await context?.close();
+		await rm(this.profileFolder(profile), { recursive: true, force: true });
+	}
+
 	private touch(): void {
 		if (this.idleTimer) clearTimeout(this.idleTimer);
 		this.idleTimer = setTimeout(() => {
@@ -158,16 +166,18 @@ export class Browser {
 
 	async close(): Promise<void> {
 		if (this.idleTimer) clearTimeout(this.idleTimer);
-		const starting = [...this.starting.values()];
+		const local = ([profile]: [string, unknown]) => profile !== "" || !this.o.cdp;
+		const starting = [...this.starting].filter(local).map(([, pending]) => pending);
 		this.starting.clear();
-		const all = [...this.contexts.values(), ...(await Promise.all(starting.map((s) => s.catch(() => undefined))))];
+		const all = [...[...this.contexts].filter(local).map(([, context]) => context), ...(await Promise.all(starting.map((s) => s.catch(() => undefined))))];
 		this.contexts.clear();
 		if (this.o.cdp) {
 			// The owner's browser stays open: only Reelix's pages close, and the connection.
 			for (const t of this.tabs.values()) await t.page.close().catch(() => {});
 			await (await this.remote?.catch(() => undefined))?.close().catch(() => {});
 			this.remote = undefined;
-		} else for (const c of all) await c?.close().catch(() => {});
+		}
+		for (const c of all) await c?.close().catch(() => {});
 		this.tabs.clear();
 	}
 

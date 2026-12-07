@@ -7,6 +7,6 @@
 		"headed": "Show the window",
 		"headed_help": "For a desktop machine; in a container there is no screen.",
 		"cdp": "Use a browser you run",
-		"cdp_help": "Its remote-debugging address, such as http://192.168.1.10:9222. Reelix then uses that browser and its own logins instead of starting Chromium, and plugins' profiles cannot be kept apart in it."
+		"cdp_help": "Remote-debugging address, such as http://192.168.1.10:9222. Ordinary browsing uses that browser and its logins. Tracker accounts and other plugin profiles still need local Chromium."
 	}
 }

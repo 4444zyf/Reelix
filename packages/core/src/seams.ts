@@ -51,7 +51,9 @@ const firstProblem = (items: unknown[], check: Check) => {
 
 function checkRelease(h: any): string | undefined {
 	if (!str(h?.ref) || typeof h.title !== "string" || !str(h.site)) return "a hit needs ref, title and site";
-	return bad(typeof h.hasMagnet === "boolean" && optional(h.size, "number") && optional(h.seeders, "number"), `hit ${h.title}: wrong field types`);
+	const size = h.size === undefined || (Number.isFinite(h.size) && h.size >= 0);
+	const tracker = h.trackerTorrent === undefined || (str(h.trackerTorrent?.origin) && str(h.trackerTorrent?.id) && /^\d+$/.test(h.trackerTorrent.id));
+	return bad(typeof h.hasMagnet === "boolean" && size && tracker && optional(h.seeders, "number"), `hit ${h.title}: wrong field types`);
 }
 
 const checkSiteResult: Check = (s) => bad(str(s?.site) && typeof s.ok === "boolean" && typeof s.count === "number" && typeof s.ms === "number" && (s.outcome === undefined || isOutcome(s.outcome)), "a site result needs site, ok, count and ms");
@@ -250,8 +252,9 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 		methods: {
 			open: { outcomes: false, check: (r) => bad(str(r?.page), "open must return { page }") },
 			// A wait may take up to two minutes, and a page load as long.
-			act: { outcomes: false, limitMs: 150_000, check: (r) => bad(typeof r?.url === "string" && typeof r.title === "string" && (r.image === undefined || r.image instanceof Uint8Array), "act must return { url, title, snapshot?, image?, value? }") },
+			act: { outcomes: false, limitMs: 150_000, check: (r) => bad(typeof r?.url === "string" && typeof r.title === "string" && (r.image === undefined || r.image instanceof Uint8Array) && (r.bytes === undefined || r.bytes instanceof Uint8Array), "act must return { url, title, snapshot?, image?, bytes?, value? }") },
 			close: { outcomes: false, check: (r) => bad(r === undefined, "close returns nothing") },
+			removeProfile: { optional: true, outcomes: false, check: nothing },
 		},
 	},
 };

@@ -7,6 +7,6 @@
 		"headed": "Afficher la fenêtre",
 		"headed_help": "Pour un ordinateur de bureau ; un conteneur n'a pas d'écran.",
 		"cdp": "Utiliser un navigateur que vous lancez",
-		"cdp_help": "Son adresse de débogage à distance, par exemple http://192.168.1.10:9222. Reelix utilise alors ce navigateur et ses propres connexions au lieu de lancer Chromium, et les profils des plugins ne peuvent pas y être séparés."
+		"cdp_help": "Adresse de débogage à distance, par exemple http://192.168.1.10:9222. La navigation ordinaire utilise ce navigateur et ses sessions. Les comptes de trackers et les autres profils de plugins utilisent Chromium en local."
 	}
 }

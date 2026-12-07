@@ -41,5 +41,8 @@
 	"plugins": "插件",
 	"screenFailed": "无法显示 {{name}} 的页面。",
 	"screenTitle": "{{title}} — 插件 {{name}} 的页面",
-	"openPluginSettings": "打开 设置 → 插件"
+	"openPluginSettings": "打开 设置 → 插件",
+	"breadcrumb": "导航路径",
+	"backTo": "返回{{page}}",
+	"pluginSettings": "{{name}} 的设置"
 }

@@ -108,4 +108,4 @@ Rules for components:
 
 ## Fonts
 
-The built-in fonts are self-hosted from `dist/`, all OFL: Inter, Fraunces, Newsreader, JetBrains Mono, Noto Serif (Cyrillic for the serif faces) and Noto Sans/Serif SC. Every family is split by `unicode-range`, so a page fetches only the slices it needs; Chinese and Russian text pull in their own slices on demand.
+The built-in fonts are self-hosted from `dist/`, all OFL: Inter, Fraunces, Newsreader, JetBrains Mono, Noto Serif (Cyrillic for the serif faces) and Noto Sans/Serif SC. Every family is split by `unicode-range`, so a page fetches only the slices it needs; Chinese and Russian text pull in their own slices on demand. A plugin's screen cannot load them (its frame makes no requests): it gets the same stacks with installed Simplified Chinese fonts added where a stack names `Noto Sans SC Variable` or `Noto Serif SC Variable` ([plugin-pages.md](plugin-pages.md) §1.4).

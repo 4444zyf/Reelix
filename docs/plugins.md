@@ -192,6 +192,7 @@ States: `active`, `waiting` (a requirement is missing; the state says which), `f
 - **Switching on, switching off, and changing settings or a secret are live** (Q16): the scope is disposed, then `activate` runs again. `activate` is never called twice on one scope.
 - **What "live" means for the agent:** tools, skills and prompt text are fixed when a conversation loads. A change reaches a conversation the next time it loads; running conversations keep what they had.
 - **Installing or updating code needs a restart** (Q16).
+- **A settings restart** waits up to 10 seconds for current operations to finish before disposal.
 - **Disposal** has three steps. First, `ctx.signal` is aborted. Second, calls still running in the plugin get 10 seconds to end; after that Reelix stops waiting for them. Third, the undo steps run one at a time, newest first; an error in one does not stop the others. During all this, new registrations are refused. A download already handed to a downloader is not affected.
 - **[new] Management results.** Every management action (install, switch on, configure, update) returns `applied` or `failed`, with a `next` sentence saying what to do. A third result, `saved-restart-needed`, enters in phase 4 with installing and updating code. Settings and the agent read the same result.
 
@@ -222,6 +223,7 @@ What a plugin **calls**:
 | `ctx.reelix.run(operation, input)` | Run a core operation, recorded under `plugin:<id>` (§11.2) | 1 |
 | `ctx.reelix.read.*` | Read titles, the library, downloads, the owner's notes and the state of services, as stable records | 1 |
 | `ctx.jobs.enqueue(name, payload, { dedupe? })` | Queue one run of the plugin's own job | 1 |
+| `ctx.settings.update(change)` | Replace the plugin’s own settings inside a non-read operation. Reelix validates them and restarts the plugin after the operation answers. | 9 |
 | `ctx.kv.get/set/delete` | The plugin's own small store (Q17) | 1 |
 | `ctx.log`, `ctx.t(key, vars)` | Logging; the plugin's strings | 1 |
 | `ctx.signal` | A signal aborted when the plugin stops | 2 |
@@ -231,9 +233,11 @@ What a plugin **calls**:
 | `ctx.model.complete({ role, system, user })` | The owner's model, metered (§10.2) | 6 |
 | `ctx.inbox.add(item)` | Put a notice or a question in the Inbox; the dispatcher (§7.3) sends it on | 2 |
 | `ctx.inbox.add({ ..., ask, options, image, urgent })` | **[new, docs/sites.md]** A question for the owner: `ask` is `text` or `choice` (with `options`), `image` a picture (PNG bytes, a captcha), `urgent` sends it to the owner's devices; returns its `id`, and `ctx.reelix.read.answer(id)` reads the answer. Only the owner answers it, in the web Inbox or by replying in a chat app; a new question with the same `key` replaces the open one. Needs `uses.inbox`. | 9 |
-| `ctx.browser.open(profile)`, `.act(page, action)`, `.close(page)` | **[new, docs/sites.md]** The browser (§7.12) in one of the plugin's own profiles. Needs `uses.browser`. | 9 |
+| `ctx.browser.open(profile)`, `.act(page, action)`, `.close(page)`, `.removeProfile(profile)` | **[new, docs/sites.md]** The browser (§7.12) in one of the plugin's own profiles. Needs `uses.browser`. | 9 |
 | `ctx.owner.pair()`, `ctx.owner.of(channel)`, `ctx.inbox.answer(...)`, `ctx.chat.receive(...)` | For chat apps (§7.4) | 2 |
 | `ctx.propose(proposal)` | Ask the owner to approve a list of operations (§10.3) | 3 |
+
+`ctx.settings.update(change)` passes a copy of the current plugin settings to `change`. Return `{ settings, origins? }` directly or from an async callback. For each changed list with per-entry secrets, `origins` maps the new positions to distinct former indexes or `null` for new entries, as in `plugin.configure`. Reelix validates and saves settings, moves the existing secrets, and records the parent operation under its actor. The callback receives settings only. Both runtimes support this call.
 
 A folder of the plugin's own for larger files is `ctx.folder()` (`<data>/plugin-data/<id>`), first used by `browser` for its Chromium profile (phase 6).
 
@@ -287,7 +291,7 @@ Fakes of particular services (the fake Jackett, the fake qBittorrent) belong to 
 | Seam | Kind | First provider | Merge rule | Phase |
 | --- | --- | --- | --- | --- |
 | `subtitle.source` | many | `subtitle-sites` | Source order from settings; duplicates removed per source | 2 |
-| `indexer` | many | `jackett` | Duplicates removed by info-hash, else by name and size, keeping the best seeded | 2 |
+| `indexer` | many | `jackett` | Groups identical download references within a provider, then matches compatible results by hash, tracker ID, or title and size. Keeps the best-seeded copy. | 2 |
 | `notifier` | many | `push`, `telegram` | Every provider is sent each notice | 2 |
 | `chat.channel` | many | `telegram` | Each channel is its own conversation | 2 |
 | `downloader` | one of several | `qbittorrent` | — | 6 |
@@ -396,6 +400,7 @@ type ReleaseHit = {
 - `search` has a limit of 30 seconds *per site* and returns what it has: a slow site appears in `sites` as failed and the other sites' hits survive, as today.
 - A health test is `search` with a test query; Doctor's indexer check moves into the `jackett` plugin as a `ctx.check`.
 - Around the provider Reelix keeps what it does today: parsing names, removing duplicates, saving handles, never showing links or magnets to the model. A handle records its provider, which it does not today.
+- Set `attrs.sizeApprox` to `true` when `size` comes from rounded display text. Reelix uses the size for display and sorting. Only exact sizes qualify for title and size matching. Info hash and same-origin torrent ID matching also apply to hits with approximate sizes.
 
 ### 7.3 `reelix:notifier@1`
 
@@ -646,23 +651,25 @@ type Browser = {
 	open(o: { plugin: string; profile: string }, call: Call): Promise<{ page: string }>;
 	act(page: string, action: BrowserAction, call: Call): Promise<BrowserResult>;
 	close(page: string, call: Call): Promise<void>;
+	removeProfile?(o: { plugin: string; profile: string }, call: Call): Promise<void>;
 };
 type BrowserTarget = { ref?: string; text?: string; selector?: string; x?: number; y?: number };
 type BrowserAction =
 	| { do: "goto"; url: string }
 	| { do: "snapshot" }                                            // the page as text, with numbered elements (ref)
 	| { do: "click"; target: BrowserTarget }
+	| { do: "download"; target: BrowserTarget }                            // file in `bytes`
 	| { do: "fill"; target: BrowserTarget; value: string; origin?: string }   // refused unless the page is on `origin`
 	| { do: "press"; key: string }
 	| { do: "wait"; seconds?: number; text?: string }
 	| { do: "screenshot"; target?: BrowserTarget }                  // PNG in `image`
 	| { do: "eval"; expression: string };                           // a JSON value in `value`
-type BrowserResult = { url: string; title: string; snapshot?: { text: string; elements: string[] }; image?: Uint8Array; value?: unknown };
+type BrowserResult = { url: string; title: string; snapshot?: { text: string; elements: string[] }; image?: Uint8Array; bytes?: Uint8Array; value?: unknown };
 ```
 
 - **Through the context only.** A plugin calls `ctx.browser.open(profile)`, `ctx.browser.act(page, action)` and `ctx.browser.close(page)`; Reelix calls the provider with the plugin's id, so a plugin only ever opens its own profiles (`<plugin>/<profile>`), and a page answers only to the plugin that opened it. Its pages close when it stops.
 - **Secrets.** `act` also takes `{ do: "fill", target, secret, origin }`: Reelix puts in the value of the plugin's own secret, and the provider refuses unless the page is on `origin`. The value never comes back.
-- **Profiles.** Each profile is a separate browser context with its own saved cookies, apart from the agent's own profile. With an external browser (`external: true`) there is one context, and Settings says so.
+- **Profiles.** Each profile is a separate browser context with its own saved cookies, apart from the agent's own profile. `ctx.browser.removeProfile(profile)` closes the plugin’s pages in that profile and deletes its saved data. With CDP configured (`external: true`), ordinary browsing uses the owner’s external browser. Plugin profiles still use local Chromium and keep their own sessions.
 - **One of several**, with one provider today; while there is only one, it is the active one. A choice in Settings comes with a second.
 - Methods have two minutes (`wait` up to 120 seconds); a page left open does not let the provider close its browser.
 
@@ -805,9 +812,11 @@ Four effects:
 
 `agentMay` is on `config.set` and `qbittorrent.set_prefs` (a plugin's operation may carry it; plugins still never run it), because setting Reelix up in conversation is how the agent helps the owner (`skills/setup-and-doctor`). `secret.set`, all plugin management and pairing a chat channel (`telegram.link`) do not have it.
 
+For a plugin’s destructive operation, the `reelix` tool asks for approval. Reelix binds the approval to the preview’s target when the plugin supplies one, and checks it again before running the operation.
+
 **Settings that decide where Reelix connects** are the owner's even within `config.set`, because changing one can send a secret elsewhere: everything under `plugins`, `proxy` and `web`, the active `downloader`, and a service address (`jellyfin.url`, `magpie.url`, `tmdb.base_url`, or the object holding it) while that service's secret is stored. An address no secret goes to yet stays open, so the agent sets it first and then asks for the secret. So are the agent's own spending and time limits, everything under `limits`, and the library folders and their rules, everything under `library` (2026-11-22, [library-folders.md](library-folders.md): the agent proposes rules, the owner approves them). For any actor not starting with `owner:`, `config.set` refuses these without an approval record. The agent's `reelix` tool gets that record the usual way: Reelix shows the owner the path and the old and new values, in the conversation or, for a job, in the Inbox. The agent's shell gets the refusal. The owner can always use Settings.
 
-The agent asks for a secret (`ask` with kind=secret) only under a name Reelix knows or a plugin declares, and never for `web.*`.
+The agent asks for a secret with `ask kind=secret` under a name Reelix knows or a plugin declares. Web login secrets are excluded. Tracker prompts use the origin-bound keys returned by `sites.add`. Reelix resolves the current settings row when you submit the answer. A change to a tracker’s origin clears its saved login. Enter the credentials for the new origin in the secret fields.
 
 `admin` is new. Today `config.set`, `secret.set` and `qb.set_prefs` are plain `write`, although they can repoint the library or swap the model's address. This rule stops plugins and the agent's tools when they go through Reelix. It does not stop the agent's shell, or a plugin that goes around Reelix (§11.3).
 
@@ -924,7 +933,7 @@ One list for built-in and third-party plugins, grouped by the manifest's `catego
   - `managed`: the plugin makes and renews it itself (push's signing key, the OpenSubtitles login token). Settings shows it as a state, never as a field; `plugin.configure` and the agent's `ask kind=secret` refuse it.
   - `required`: the plugin cannot work without it.
   - `per: "<list setting>"`: one secret for each entry of that list, stored as `plugins.<id>.<list>.<n>.<name>` and asked for with that name (`servers.0.api_key`). First user: Jackett's key per server.
-- **The form and its secrets are saved together.** `plugin.configure { id, settings?, secrets?, origins? }` stores the settings and the secrets typed into the form (by name, a value or null to remove) in one change, so the plugin starts again once. `origins` says, for a list with a secret per entry, where each entry was before the change, so a key follows its server when one above it is removed, and a removed server's key goes. Only the owner passes `secrets`; the agent asks with the secret field.
+- **The form and its secrets are saved together.** `plugin.configure { id, settings?, secrets?, origins?, revision? }` stores the settings and the secrets typed into the form (by name, a value or null to remove) in one change, so the plugin starts again once. `origins` says, for a list with a secret per entry, where each entry was before the change, so a key follows its server when one above it is removed, and a removed server's key goes. For a remap, send the revision returned by `plugin.settings`. Reload the form if that revision has changed. Only the owner passes `secrets`; the agent asks with the secret field.
 - **What a plugin needs, without running it.** The annotation `SETTINGS.required` (`x-reelix-required`) marks a setting it cannot work without (a list: without an entry); with the required secrets this gives `needsSetup` in `plugin.list`, which Settings shows as "needs setup" with the missing fields named. A manifest's `optional: true` (Telegram, Jellyfin) says Reelix works fully without the plugin: until any of its required setup is filled in it is `unused` ("optional, not connected"), not something to fix. `SETTINGS.advanced` (`x-reelix-advanced`) puts a rarely needed field (another address for a site, a program's path) under Advanced.
 - **Where settings live.** A plugin's settings are under `plugins.<id>` in `config.yaml`. When a built-in moves, its keys move once (`jackett.url` becomes `plugins.jackett.servers[0].url`, and in `secrets.yaml` `jackett.api_key` becomes `plugins.jackett.servers.0.api_key`, one key per server) through the existing one-time migration at start, and the old keys are removed.
 - **Stored data moves in the same migration:** the core store's keys `push.devices`, `telegram.offset`, `telegram.thread` and `metadata.locale` move into the plugins' stores, `telegram.owner_id` moves to core's pairing, and the `site_state` table is replaced by recorded outcomes, which core's `site.status` then reads.
@@ -1118,7 +1127,8 @@ These complete Q6 and are **not optional**: without them Reelix's own downloader
 ### Phase 8: Isolation and screens
 
 - `runtime: "process"` with declarations enforced; possibly `runtime: "mcp"`.
-- Plugin screens in a sandboxed frame. Trust signals in the index.
+- Plugin screens in a sandboxed frame. A screen can register an icon, use the versioned page kit, and provide subpages and header actions through the bridge. The plugin can set its navigation badge and signal changes in either runtime. Tracker accounts uses these features for its overview and per-site history. [Plugin pages design](plugin-pages.md)
+- Trust signals in the index.
 - Prepares: other runtimes use the same manifest key and the same conformance suites.
 
 ### Phase 9: Tracker accounts (docs/sites.md)

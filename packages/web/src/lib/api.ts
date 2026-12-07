@@ -157,7 +157,7 @@ export const endpoints = {
 	setPluginEnabled: (id: string, on: boolean, withDependents?: boolean) => op<PluginActionResult>(on ? "plugin.enable" : "plugin.disable", on ? { id } : { id, with_dependents: withDependents }),
 	pluginSettings: (id: string, lang: string) => op<PluginSettings>("plugin.settings", { id, lang }),
 	/** Settings and secrets in one save (one restart); `origins`: for a list with a secret per entry, each entry's index before. */
-	configurePlugin: (id: string, change: { settings?: Record<string, unknown>; secrets?: Record<string, string | null>; origins?: Record<string, (number | null)[]> }) => op<PluginActionResult & { errors?: { path: string; message: string }[] }>("plugin.configure", { id, ...change }),
+	configurePlugin: (id: string, change: { settings?: Record<string, unknown>; secrets?: Record<string, string | null>; origins?: Record<string, (number | null)[]>; revision: string }) => op<PluginActionResult & { errors?: { path: string; message: string }[] }>("plugin.configure", { id, ...change }),
 	pluginHooks: () => op<HookView[]>("plugin.hooks"),
 	setHookOrder: (hook: string, plugins: string[]) => op<{ next: string }>("plugin.hook_order", { hook, plugins }),
 	setPluginTrial: (id: string, on: boolean) => op<{ next: string }>("plugin.trial", { id, on }),

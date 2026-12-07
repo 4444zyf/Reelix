@@ -126,6 +126,7 @@ function context(calls: string[]): PluginContext {
 		if (path === "ctx.signal") holder[name] = stop.signal;
 		else if (path === "ctx.log") holder[name] = (message: unknown) => channel.post(path, [String(message)]);
 		else if (path === "ctx.t") holder[name] = (key: string, vars?: Record<string, unknown>) => messageFrom(messages, language, key, vars) ?? key;
+		else if (path === "ctx.settings.update") holder[name] = (change: (...args: unknown[]) => unknown) => channel.callWithCallback(path, change);
 		else if (path === "ctx.pi") holder[name] = async () => Promise.reject(new Error("a raw pi extension can only run inside Reelix's own process (docs/plugins.md §10.4)"));
 		else holder[name] = (...args: unknown[]) => channel.call(path, args);
 	}

@@ -4,8 +4,10 @@ export type JackettResult = {
 	Title: string;
 	Link?: string | null;
 	MagnetUri?: string | null;
-	Size?: number;
-	Seeders?: number;
+	Details?: string | null;
+	Guid?: string | null;
+	Size?: number | null;
+	Seeders?: number | null;
 	Peers?: number;
 	PublishDate?: string;
 	InfoHash?: string | null;
@@ -65,7 +67,7 @@ export function jackettClient(ctx: PluginContext, url: string, apiKey: string) {
 		const data = JSON.parse(text(res.bytes)) as { Results?: JackettResult[]; Indexers?: { Error?: string | null }[] };
 		const err = data.Indexers?.find((i) => i.Error)?.Error;
 		if (err && !data.Results?.length) throw new JackettError(err);
-		return data.Results ?? [];
+		return (data.Results ?? []).filter((result) => result.Link || result.MagnetUri);
 	}
 
 	/** Query each site separately, at most 30 seconds each and never past the deadline, so one slow or broken site neither delays nor hides the rest. */
@@ -115,14 +117,27 @@ export function jackettClient(ctx: PluginContext, url: string, apiKey: string) {
 	return { sites, searchEach, fetchLink };
 }
 
+function trackerTorrent(r: JackettResult): ReleaseHit["trackerTorrent"] {
+	for (const link of [r.Details, r.Guid]) {
+		if (typeof link !== "string") continue;
+		try {
+			const url = new URL(link);
+			if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+			const id = url.pathname.endsWith("/details.php") ? url.searchParams.get("id") : /^\/detail\/(\d+)\/?$/.exec(url.pathname)?.[1];
+			if (id && /^\d+$/.test(id)) return { origin: url.origin, id };
+		} catch {}
+	}
+}
+
 function toHit(r: JackettResult, site: string): ReleaseHit {
 	const ref: FetchRef = { link: r.Link ?? null, magnet: r.MagnetUri ?? null };
 	return {
 		ref: JSON.stringify(ref),
 		title: r.Title,
 		site,
-		size: r.Size,
-		seeders: r.Seeders,
+		size: r.Size ?? undefined,
+		trackerTorrent: trackerTorrent(r),
+		seeders: r.Seeders ?? undefined,
 		peers: r.Peers,
 		infoHash: (r.InfoHash ?? (r.MagnetUri ? magnetHash(r.MagnetUri) : undefined))?.toLowerCase(),
 		publishedAt: r.PublishDate,

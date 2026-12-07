@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { endpoints, op, runOp } from "../../lib/api";
+import { addEntry, draftKey, entryChanged, freshDrafts, leftSavedOrigin, removeEntry, type EntryDrafts } from "../../lib/entry-drafts";
 import { useStatus } from "../../app/Sidebar";
 import { useChat } from "../../lib/chat";
 import type { PluginInfo, PluginReview, PluginSettings, SettingSchema } from "../../lib/types";
@@ -58,13 +59,8 @@ function withDefaults(schema: SettingSchema | undefined, value: unknown): unknow
 
 const choices = (s: SettingSchema): unknown[] | undefined => s.enum ?? (s.anyOf?.every((x) => "const" in x) ? s.anyOf.map((x) => x.const) : undefined);
 
-/** What the form keeps besides the values: secrets typed in, and which entry of a list each row was. */
-type Extra = {
-	/** By the name the plugin asks for; per-entry ones by `<list>#<uid>.<name>` until saved. */
-	secrets: Record<string, string | null | undefined>;
-	/** Per list with a secret per entry: a stable id per entry; ids below the saved length are the saved entries. */
-	uids: Record<string, number[]>;
-};
+/** What the form keeps besides the values: the revision it was loaded at, secrets typed in, and which entry of a list each row was. */
+type Extra = EntryDrafts & { revision: string };
 
 type FieldCtx = { data: PluginSettings; errors: Record<string, string>; extra: Extra; setExtra: (f: (x: Extra) => Extra) => void };
 
@@ -132,7 +128,6 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 	const perEntry = ctx.data.perEntry.filter((s) => s.per === listKey);
 	const uids = ctx.extra.uids[listKey] ?? entries.map((_, i) => i);
 	const savedRows = ctx.data.secrets.filter((s) => s.per === listKey);
-	const setUids = (next: number[]) => ctx.setExtra((x) => ({ ...x, uids: { ...x.uids, [listKey]: next } }));
 	return (
 		<div className="min-w-0 flex-1 space-y-2">
 			{entries.map((entry, i) => {
@@ -150,21 +145,27 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 								className="h-7 px-2 text-xs pointer-coarse:h-11"
 								onClick={() => {
 									onChange(entries.filter((_, j) => j !== i));
-									setUids(uids.filter((_, j) => j !== i));
+									if (perEntry.length) ctx.setExtra((x) => removeEntry(x, listKey, i));
 								}}
 							>
 								<Trash2 /> {t("plugins.removeEntry")}
 							</Button>
 						</div>
 						{Object.entries(schema.items!.properties ?? {}).map(([k, s]) => (
-							<SettingField key={k} ctx={ctx} path={[...path, i, k]} schema={s} value={entry?.[k]} siblings={entry ?? {}} onChange={(v) => onChange(entries.map((e, j) => (j === i ? { ...e, [k]: v } : e)))} />
+							<SettingField key={k} ctx={ctx} path={[...path, i, k]} schema={s} value={entry?.[k]} siblings={entry ?? {}} onChange={(v) => {
+								onChange(entries.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
+								if (perEntry.length) ctx.setExtra((x) => entryChanged(x, ctx.data.id, listKey, uid, k, entry?.[k], v));
+							}} />
 						))}
 						{perEntry.map(({ name: n, required }) => {
 							const row = saved(n);
-							const draftKey = `${listKey}#${uid}.${n}`;
+							const draft = draftKey(listKey, uid, n);
+							// A tracker's saved login is not kept for another site: once the address moves, it shows as unset.
+							const moved = !!row?.set && leftSavedOrigin(ctx.data.id, listKey, ctx.data.values[listKey], uid, entry?.url);
+							const set = !!row?.set && !moved;
 							return (
-								<Row key={n} label={ctx.data.strings[`secrets.${n}`] ?? n} htmlFor={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} technical={`plugins.${ctx.data.id}.${listKey}.${i}.${n}`} badge={<SecretBadge set={!!row?.set || !!ctx.extra.secrets[draftKey]} required={required} />} attention={required && !row?.set}>
-									<SecretInput id={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} set={!!row?.set} value={ctx.extra.secrets[draftKey]} required={required} onChange={(v) => ctx.setExtra((x) => ({ ...x, secrets: { ...x.secrets, [draftKey]: v } }))} />
+								<Row key={n} label={ctx.data.strings[`secrets.${n}`] ?? n} htmlFor={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} technical={`plugins.${ctx.data.id}.${listKey}.${i}.${n}`} help={moved ? t("plugins.loginForNewAddress") : undefined} badge={<SecretBadge set={set || !!ctx.extra.secrets[draft]} required={required} />} attention={required && !set}>
+									<SecretInput id={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} set={set} value={ctx.extra.secrets[draft]} required={required} onChange={(v) => ctx.setExtra((x) => ({ ...x, secrets: { ...x.secrets, [draft]: v } }))} />
 								</Row>
 							);
 						})}
@@ -178,7 +179,7 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 				disabled={full}
 				onClick={() => {
 					onChange([...entries, withDefaults(schema.items, {})]);
-					setUids([...uids, 1000 + Math.max(999, ...uids) + 1]);
+					if (perEntry.length) ctx.setExtra((x) => addEntry(x, listKey));
 				}}
 			>
 				<Plus /> {t("plugins.addEntry")}
@@ -208,13 +209,13 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 	const { t } = useTranslation(["settings", "common"]);
 	const qc = useQueryClient();
 	const schema = data.schema;
-	const lists = data.perEntry.map((s) => s.per);
-	const fresh = (): Extra => ({ secrets: {}, uids: Object.fromEntries(lists.map((k) => [k, (Array.isArray(data.values[k]) ? (data.values[k] as unknown[]) : []).map((_, i) => i)])) });
+	const lists = [...new Set(data.perEntry.map((s) => s.per))];
+	const fresh = (): Extra => ({ revision: data.revision, ...freshDrafts(Object.fromEntries(lists.map((k) => [k, Array.isArray(data.values[k]) ? (data.values[k] as unknown[]).length : 0]))) });
 	const [values, setValues] = useState(data.values);
 	const [extra, setExtra] = useState<Extra>(fresh);
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
-	const savedKey = JSON.stringify([data.values, data.secrets]);
+	const savedKey = JSON.stringify([data.revision, data.values, data.secrets]);
 	useEffect(() => {
 		setValues(data.values);
 		setExtra(fresh());
@@ -237,7 +238,7 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 			for (const k of lists) {
 				const before = Array.isArray(data.values[k]) ? (data.values[k] as unknown[]).length : 0;
 				const uids = extra.uids[k] ?? [];
-				if (data.perEntry.some((s) => s.per === k)) origins[k] = uids.map((u) => (u < before ? u : null));
+				origins[k] = uids.map((u) => (u < before ? u : null));
 			}
 			for (const [key, v] of secretsTyped) {
 				const m = /^([^#]+)#(\d+)\.(.+)$/.exec(key);
@@ -247,7 +248,7 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 					if (index >= 0) secrets[`${m[1]}.${index}.${m[3]}`] = v as string | null;
 				}
 			}
-			const r = await endpoints.configurePlugin(data.id, { ...(schema ? { settings: values } : {}), ...(Object.keys(secrets).length ? { secrets } : {}), ...(Object.keys(origins).length ? { origins } : {}) });
+			const r = await endpoints.configurePlugin(data.id, { revision: extra.revision, ...(schema ? { settings: values } : {}), ...(Object.keys(secrets).length ? { secrets } : {}), ...(Object.keys(origins).length ? { origins } : {}) });
 			setErrors(Object.fromEntries((r.errors ?? []).map((e) => [e.path, e.message])));
 			toast({ title: t(r.result === "applied" ? "plugins.saved" : "plugins.notSaved", { id: data.id }), description: r.next, variant: r.result === "applied" ? undefined : "destructive" });
 			if (r.result === "applied") await qc.invalidateQueries({ queryKey: ["plugin-settings", data.id] });

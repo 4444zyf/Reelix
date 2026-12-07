@@ -38,6 +38,16 @@
 		"scan": "Scan now"
 	},
 	"screen": {
-		"title": "Finished downloads"
+		"title": "Finished downloads",
+		"none": "No finished download has seeded that long.",
+		"some_one": "{{count}} finished download has seeded long enough to remove.",
+		"some_other": "{{count}} finished downloads have seeded long enough to remove.",
+		"refresh": "Scan again",
+		"propose": "Propose removal",
+		"proposed_one": "Proposed removing {{count}}; decide in the Inbox.",
+		"proposed_other": "Proposed removing {{count}}; decide in the Inbox.",
+		"nothing": "Nothing to propose.",
+		"last_one": "Last proposal: {{status}}, {{count}} removed.",
+		"last_other": "Last proposal: {{status}}, {{count}} removed."
 	}
 }
