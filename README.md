@@ -54,7 +54,7 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 | **Background jobs** | A job runner, a completion watcher, a nightly tidy-up and a morning summary, under a spending cap. |
 | **Notifications** | Web Push from the installable web app, and a Telegram bot you can answer from anywhere. |
 | **A browser of its own** | The agent has a Chromium with a live view, for sites that need a person to sign in. It reads pages as text or works from screenshots, and plugins open pages of their own in it. |
-| **Tracker accounts** | Keeps your private-tracker accounts alive: a daily visit and check-in in each site's own browser profile, the account's figures, and a warning before a low ratio, an H&R or the inactivity limit costs you the account. 2FA codes and captchas are asked in the Inbox or Telegram. |
+| **Tracker accounts** | Keeps your private-tracker accounts alive: a daily visit and check-in in each site's own browser profile, the account's figures, and a warning before a low ratio, an H&R or the inactivity limit costs you the account. 2FA codes and captchas are asked in the Inbox or Telegram. Search and download from these sites alongside Jackett. Manage sites in chat and enter logins in the secret field. |
 | **Plugins** | Indexers, subtitle sources, downloaders, notifiers, chat channels and more. 14 built in, 13 examples, and the agent can write one for you. |
 | **Themes and languages** | Two themes (Marquee, Paper) and your own as a folder. English, 简体中文, Français, Русский everywhere. |
 | **Any model** | Every model is reached through pi. Roles with fallback, and an optional [magpie](https://github.com/yetone/magpie) gateway. |
@@ -62,6 +62,7 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 <p align="center">
 <img src="website/assets/shots/en/marquee/trends.webp" alt="Trends" width="49%"> <img src="website/assets/shots/en/marquee/downloads.webp" alt="Downloads" width="49%">
 <img src="website/assets/shots/en/marquee/plugins.webp" alt="Plugins in Settings" width="49%"> <img src="website/assets/shots/en/paper/library.webp" alt="The library in the Paper theme" width="49%">
+<img src="website/assets/shots/en/marquee/trackers.webp" alt="Tracker accounts: every private-tracker account at a glance" width="98.5%">
 </p>
 
 ## How it works

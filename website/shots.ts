@@ -7,7 +7,8 @@
  * It sets the owner's language first, so titles, the agent's answers and Inbox questions are in that language.
  * The chat asks the agent for a film (this spends model tokens), which starts the download whose finish brings
  * the subtitle question the Inbox shows. The demo's TMDB has no pictures, so posters are drawn here (a gradient
- * and the title) and never reach the product.
+ * and the title) and never reach the product. A plugin's screen draws with the system's fonts, not the app's own: for
+ * zh on a machine without a CJK font, run with FONTCONFIG_FILE naming a fonts.conf that adds one.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,7 +45,7 @@ const FOLLOW = {
 	fr: ["Saison 2 en 4K HDR ou Dolby Vision, audio anglais, sans sous-titres incrustés", "Chaque nouvel épisode en 1080p avec sous-titres chinois"],
 	ru: ["Второй сезон в 4K HDR или Dolby Vision, английская дорожка, без вшитых субтитров", "Каждую новую серию в 1080p с китайскими субтитрами"],
 }[lang];
-const ALL = ["chat", "trends", "library", "title", "following", "downloads", "inbox", "plugins"];
+const ALL = ["chat", "trends", "library", "title", "following", "downloads", "inbox", "plugins", "trackers"];
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Poster art by TMDB id: the demo's four titles; anything else gets a neutral card. */
@@ -54,6 +55,61 @@ const ART: Record<string, { title: string; sub: string; a: string; b: string; in
 	"95396": { title: "SEVERANCE", sub: "2022", a: "#0d2b33", b: "#7fb7b0", ink: "#eef7f4" },
 	"209867": { title: "FRIEREN", sub: "Beyond Journey's End", a: "#27406b", b: "#c9b8e8", ink: "#f6f2ff" },
 };
+
+/**
+ * Made-up tracker accounts for the Tracker accounts shot (docs/plugin-pages.md §2): the demo has no tracker to visit,
+ * so the screen's `sites.status` is answered here with these and never reaches the product. Hosts are under
+ * `.example`, so they name no real site. One needs the owner, one is only a warning, three are looked after.
+ */
+function trackers() {
+	const day = 86_400_000;
+	const now = Date.now();
+	const iso = (ago: number) => new Date(now - ago).toISOString();
+	/** 30 days of figures that end at `stats`, growing by `perDay` (a ratio drifting by `drift`). */
+	const history = (stats: { uploaded: number; downloaded: number; ratio: number; bonus: number; seeding: number }, perDay: number, drift: number) =>
+		Array.from({ length: 30 }, (_, i) => {
+			const back = 29 - i;
+			const wave = Math.sin(i / 3) * 0.02;
+			return { day: iso(back * day).slice(0, 10), visited: true, checkedIn: back % 7 !== 3, uploaded: stats.uploaded - back * perDay, downloaded: stats.downloaded - back * perDay * 0.3, ratio: +(stats.ratio - back * drift + wave).toFixed(3), bonus: stats.bonus - back * 900, seeding: stats.seeding - (back % 4) };
+		});
+	const TB = 1024 ** 4;
+	const GB = 1024 ** 3;
+	const site = (host: string, engine: string, stats: { uploaded: number; downloaded: number; ratio: number; bonus: number; seeding: number; hnr: number; userClass: string; messages?: number }, extra: Record<string, unknown>, perDay: number, drift: number) => {
+		const days = history(stats, perDay, drift);
+		return {
+			site: host,
+			id: host,
+			url: `https://${host}`,
+			engine,
+			visit: true,
+			checkin: true,
+			search: true,
+			lastSearch: { ok: true, at: iso(3 * 3_600_000) },
+			noCheckin: false,
+			queued: false,
+			visiting: false,
+			lastVisit: iso(2 * 3_600_000),
+			lastOk: iso(2 * 3_600_000),
+			lastLogin: iso(9 * day),
+			lastCheckin: iso(2 * 3_600_000),
+			nextVisit: new Date(now + 4 * 3_600_000).toISOString(),
+			stats,
+			history: days.slice(0, -1),
+			question: false,
+			newHnr: false,
+			needsOwner: false,
+			change: { since: days[0]!.day, uploaded: perDay * 29, downloaded: perDay * 0.3 * 29, ratio: drift * 29, bonus: 900 * 29 },
+			...extra,
+		};
+	};
+	return [
+		site("lumen.example", "mteam", { uploaded: 48.6 * TB, downloaded: 12.2 * TB, ratio: 3.98, bonus: 412_380, seeding: 386, hnr: 0, userClass: "Elite User" }, {}, 180 * GB, 0.004),
+		site("aurora.example", "nexusphp", { uploaded: 3.1 * TB, downloaded: 7.3 * TB, ratio: 0.42, bonus: 18_240, seeding: 12, hnr: 1, userClass: "User" }, { needsOwner: true, daysLeft: 5, lastVisit: iso(25 * day), lastOk: iso(25 * day), lastCheckin: iso(25 * day) }, 2 * GB, -0.001),
+		site("kestrel.example", "nexusphp", { uploaded: 9.4 * TB, downloaded: 4.1 * TB, ratio: 2.29, bonus: 96_510, seeding: 148, hnr: 0, userClass: "Power User", messages: 2 }, {}, 60 * GB, 0.006),
+		site("quill.example", "nexusphp", { uploaded: 1.7 * TB, downloaded: 2.0 * TB, ratio: 0.86, bonus: 30_920, seeding: 41, hnr: 0, userClass: "User" }, {}, 15 * GB, 0.003),
+		site("tern.example", "other", { uploaded: 5.5 * TB, downloaded: 3.6 * TB, ratio: 1.52, bonus: 51_002, seeding: 97, hnr: 0, userClass: "Member" }, { checkin: false }, 30 * GB, 0.002),
+	];
+}
 
 async function art(id: string, wide: boolean): Promise<Buffer> {
 	const a = ART[id] ?? { title: "", sub: "", a: "#2a2219", b: "#5a4630", ink: "#efe7dc" };
@@ -102,9 +158,10 @@ async function save(name: string): Promise<void> {
 		for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue?.includes(root)) n.nodeValue = n.nodeValue.replaceAll(root, "");
 	}, REPO);
 	for (const theme of THEMES) {
+		// The way another tab switches it (packages/web/src/lib/theme.ts): the app, and a plugin screen's frame, follow.
 		await page.evaluate((t) => {
-			document.documentElement.dataset.theme = t;
-			document.documentElement.style.colorScheme = t === "paper" ? "light" : "dark";
+			localStorage.setItem("reelix.theme", t);
+			window.dispatchEvent(new StorageEvent("storage", { key: "reelix.theme" }));
 		}, theme);
 		await page.waitForTimeout(700);
 		mkdirSync(join(out, theme), { recursive: true });
@@ -220,6 +277,22 @@ const shots: Record<string, () => Promise<void>> = {
 	async plugins() {
 		await go("/settings/plugins");
 		await save("plugins");
+	},
+	/** Tracker accounts with the made-up sites above; the plugin is set up with their addresses, visits and searches off. */
+	async trackers() {
+		const rows = trackers();
+		// Made-up logins for all but the site that needs the owner, so the navigation's count matches the page.
+		const logins = Object.fromEntries(rows.flatMap((s, i) => (s.needsOwner ? [] : [[`sites.${i}.username`, "demo"], [`sites.${i}.password`, "demo-password"]])));
+		await op("plugin.configure", { id: "sites", settings: { sites: rows.map((s) => ({ url: s.url, engine: "auto", visit: false, checkin: false, search: false, inactive_days: 0 })) }, secrets: logins });
+		await page.route("**/api/plugin-screens/sites/run", async (route) => {
+			const body = route.request().postDataJSON() as { operation?: string };
+			if (body.operation !== "status") return route.continue();
+			await route.fulfill({ contentType: "application/json", body: JSON.stringify({ output: { sites: rows }, text: "" }) });
+		});
+		await go("/plugins/sites");
+		await page.frameLocator("iframe").locator(".tile").first().waitFor({ timeout: 30_000 });
+		await save("trackers");
+		await page.unroute("**/api/plugin-screens/sites/run");
 	},
 };
 

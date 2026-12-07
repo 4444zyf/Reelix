@@ -108,6 +108,10 @@
 				"text": "On the web, in the terminal and in Telegram. The same agent, with the same note of your taste."
 			},
 			{
+				"title": "Tracker accounts",
+				"text": "Search and download from your private trackers alongside Jackett. Manage the sites in chat and enter logins in a secret field."
+			},
+			{
 				"title": "Subtitles in any language",
 				"text": "When none exists, Reelix translates one with your own models into a separate file. The video is never touched."
 			},
@@ -172,6 +176,11 @@
 				"id": "plugins",
 				"name": "Plugins",
 				"caption": "Switch plugins on and off, review what each one declares."
+			},
+			{
+				"id": "trackers",
+				"name": "Tracker accounts",
+				"caption": "Every private-tracker account at a glance: ratio, upload, bonus, and what needs you first."
 			}
 		]
 	},

@@ -1,4 +1,6 @@
 /** The website's one page, as a function of a language's strings (website/locales/<lang>.json). */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import en from "../locales/en.json" with { type: "json" };
 
 export type Strings = typeof en;
@@ -10,6 +12,8 @@ const THEMES = ["marquee", "paper"] as const;
 const LANG_NAMES: Record<Lang, string> = { en: "English", zh: "简体中文", fr: "Français", ru: "Русский" };
 const HTML_LANG: Record<Lang, string> = { en: "en", zh: "zh-Hans", fr: "fr", ru: "ru" };
 const REPO = "https://github.com/4444zyf/Reelix";
+/** The icon's address carries its content's hash: browsers keep a favicon by address, past any reload, so a new mark needs a new address. */
+const ICON = `assets/icon.png?v=${createHash("sha256").update(readFileSync(new URL("../../packages/web/public/icons/icon-192.png", import.meta.url))).digest("hex").slice(0, 8)}`;
 const doc = (name: string) => `${REPO}/blob/main/docs/${name}`;
 
 /** Not translated: these are names. */
@@ -58,8 +62,8 @@ export function render(t: Strings, lang: Lang): string {
 <meta property="og:type" content="website">
 <meta property="og:image" content="${base}assets/shots/${lang}/marquee/chat.webp">
 <meta name="theme-color" content="#0c0a08">
-<link rel="icon" href="${base}assets/icon.png" type="image/png">
-<link rel="apple-touch-icon" href="${base}assets/icon.png">
+<link rel="icon" href="${base}${ICON}" type="image/png">
+<link rel="apple-touch-icon" href="${base}${ICON}">
 ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${HTML_LANG[l]}" href="${href(l)}">`).join("\n")}
 <link rel="preload" href="${base}fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${base}site.css">
@@ -69,7 +73,7 @@ ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${
 <div class="ambient" aria-hidden="true"></div>
 
 <header class="top">
-	<a class="brand" href="${base}"><img src="${base}assets/icon.png" alt="" width="32" height="32">Reelix<i>.</i></a>
+	<a class="brand" href="${base}"><img src="${base}${ICON}" alt="" width="32" height="32">Reelix<i>.</i></a>
 	<nav class="links" aria-label="${e(t.nav.start)}">
 		<a href="#loop">${e(t.nav.loop)}</a>
 		<a href="#agent">${e(t.nav.agent)}</a>
