@@ -7,7 +7,7 @@ import { type LoginRuntime, ProviderLogins, providerOperations } from "../src/mo
 /** pi's runtime as far as signing in goes: one provider with a key, one with its own sign-in (a link and a code). */
 function fakeRuntime() {
 	const signedIn = new Map<string, string>();
-	const rt: LoginRuntime = {
+	const rt: LoginRuntime & { login: ConstructorParameters<typeof ProviderLogins>[1] } = {
 		getProviders: () => [
 			{ id: "acme", name: "Acme", auth: { apiKey: { name: "Acme API key", login: () => undefined } }, getModels: () => [1, 2] },
 			{ id: "big", name: "Big AI", auth: { oauth: { name: "Big AI account" } }, getModels: () => [1] },
@@ -24,7 +24,6 @@ function fakeRuntime() {
 				const code = await ui.prompt({ type: "manual_code", message: "Code" });
 				signedIn.set(id, code);
 			}
-			return {};
 		},
 		async logout(id) {
 			signedIn.delete(id);
@@ -40,11 +39,11 @@ const until = async (ok: () => boolean) => {
 
 test("signing in to a model provider from the page: a key, a link and a code, a refusal, cancelling, signing out", async () => {
 	const { rt, signedIn } = fakeRuntime();
-	const logins = new ProviderLogins(() => rt);
+	const logins = new ProviderLogins(() => rt, rt.login);
 	assert.deepEqual(
 		logins.providers().map((p) => [p.id, p.configured, p.methods.map((m) => m.type)]),
-		[["acme", false, ["api_key"]], ["big", false, ["oauth"]]],
-		"a provider that can only be set up by the machine's environment is not offered",
+		[["acme", false, ["api_key"]], ["ambient", false, []], ["big", false, ["oauth"]]],
+		"even a machine-only provider is listed for proxy settings, without a sign-in method",
 	);
 
 	let l = logins.start("acme", "api_key");
@@ -78,7 +77,7 @@ test("signing in to a model provider from the page: a key, a link and a code, a 
 test("the sign-in operations are the owner's, and a key typed in never reaches the ledger", async () => {
 	const { app } = tempApp();
 	const { rt } = fakeRuntime();
-	for (const o of providerOperations(new ProviderLogins(() => rt))) app.operations.add(o);
+	for (const o of providerOperations(new ProviderLogins(() => rt, rt.login))) app.operations.add(o);
 	await assert.rejects(runOperation(app, "model.login", { provider: "acme", type: "api_key" }, { actor: "agent:t1" }), /owner/);
 	const l = (await runOperation(app, "model.login", { provider: "acme", type: "api_key" }, { actor: "owner:web" })).output as { id: string };
 	let q: { id: string } | undefined;
@@ -111,12 +110,9 @@ test("the models page lists each signed-in provider's models with their facts, a
 			{ id: "free", provider: "local", cost: { input: 0, output: 0 } },
 			{ id: "hidden", provider: "off" },
 		],
-		async login() {
-			return {};
-		},
 		async logout() {},
 	};
-	const logins = new ProviderLogins(() => rt);
+	const logins = new ProviderLogins(() => rt, async () => assert.fail());
 	assert.deepEqual(
 		logins.providers().filter((p) => p.configured).map((p) => [p.id, p.via]),
 		[["acme", "key"], ["big", "account"], ["local", "machine"]],

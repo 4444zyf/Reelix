@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, KeyRound, LogIn, LogOut, MoreHorizontal, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { op } from "../../lib/api";
+import { endpoints, op } from "../../lib/api";
 import { Badge } from "../common/Badge";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ErrorState, Spinner } from "../common/States";
@@ -13,8 +13,10 @@ import { Input } from "../ui/input";
 import { Sheet } from "../ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { ProviderAvatar } from "../common/ModelAvatar";
+import { ModelProxy, isProxyAddress } from "./ModelProxy";
 import { goTo, matchesQuery } from "./form";
 
+type ProxySettings = { default?: string; models: Record<string, string> };
 type Method = { type: "api_key" | "oauth"; name: string };
 type Provider = { id: string; name: string; configured: boolean; source?: string; via?: "account" | "key" | "machine"; models: number; methods: Method[] };
 type AuthEvent =
@@ -38,16 +40,19 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Where the models come from (docs/models-page.md, direction A): one card per connected provider, saying how it is
  * connected, how many models it gives and its proxy, with Sign out in its menu; then "Add a provider", a catalogue
  * by how the owner pays (an account, an API key, a gateway or local server). Signing in runs in the catalogue, in
- * the page, never in a terminal (docs/models.md, "Connecting a provider"). `proxies`: each provider's proxy setting
- * (`proxy.models`); `notes`: a line under a provider's card (magpie's spending).
+ * the page, never in a terminal (docs/models.md, "Connecting a provider"). `notes`: a line under a provider's card (magpie's spending).
  */
-export function Providers({ proxies = {}, notes = {} }: { proxies?: Record<string, string>; notes?: Record<string, ReactNode> }) {
+export function Providers({ notes = {} }: { notes?: Record<string, ReactNode> }) {
 	const { t } = useTranslation("models");
 	const qc = useQueryClient();
+	const config = useQuery({ queryKey: ["config"], queryFn: endpoints.config });
+	const proxy: ProxySettings | undefined = config.data?.config.proxy;
+	const proxies = proxy?.models ?? {};
 	const list = useQuery({ queryKey: ["model.providers"], queryFn: () => op<Provider[]>("model.providers"), retry: false });
 	const [adding, setAdding] = useState(false);
 	const [signOut, setSignOut] = useState<Provider>();
-	if (list.isLoading) return <Spinner />;
+	if (list.isLoading || config.isLoading) return <Spinner />;
+	if (config.error) return <ErrorState error={config.error} onRetry={() => config.refetch()} />;
 	if (list.error) return <ErrorState error={list.error} onRetry={() => list.refetch()} />;
 	const all = list.data ?? [];
 	const connected = all.filter((p) => p.configured);
@@ -81,7 +86,7 @@ export function Providers({ proxies = {}, notes = {} }: { proxies?: Record<strin
 						</div>
 						<div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
 							<Badge tone="success">{t("providers.signedIn")}</Badge>
-							{proxies[p.id] && <span className="text-muted-foreground">{proxies[p.id] === "default" ? t("providers.proxyDefault") : t("providers.proxyOwn")}</span>}
+							{proxies[p.id] && (proxies[p.id] !== "default" || proxy?.default) && <span className="text-muted-foreground">{proxies[p.id] === "default" ? t("providers.proxyDefault") : t("providers.proxyOwn")}</span>}
 						</div>
 						{notes[p.id] && <div className="text-xs text-muted-foreground">{notes[p.id]}</div>}
 					</li>
@@ -100,6 +105,7 @@ export function Providers({ proxies = {}, notes = {} }: { proxies?: Record<strin
 			</ul>
 			<Catalogue
 				open={adding}
+				proxy={proxy}
 				providers={all.filter((p) => !p.configured && p.methods.length)}
 				onClose={(changed) => {
 					setAdding(false);
@@ -133,7 +139,7 @@ export function Providers({ proxies = {}, notes = {} }: { proxies?: Record<strin
 }
 
 /** "Add a provider": the providers not yet connected, by how the owner pays; a search looks through all of them. */
-function Catalogue({ open, providers, onClose }: { open: boolean; providers: Provider[]; onClose: (changed: boolean) => void }) {
+function Catalogue({ open, providers, proxy, onClose }: { open: boolean; proxy?: ProxySettings; providers: Provider[]; onClose: (changed: boolean) => void }) {
 	const { t } = useTranslation("models");
 	const [kind, setKind] = useState<Kind>("account");
 	const [find, setFind] = useState("");
@@ -163,6 +169,7 @@ function Catalogue({ open, providers, onClose }: { open: boolean; providers: Pro
 					</Button>
 					<LoginFlow
 						provider={login.provider}
+						proxy={proxy}
 						method={login.method}
 						onDone={() => setChanged(true)}
 						onClose={() => {
@@ -223,34 +230,52 @@ function Catalogue({ open, providers, onClose }: { open: boolean; providers: Pro
 }
 
 /** One sign-in, in the catalogue, following pi's own steps: a link or a code to show, a key, a code or a choice to give. */
-function LoginFlow({ provider, method, onDone, onClose }: { provider: Provider; method: Method; onDone: () => void; onClose: () => void }) {
-	const { t } = useTranslation(["models", "common"]);
+function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Provider; proxy?: ProxySettings; method: Method; onDone: () => void; onClose: () => void }) {
+	const { t } = useTranslation(["models", "common", "settings"]);
+	const qc = useQueryClient();
+	const saved = proxy?.models[provider.id];
+	const [choice, setChoice] = useState(saved === "default" && !proxy?.default ? undefined : saved);
+	const active = useRef<{ id?: string; closed?: boolean }>({});
 	const [login, setLogin] = useState<Login>();
 	const [error, setError] = useState<string>();
 	const [value, setValue] = useState("");
 	const [busy, setBusy] = useState(false);
 	useEffect(() => {
-		let live = true;
-		void op<Login>("model.login", { provider: provider.id, type: method.type })
-			.then((l) => live && setLogin(l))
-			.catch((e) => live && setError(message(e)));
+		const session = active.current;
+		session.closed = false;
 		return () => {
-			live = false;
+			session.closed = true;
+			if (session.id) cancel(session.id);
 		};
-	}, [provider.id, method.type]);
+	}, []);
+	const start = async () => {
+		if (choice !== undefined && choice !== "default" && !isProxyAddress(choice)) return setError(t("settings:proxy.badAddress"));
+		setBusy(true);
+		setError(undefined);
+		try {
+			const result = await op<Login>("model.login", { provider: provider.id, type: method.type, proxy: choice ?? null });
+			void qc.invalidateQueries({ queryKey: ["config"] });
+			if (active.current.closed) return cancel(result.id);
+			active.current.id = result.id;
+			setLogin(result);
+		} catch (e) {
+			setError(message(e));
+		} finally {
+			setBusy(false);
+		}
+	};
 	const running = login?.status === "running" || login?.status === "asking";
 	useEffect(() => {
-		if (!login || !running) return;
+		if (!running) {
+			active.current.id = undefined;
+			return;
+		}
 		const timer = setInterval(() => void op<Login>("model.login_state", { id: login.id }).then(setLogin).catch(() => undefined), POLL_MS);
 		return () => clearInterval(timer);
 	}, [login?.id, running]);
 	useEffect(() => {
 		if (login?.status === "done") onDone();
 	}, [login?.status]);
-	const close = () => {
-		if (login && running) void op("model.login_cancel", { id: login.id }).catch(() => undefined);
-		onClose();
-	};
 	const answer = async (v: string) => {
 		if (!login?.question) return;
 		setBusy(true);
@@ -268,7 +293,12 @@ function LoginFlow({ provider, method, onDone, onClose }: { provider: Provider; 
 		<div role="group" aria-label={t("providers.loginTitle", { name: provider.name })} className="space-y-3 rounded-md bg-well p-3">
 			<p className="text-xs text-muted-foreground">{method.name}</p>
 			<div className="space-y-3 text-sm">
-				{!login && !error && <Spinner />}
+				{!login && (
+					<fieldset disabled={busy} className="space-y-2">
+						<legend className="font-medium">{t("providers.connectThrough")}</legend>
+						<ModelProxy name={provider.name} label={t("providers.connectThrough")} value={choice} hasDefault={!!proxy?.default} onChange={(v) => { setChoice(v); setError(undefined); }} />
+					</fieldset>
+				)}
 				{login?.events.map((e, i) =>
 					e.type === "auth_url" ? (
 						<div key={i} className="space-y-1 rounded-md bg-background p-3">
@@ -342,11 +372,16 @@ function LoginFlow({ provider, method, onDone, onClose }: { provider: Provider; 
 				{login?.status === "done" && <p className="text-success">{t("providers.done", { name: provider.name })}</p>}
 				{(login?.status === "failed" || error) && <p className="break-words text-destructive-foreground">{t("providers.failed", { error: login?.error ?? error })}</p>}
 			</div>
-			<div className="flex justify-end">
-				<Button size="sm" variant={login?.status === "done" ? "default" : "ghost"} onClick={close}>
-					{running ? t("common:actions.cancel") : t("providers.close")}
+			<div className="flex justify-end gap-2">
+				<Button size="sm" variant={login?.status === "done" ? "default" : "ghost"} onClick={onClose}>
+					{!login || running ? t("common:actions.cancel") : t("providers.close")}
 				</Button>
+				{!login && <Button size="sm" disabled={busy} onClick={start}>{busy && <Spinner />}{t("providers.saveContinue")}</Button>}
 			</div>
 		</div>
 	);
+}
+
+function cancel(id: string) {
+	void op("model.login_cancel", { id }).catch(() => undefined);
 }

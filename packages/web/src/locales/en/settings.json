@@ -158,14 +158,14 @@
 			"other": "Other"
 		},
 		"models": "Model providers",
-		"modelsHelp": "Each model provider's requests can go through a proxy of their own. Signing in to a provider still uses the system's proxy, if any.",
+		"modelsHelp": "Choose a connection for each provider before or after signing in. It also applies to token renewal and model requests.",
 		"modelFor": "Proxy for {{name}}",
 		"addressFor": "Proxy address for {{name}}",
 		"direct": "Direct",
 		"useDefault": "The proxy above",
 		"ownAddress": "Another address",
 		"noDefault": "No proxy is set above, so this connects directly.",
-		"noProviders": "No model provider is signed in yet.",
+		"noProviders": "No model providers are available.",
 		"badAddress": "Type a full address, such as http://192.168.1.2:7890 or socks5://192.168.1.2:7891."
 	},
 	"models": {

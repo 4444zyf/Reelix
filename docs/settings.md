@@ -90,7 +90,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - **Chat** shows its models in order: rank, the maker's mark, the readable name (docs/models.md, "How models are shown") and provider, "Make first", up, down and remove. Below them, **Add model**: a searchable list of the connected models, grouped by provider, each with its mark and readable name. Nothing else is listed: no 21-row checklist.
 - **The other roles** (Background jobs, Translation: glossary, lines, review) show one line while they inherit: "Same as Chat: qwen3.8-flash › …", with **Customize**. Customized, they show the same ordered list, with **Use the same as Chat** to go back to inheriting.
 - **Test** has a role choice: any role can be tested, not only chat.
-- **Providers**: once one is signed in, the others are folded behind "Connect another provider". Signing in to a provider happens in the provider's row, not in a dialog, as a service's key is entered in its card.
+- **Providers** appear as cards. **Add a provider** opens a sheet with the connection choices and sign-in steps (below).
 - No capability, speed or cost hints: Reelix does not know them for pi's models, and a guess would mislead.
 
 **Saving.** A form's Save bar shows only once something in it changed (or saving failed): no idle bar under every form (#15, 2026-11-30). With unsaved changes it sticks to the bottom of the window while any part of the form is on screen, so Save is in reach after editing the top of a long form. Each Save and Discard is named for its form ("Save Models", "Save qBittorrent") for screen readers. Only while it is stuck over the form does it cast its shadow, so in its own place it covers no field, and a field focused in that form scrolls clear of it (WCAG 2.4.11; the interface audit of 2026-12-02).
@@ -293,9 +293,9 @@ The editor checks each row:
 
 **Proxy.**
 - Address field.
-- **Use the proxy for** is a list of named services with checkboxes, built from TMDB, models, the browser, push and each running plugin that makes network requests, with their fetch `service` names (OpenSubtitles, SubHD…). It replaces typed IDs.
+- **Use the proxy for** is a list of named services with checkboxes, built from TMDB, the browser, push and each running plugin that makes network requests, with their fetch `service` names (OpenSubtitles, SubHD…). It replaces typed IDs.
 - **Per service** (Advanced): rows of service, then address or "no proxy". It replaces the JSON.
-- **Model providers** (agreed 2026-12-03) is a block of its own below the websites and APIs, not mixed into "Use the proxy for". It lists each model provider that is signed in (from `model.providers`), and any provider that already has a setting. Each row is the provider's name and a choice: **Direct** (the default), **The proxy above** (`proxy.default`), or **Another address**, which shows an address field. It is saved as `proxy.models`, provider id → `default` or an address; a provider that is not listed connects directly. See docs/models.md, "Through a proxy".
+- **Model providers** (updated 2026-12-12) lists every provider pi knows, including providers the owner has yet to connect. A saved setting stays editable even if its provider disappears. Each row offers **Direct**, **The proxy above** when `proxy.default` is set, and **Another address** with an address field. The section's single Save writes `proxy.models`. Direct removes the provider id, the shared proxy stores `default`, and a separate proxy stores its address. See [Through a proxy](models.md#through-a-proxy-agreed-2026-12-12).
 
 **Finished-cleanup's "All"** (#2). A choice whose options come from an operation (`x-reelix-options-from`) shows "loading…" while the operation cannot answer. It never shows the raw value, which today appears as `all`. The example plugin's locales label the value "All media types".
 
@@ -307,6 +307,8 @@ The editor checks each row:
 3. **Test**: one short call through the chat role, with the answer and how long it took.
 
 The status refreshes while this flow is open.
+
+**Connect through** (agreed 2026-12-12). In **Add a provider**, choosing a sign-in method first shows the provider's saved proxy choice, including during first setup. The same three choices as in Proxy apply here. **Save and continue** saves just this provider's choice before starting pi's sign-in. Going back beforehand discards the edit. A failed save leaves the form open. Cancelling after the save leaves the choice in place.
 
 **Layout** (agreed 2026-12-04, direction A of docs/models-page.md): Connected providers as cards, then **Who does what** (one row per role, edited in a side sheet), then reasoning effort and the translator. The detail is in docs/models-page.md.
 

@@ -4,10 +4,13 @@ import { type IncomingMessage, type ServerResponse, createServer, request } from
 import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { type LoginView, ProviderLogins, providerOperations } from "../src/model-login.ts";
 import { runOperation } from "@reelix/core";
 import { tempApp } from "../../core/test/helpers.ts";
 import { AgentHost, REPO_ROOT } from "../src/agent/host.ts";
-import { proxyModelRequests } from "../src/model-proxy.ts";
+import { modelPaths, proxyModelRefresh, proxyModelRequests, signIn } from "../src/model-proxy.ts";
 
 /** A small HTTP proxy that counts what it carried (absolute-form requests and CONNECT tunnels). */
 async function countingProxy(): Promise<{ url: string; carried: number; close(): void }> {
@@ -125,4 +128,116 @@ test("a Gemini request goes through the provider's proxy, through the runtime th
 	assert.deepEqual(answer.skipped, [], "it answered the first time, so the adapter took our fetch");
 	assert.equal(proxy.carried, 1, "the request was carried by the proxy, not sent directly");
 	assert.equal(asked.length, 1);
+});
+
+async function waitForLogin(logins: ProviderLogins, id: string, status: LoginView["status"]) {
+	for (let i = 0; i < 600; i++) {
+		const view = logins.state(id);
+		if (view.status === status) return view;
+		if (view.status === "failed") assert.fail(view.error);
+		await delay(25);
+	}
+	assert.fail(`Sign-in did not reach ${status}`);
+}
+
+test("pi device login, locked OAuth renewal and a catalogue update use the saved provider connection", async (t) => {
+	const { app, root } = tempApp();
+	t.after(() => app.close());
+	const proxy = await countingProxy();
+	t.after(() => proxy.close());
+	const requests: string[] = [];
+	let tokens = 0;
+	const gateway = createServer((req, res) => {
+		requests.push(req.url!);
+		res.setHeader("content-type", "application/json");
+		if (req.url === "/v1/oauth/device") {
+			res.end(JSON.stringify({ device_code: "device", user_code: "local-code", verification_uri: baseUrl, expires_in: 600 }));
+		} else if (req.url === "/v1/oauth/token") {
+			tokens++;
+			res.end(JSON.stringify({ access_token: "local-access", refresh_token: "local-refresh", expires_in: tokens === 1 ? 90 : 3600 }));
+		} else if (req.url === "/v1/config") {
+			res.end(JSON.stringify({ baseUrl, models: [{ id: "fresh", name: "Fresh", input: ["text"], cost: {}, contextWindow: 8192, maxTokens: 512, reasoning: false }] }));
+		} else res.writeHead(404).end();
+	});
+	await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+	t.after(() => (gateway.closeAllConnections(), gateway.close()));
+	const baseUrl = `http://127.0.0.1:${(gateway.address() as { port: number }).port}`;
+	const paths = modelPaths(app, root);
+	writeFileSync(paths.modelsPath, JSON.stringify({ providers: { local: { baseUrl, oauth: "radius" } } }));
+	const runtime = await ModelRuntime.create(paths);
+	proxyModelRefresh(app, paths, runtime);
+	const connections: (string | undefined)[] = [];
+	const logins = new ProviderLogins(() => runtime, (provider, type, ui) => {
+		connections.push(app.config.proxy.models[provider]);
+		return signIn(app, paths, runtime, provider, type, ui);
+	});
+	for (const o of providerOperations(logins)) app.operations.add(o);
+	const login = async (proxy: string | null) => (await runOperation(app, "model.login", { provider: "local", type: "oauth", proxy }, { actor: "owner:web" })).output as LoginView;
+	assert.ok(logins.providers().some((p) => p.id === "local" && !p.configured));
+	await assert.rejects(login("default"), { code: "bad_value" });
+	await assert.rejects(login("invalid"), { code: "bad_value" });
+	assert.deepEqual(connections, []);
+	app.setConfig("proxy.default", proxy.url);
+	app.setConfig("proxy.models", { other: "default" });
+	// Lower-case environment settings take precedence in Node. Neither they nor bypasses should leak into the child.
+	const env = { http_proxy: proxy.url, https_proxy: proxy.url, NO_PROXY: "*", NODE_USE_ENV_PROXY: "1" };
+	for (const [name, value] of Object.entries(env)) {
+		const original = process.env[name];
+		t.after(() => { if (original === undefined) delete process.env[name]; else process.env[name] = original; });
+		process.env[name] = value;
+	}
+	async function connect(choice: string | null) {
+		const { id } = await login(choice);
+		assert.equal(connections.at(-1), choice ?? undefined);
+		const { question } = await waitForLogin(logins, id, "asking");
+		assert.equal(question?.type, "select");
+		logins.answer(id, question!.id, "device-code");
+		const done = await waitForLogin(logins, id, "done");
+		assert.ok(done.events.some((event) => event.type === "device_code"));
+		assert.ok(runtime.isUsingOAuth("local"), "the parent sees the child's stored sign-in");
+		await runOperation(app, "model.login_state", { id }, { actor: "owner:web" });
+		const ledger = app.db.prepare("SELECT input_json, output_json FROM actions WHERE op LIKE 'model.login%'").all();
+		assert.ok(!JSON.stringify(ledger).includes("local-code"));
+	}
+	await connect("default");
+	assert.deepEqual(requests, ["/v1/oauth/device", "/v1/oauth/token"]);
+	assert.ok(proxy.carried > 0);
+	const loginCount = proxy.carried;
+	app.setConfig("proxy.models", { ...app.config.proxy.models, local: proxy.url });
+	await Promise.all([runtime.getAuth("local"), runtime.getAuth("local")]);
+	assert.equal(tokens, 2, "concurrent calls only renew once");
+	assert.ok(proxy.carried > loginCount, "token renewal went through the proxy");
+	const refreshCount = proxy.carried;
+	const result = await runtime.refresh({ providers: ["local"], allowNetwork: true, force: true });
+	assert.equal(result.errors.size, 0);
+	assert.ok(runtime.getModel("local", "fresh"));
+	assert.ok(proxy.carried > refreshCount, "catalogue refresh went through the proxy");
+	const beforeDirect = proxy.carried;
+	delete process.env.NO_PROXY;
+	await connect(null);
+	assert.equal(tokens, 3);
+	assert.deepEqual(app.config.proxy.models, { other: "default" });
+	assert.equal(proxy.carried, beforeDirect, "Direct cleared the setting and ignored the inherited proxy");
+	assert.equal(process.env.http_proxy, proxy.url);
+});
+
+test("a child sign-in is cancelled by the owner or after 15 idle minutes, without another login", async (t) => {
+	const { app, root } = tempApp();
+	t.after(() => app.close());
+	const paths = modelPaths(app, root);
+	const runtime = await ModelRuntime.create(paths);
+	const logins = new ProviderLogins(() => runtime, (provider, type, ui) => signIn(app, paths, runtime, provider, type, ui));
+	const first = logins.start("openai", "api_key");
+	await waitForLogin(logins, first.id, "asking");
+	logins.cancel(first.id);
+	assert.equal(logins.state(first.id).status, "cancelled");
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const second = logins.start("openai", "api_key");
+	const { question } = await waitForLogin(logins, second.id, "asking");
+	t.mock.timers.tick(15 * 60_000 - 1);
+	assert.equal(logins.state(second.id).status, "asking");
+	t.mock.timers.tick(1);
+	assert.equal(logins.state(second.id).status, "cancelled");
+	assert.throws(() => logins.answer(second.id, question!.id, "late"), /no longer open/);
+	assert.equal((await runtime.listCredentials()).length, 0);
 });

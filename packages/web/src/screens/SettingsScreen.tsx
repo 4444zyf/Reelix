@@ -16,6 +16,7 @@ import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
 import { StandingApprovals } from "../components/settings/StandingApprovals";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
+import { ModelProxy, isProxyAddress } from "../components/settings/ModelProxy";
 import { ModelSetup } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
@@ -183,7 +184,6 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 	const [testing, setTesting] = useState(false);
 	const available = status?.models ?? [];
 	const magpie = status?.model.magpie;
-	const proxies = ((config.proxy as { models?: Record<string, string> } | undefined)?.models ?? {}) as Record<string, string>;
 	const magpieNote = magpie?.ok
 		? [
 				...(magpie.limits ?? [])
@@ -206,7 +206,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 							<Play /> {t("models.testRole")}
 						</Button>
 					</div>
-					<Providers proxies={proxies} notes={magpieNote ? { magpie: magpieNote } : {}} />
+					<Providers notes={magpieNote ? { magpie: magpieNote } : {}} />
 				</div>
 			</Searchable>
 			<DraftForm draft={draft}>
@@ -364,21 +364,13 @@ function PlaybackSection({ config }: { config: Record<string, unknown> }) {
 
 type ProxyService = { id: string; label: string; group: string };
 
-/** What the server accepts as a model provider's proxy (config.ts): http, https or socks. */
-function isProxyAddress(v: string): boolean {
-	try {
-		return ["http:", "https:", "socks:", "socks5:"].includes(new URL(v).protocol);
-	} catch {
-		return false;
-	}
-}
 type PerService = { service: string; proxy: string }[];
 const PROXY_GROUPS = ["metadata", "services", "subtitles", "messaging", "other"] as const;
 
 function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
-	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean }[]>("model.providers"), retry: false });
+	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
 	const draft = useConfigDraft(
 		config,
 		["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"],
@@ -395,8 +387,9 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const setRows = (r: PerService) => draft.set("proxy.per_service", r);
 	// Model providers: absent connects directly, "default" is the proxy above, anything else its own address.
 	const models = (draft.get("proxy.models") as Record<string, string> | undefined) ?? {};
-	const signedIn = (providers.data ?? []).filter((p) => p.configured || Object.hasOwn(models, p.id));
-	const modelRows = [...signedIn, ...Object.keys(models).filter((id) => !signedIn.some((p) => p.id === id)).map((id) => ({ id, name: id }))];
+	const all = providers.data ?? [];
+	const hasDefault = !!draft.get("proxy.default");
+	const modelRows = [...all, ...Object.keys(models).filter((id) => !all.some((p) => p.id === id)).map((id) => ({ id, name: id }))];
 	const setModel = (id: string, v: string | undefined) => {
 		const rest = Object.fromEntries(Object.entries(models).filter(([k]) => k !== id));
 		draft.set("proxy.models", v === undefined ? rest : { ...rest, [id]: v });
@@ -466,22 +459,12 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 						<div className="space-y-2">
 							{modelRows.map((p) => {
 								const v = models[p.id];
-								const mode = v === undefined ? "direct" : v === "default" ? "default" : "other";
+								const missing = v === "default" && !hasDefault;
 								return (
 									<div key={p.id} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,12rem)_1fr]">
 										<span className="truncate text-sm font-medium">{p.name}</span>
-										<Select
-											aria-label={t("proxy.modelFor", { name: p.name })}
-											value={mode}
-											onValueChange={(m) => setModel(p.id, m === "direct" ? undefined : m === "default" ? "default" : mode === "other" ? v : "")}
-											options={[
-												{ value: "direct", label: t("proxy.direct") },
-												{ value: "default", label: t("proxy.useDefault") },
-												{ value: "other", label: t("proxy.ownAddress") },
-											]}
-										/>
-										{mode === "default" && !draft.get("proxy.default") && <p className="text-xs text-warning">{t("proxy.noDefault")}</p>}
-										{mode === "other" && <Input aria-label={t("proxy.addressFor", { name: p.name })} value={v} placeholder={t("proxy.urlPlaceholder")} onChange={(e) => setModel(p.id, e.target.value)} />}
+										<ModelProxy name={p.name} label={t("proxy.modelFor", { name: p.name })} value={v} hasDefault={hasDefault} onChange={(v) => setModel(p.id, v)} />
+										{missing && <p className="text-xs text-warning">{t("proxy.noDefault")}</p>}
 									</div>
 								);
 							})}
