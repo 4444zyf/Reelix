@@ -9,29 +9,35 @@ import {
 	dismissInbox,
 	errorMessage,
 	getInbox,
-	http as fetchHttp,
 	listInbox,
 	newId,
 	operationInfo,
 	originAllowed,
 	ownerLanguage,
-	proxyFor,
 	ReelixError,
+	replaceInvitations,
 	runOperation,
 	THEME_FILE_TYPES,
 	installedThemes,
 	LANGUAGES,
+	LISTEN_MAX_BYTES,
+	activeSpeech,
+	listen,
 	themeDir,
 } from "@reelix/core";
 import type { OpCtx } from "@reelix/core";
-import type { AgentHost } from "./agent/host.ts";
-import { clearCookie, hashPassword, loginAllowed, loginFailed, loginSucceeded, makeSessionCookie, validSession, verifyPassword } from "./auth.ts";
+import { type AgentHost, QUESTION_WAITING } from "./agent/host.ts";
+import { AttemptLimit, COOKIE, clearCookie, hashPassword, makeSessionCookie, validSession, verifyPassword } from "./auth.ts";
 import type { JobRunner } from "./jobs.ts";
+import type { McpAsks } from "./mcp-ask.ts";
+import { mcpRoutes } from "./mcp.ts";
 import type { PluginRoutes } from "./plugins/routes.ts";
+import { POSTER_PATH, posterFile } from "./posters.ts";
 import { currentSuggestions } from "./suggestions.ts";
 
 /** `devPlugin`: the folder `reelix plugin dev` loads; the web UI shows a banner while it is set. */
-export type ServerDeps = { app: Reelix; host: AgentHost; jobs: JobRunner; webDir?: string; routes?: PluginRoutes; devPlugin?: string };
+/** `asks`: outside agents' asks through `/mcp` (docs/mcp-server.md §5). */
+export type ServerDeps = { app: Reelix; host: AgentHost; jobs: JobRunner; webDir?: string; routes?: PluginRoutes; devPlugin?: string; asks?: McpAsks };
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
 
@@ -41,7 +47,7 @@ const FRAME_DESTINATIONS = ["iframe", "frame", "embed", "object", "fencedframe"]
 function opError(c: Context, e: unknown) {
 	const code = e instanceof ReelixError ? e.code : "error";
 	const status =
-		code === "invalid_input" || code === "unknown_operation" || code === "unknown_setting" || code === "bad_source" || code === "not_pinned" || code === "refused" || code === "incompatible" || code === "not_installed"
+		code === "invalid_input" || code === "too_late" || code === "unknown_operation" || code === "unknown_setting" || code === "bad_source" || code === "not_pinned" || code === "refused" || code === "incompatible" || code === "not_installed"
 			? 400
 			: code === "owner_only"
 				? 403
@@ -53,11 +59,28 @@ function opError(c: Context, e: unknown) {
 	return c.json({ error: errorMessage(e), code }, status);
 }
 
+/** A request's body, or undefined once it passes `limit` bytes. */
+async function bodyUpTo(req: Request, limit: number): Promise<Uint8Array | undefined> {
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	const reader = req.body?.getReader();
+	for (let next = await reader?.read(); next && !next.done; next = await reader!.read()) {
+		size += next.value.length;
+		if (size > limit) {
+			await reader!.cancel();
+			return undefined;
+		}
+		chunks.push(next.value);
+	}
+	return new Uint8Array(Buffer.concat(chunks));
+}
+
 /** Routes shared by the web UI and the local socket. */
 function opRoutes(api: Hono, d: ServerDeps, actorOf: (c: Context) => string, requestOf: (c: Context) => OpCtx["request"]) {
 	api.get("/api/ops", (c) => c.json(d.app.operations.list().map(operationInfo)));
 	api.post("/api/op/:name", async (c) => {
 		const name = c.req.param("name");
+		if (name === "mcp.client_add") c.header("cache-control", "no-store");
 		const input = await c.req.json().catch(() => ({}));
 		try {
 			const r = await runOperation(d.app, name, input, { actor: actorOf(c), requestId: c.req.header("x-request-id") ?? newId("web_"), request: requestOf(c) });
@@ -94,6 +117,9 @@ export function webApp(d: ServerDeps): Hono {
 	const { app, host } = d;
 	const api = new Hono();
 
+	// Other agents (docs/mcp-server.md §4.3): a door of its own, outside /api, with its own network, origin and token checks.
+	mcpRoutes(api, app, d.asks);
+
 	// ---------------------------------------------------------------- protection (§7.3)
 	api.use("/api/*", async (c, next) => {
 		const path = c.req.path;
@@ -123,15 +149,16 @@ export function webApp(d: ServerDeps): Hono {
 		c.header("set-cookie", makeSessionCookie(app, c.req.url.startsWith("https")));
 		return c.json({ ok: true });
 	});
+	const logins = new AttemptLimit();
 	api.post("/api/login", async (c) => {
 		const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? (c.env as any)?.incoming?.socket?.remoteAddress ?? "?";
-		if (!loginAllowed(ip)) return c.json({ error: "too many attempts; wait 15 minutes", code: "too_many_attempts" }, 429);
+		if (!logins.allowed(ip)) return c.json({ error: "too many attempts; wait 15 minutes", code: "too_many_attempts" }, 429);
 		const { password } = await c.req.json().catch(() => ({}));
 		if (!verifyPassword(String(password ?? ""), app.secrets["web.password_hash"])) {
-			loginFailed(ip);
+			logins.failed(ip);
 			return c.json({ error: "wrong password", code: "wrong_password" }, 401);
 		}
-		loginSucceeded(ip);
+		logins.succeeded(ip);
 		c.header("set-cookie", makeSessionCookie(app, c.req.url.startsWith("https")));
 		return c.json({ ok: true });
 	});
@@ -168,6 +195,7 @@ export function webApp(d: ServerDeps): Hono {
 			jobs: d.jobs.summary(),
 			version: "0.1.0",
 			devPlugin: d.devPlugin,
+			voice: !!activeSpeech(app),
 		});
 	});
 
@@ -190,16 +218,24 @@ export function webApp(d: ServerDeps): Hono {
 		if (!t) return c.json({ error: "no such thread" }, 404);
 		return c.json({ thread: t, messages: host.history(id), seq: host.threadSeq(id), running: host.isRunning(id), pending: host.pendingQuestion(id) });
 	});
+	/**
+	 * Threads whose composer holds words this server heard (`/api/voice/listen`), until a message is sent there.
+	 * The server made the transcript, so the server remembers it: no flag from the page is asked or trusted.
+	 */
+	const dictated = new Set<string>();
 	api.post("/api/threads/:id/messages", async (c) => {
 		const id = c.req.param("id");
 		const { text, images } = await c.req.json();
 		if (!host.getThread(id)) return c.json({ error: "no such thread" }, 404);
 		try {
-			const r = await host.send(id, String(text ?? ""), { images: Array.isArray(images) ? images : undefined, from: "web" });
+			// Words this server heard for this thread's composer are in what comes next: it may not answer a question (docs/voice.md §6.3).
+			const r = await host.send(id, String(text ?? ""), { images: Array.isArray(images) ? images : undefined, from: "web", chatOnly: dictated.has(id) });
+			dictated.delete(id);
 			const t = host.getThread(id)!;
 			if (t.name === "New chat" && text) host.renameThread(id, String(text).slice(0, 48));
 			return c.json(r);
 		} catch (e) {
+			if (e instanceof ReelixError && e.code === "question_waiting") return c.json({ error: errorMessage(e), code: e.code }, 409);
 			return c.json({ error: errorMessage(e) }, 500);
 		}
 	});
@@ -277,6 +313,36 @@ export function webApp(d: ServerDeps): Hono {
 		}),
 	);
 
+	// ---------------------------------------------------------------- voice (docs/voice.md §6.1)
+	/** Sign-ins with a recording being heard: one at a time each. */
+	const listening = new Set<string>();
+	/**
+	 * A recording of the owner (16 kHz mono WAV) in, its words out, for the composer. Nothing is sent to the agent, and
+	 * the audio is kept nowhere. Refused while the thread has a question waiting: voice never answers for the owner (§6.3).
+	 */
+	api.post("/api/voice/listen", async (c) => {
+		const threadId = c.req.query("thread");
+		if (threadId && !host.getThread(threadId)) return c.json({ error: "no such thread", code: "not_found" }, 404);
+		if (threadId && host.pendingQuestion(threadId)) return c.json({ error: QUESTION_WAITING, code: "question_waiting" }, 409);
+		if (c.req.header("content-type")?.split(";")[0]?.trim() !== "audio/wav") return c.json({ error: "send 16 kHz mono WAV as audio/wav", code: "bad_audio" }, 415);
+		if (Number(c.req.header("content-length") ?? 0) > LISTEN_MAX_BYTES) return c.json({ error: "the recording is too long", code: "too_long" }, 413);
+		const who = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(c.req.header("cookie") ?? "")?.[1] ?? "";
+		if (listening.has(who)) return c.json({ error: "another recording is being heard", code: "busy" }, 429);
+		listening.add(who);
+		try {
+			const audio = await bodyUpTo(c.req.raw, LISTEN_MAX_BYTES);
+			if (!audio) return c.json({ error: "the recording is too long", code: "too_long" }, 413);
+			const text = await listen(app, audio, c.req.raw.signal);
+			if (text && threadId) dictated.add(threadId);
+			return c.json({ text });
+		} catch (e) {
+			const code = e instanceof ReelixError ? e.code : "error";
+			return c.json({ error: errorMessage(e), code }, code === "bad_audio" ? 415 : code === "too_long" ? 413 : code === "no_speech" ? 503 : 502);
+		} finally {
+			listening.delete(who);
+		}
+	});
+
 	// ---------------------------------------------------------------- inbox
 	api.get("/api/inbox", (c) => c.json(listInbox(app, { status: c.req.query("status") ?? "open" })));
 	api.post("/api/inbox/:id/answer", async (c) => {
@@ -295,6 +361,7 @@ export function webApp(d: ServerDeps): Hono {
 	api.post("/api/inbox/:id/continue", async (c) => {
 		const it = getInbox(app, c.req.param("id"));
 		if (!it?.job_run_id) return c.json({ error: "this item has no job conversation" }, 400);
+		if (it.source?.startsWith("mcp:")) return c.json({ error: "another agent's request is never continued in chat" }, 400);
 		const t = d.jobs.continueInChat(it.job_run_id);
 		if (!t) return c.json({ error: "the job's conversation is not available" }, 404);
 		return c.json(t);
@@ -304,28 +371,39 @@ export function webApp(d: ServerDeps): Hono {
 	api.get("/api/suggestions", async (c) => c.json(await currentSuggestions(app, host.router)));
 	api.post("/api/suggestions/refresh", async (c) => c.json(await currentSuggestions(app, host.router, { refresh: true })));
 
+	// ---------------------------------------------------------------- film night (docs/film-night.md §5.1)
+	/**
+	 * New invitations for an open film night, replacing the old ones: the only place a token ever leaves Reelix, to the
+	 * signed-in owner's page. Not an operation, so no token is in a tool result, a transcript or the ledger.
+	 */
+	api.post("/api/film-night/:id/invitations", (c) => {
+		try {
+			const raw = app.config.web.guest_url?.trim();
+			const base = raw ? new URL(raw).origin : `http://${new URL(c.req.url).hostname}:${app.config.web.guest_port}`;
+			c.header("cache-control", "no-store");
+			return c.json({ invitations: replaceInvitations(app, c.req.param("id")).map((i) => ({ number: i.number, url: `${base}/#${i.token}` })) });
+		} catch (e) {
+			return opError(c, e);
+		}
+	});
+
 	// ---------------------------------------------------------------- jobs
 	api.get("/api/jobs", (c) => c.json(d.jobs.list()));
 	api.post("/api/jobs/:id/run", (c) => c.json(d.jobs.runNow(c.req.param("id"))));
 
 	// ---------------------------------------------------------------- files: posters, images, uploads
-	const posterDir = join(app.paths.cache, "posters");
-	mkdirSync(posterDir, { recursive: true });
 	/** Posters are fetched by the server (through the proxy) so the owner's phone need not reach TMDB (§10). */
 	api.get("/api/poster", async (c) => {
 		const p = c.req.query("path") ?? "";
 		const size = /^w\d+$|^original$/.test(c.req.query("size") ?? "") ? c.req.query("size")! : "w342";
-		if (!/^\/[A-Za-z0-9_.-]+\.(jpg|png|webp)$/.test(p)) return c.text("bad path", 400);
-		const file = join(posterDir, `${size}${p.replace(/\//g, "_")}`);
-		if (!existsSync(file)) {
-			try {
-				const res = await fetchHttp(`${app.config.tmdb.image_base_url.replace(/\/+$/, "")}/${size}${p}`, { proxy: proxyFor(app.config, "tmdb"), timeoutMs: 20_000 });
-				if (!res.ok) return c.text("not found", 404);
-				writeFileSync(file, await res.bytes());
-			} catch {
-				return c.text("poster unavailable", 502);
-			}
+		if (!POSTER_PATH.test(p)) return c.text("bad path", 400);
+		let file: string | undefined;
+		try {
+			file = await posterFile(app, p, size);
+		} catch {
+			return c.text("poster unavailable", 502);
 		}
+		if (!file) return c.text("not found", 404);
 		c.header("cache-control", "public, max-age=604800, immutable");
 		return c.body(readFileSync(file), 200, { "content-type": MIME[extname(file)] ?? "image/jpeg" });
 	});

@@ -20,15 +20,16 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
-import { type Reelix, askableSecret, channelMayApprove, channelOfThread, errorMessage, getPath, getTitle, markOutside, newId, nowIso, overCap, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
+import { type Reelix, ReelixError, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
 import { proxyModelRequests } from "../model-proxy.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
 import { SocketTokens } from "../socket-tokens.ts";
 import { fileToolRefusal } from "./file-paths.ts";
-import { type SessionKind, pluginSections, systemPrompt } from "./prompt.ts";
-import { type AskAnswer, type AskRequest, type NotifyRequest, buildTools, describeToolCall } from "./tools.ts";
+import { buildMcpTools } from "./mcp-tools.ts";
+import { type SessionKind, mcpSystemPrompt, pluginSections, systemPrompt } from "./prompt.ts";
+import { type AskAnswer, type AskRequest, type NotifyRequest, type ToolContext, buildTools, describeToolCall } from "./tools.ts";
 
 export type UiEvent = { seq: number; threadId: string; type: string; [k: string]: unknown };
 
@@ -40,6 +41,8 @@ export type ThreadRow = { id: string; name: string; kind: string; session_file: 
 type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
 
 const WEB_OWNER = "owner:web";
+/** Said when words from a microphone meet a waiting question (docs/voice.md §6.3). */
+export const QUESTION_WAITING = "A question is waiting in this conversation: answer it with a tap first. Voice never answers a question.";
 
 class ThreadRuntime {
 	session!: AgentSession;
@@ -215,7 +218,7 @@ export class AgentHost {
 	/** The role's first model that pi knows and that has not just failed (docs/models.md). */
 	modelFor(kind: SessionKind): { spec: string; model: any } | undefined {
 		if (!this.runtime) return undefined;
-		return this.router.pick(kind === "job" ? "background" : "chat");
+		return this.router.pick(kind === "job" || kind === "mcp" ? "background" : "chat");
 	}
 
 	availableModels(): string[] {
@@ -226,7 +229,7 @@ export class AgentHost {
 	// ------------------------------------------------------------------ threads
 
 	listThreads(includeArchived = false): (ThreadRow & { running: boolean; pending_question: boolean })[] {
-		const rows = this.app.db.prepare(`SELECT * FROM threads ${includeArchived ? "" : "WHERE archived = 0"} ORDER BY updated_at DESC LIMIT 200`).all() as ThreadRow[];
+		const rows = this.app.db.prepare(`SELECT * FROM threads WHERE kind != 'mcp' ${includeArchived ? "" : "AND archived = 0"} ORDER BY updated_at DESC LIMIT 200`).all() as ThreadRow[];
 		return rows.map((r) => ({ ...r, running: !!this.threads.get(r.id)?.running, pending_question: !!this.threads.get(r.id)?.pendingAsk }));
 	}
 
@@ -251,6 +254,11 @@ export class AgentHost {
 	}
 
 	private actorFor(row: ThreadRow): string {
+		if (row.kind === "mcp") {
+			// An outside agent's ask: `mcp:<client>:<run>` (docs/mcp-server.md §5.2).
+			const run = this.app.db.prepare("SELECT payload_json FROM job_runs WHERE id = ?").get(row.job_run_id) as { payload_json: string } | undefined;
+			return `mcp:${json<{ client?: string }>(run?.payload_json, {}).client}:${row.job_run_id}`;
+		}
 		return row.kind === "job" ? `job:${row.job_run_id ?? row.id}` : `agent:${row.id}`;
 	}
 
@@ -268,9 +276,11 @@ export class AgentHost {
 		if (rt) return rt;
 		const row = this.getThread(threadId);
 		if (!row) throw new Error(`No thread ${threadId}`);
-		const kind: SessionKind = row.kind === "channel" || row.kind === "job" || row.kind === "setup" ? row.kind : "chat";
+		const kind: SessionKind = row.kind === "channel" || row.kind === "job" || row.kind === "setup" || row.kind === "mcp" ? row.kind : "chat";
 		const channel = kind === "channel" ? channelOfThread(this.app, threadId) : undefined;
-		const sections = await pluginSections(this.app, kind, channel); // the prompt itself is built synchronously
+		// An outside agent's ask gets nothing from plugins: no prompt sections, skills, extensions or typed tools (docs/mcp-server.md §5.2).
+		const outside = kind === "mcp";
+		const sections = outside ? "" : await pluginSections(this.app, kind, channel); // the prompt itself is built synchronously
 		rt = new ThreadRuntime(threadId, kind, this.actorFor(row));
 		if (carried) Object.assign(rt, carried);
 		const cwd = this.app.paths.workspace;
@@ -280,8 +290,8 @@ export class AgentHost {
 
 		const app = this.app;
 		const limits = app.config.limits;
-		const skillDirs = [this.opts.skillsDir, this.app.paths.skills];
-		const pluginSkills = this.app.plugins?.skillFolders() ?? [];
+		const skillDirs = outside ? MCP_SKILLS.map((s) => join(this.opts.skillsDir, s)) : [this.opts.skillsDir, this.app.paths.skills];
+		const pluginSkills = outside ? [] : (this.app.plugins?.skillFolders() ?? []);
 		const emit = (e: Record<string, unknown>) => this.push(rt!, e);
 		const binDir = this.opts.binDir;
 		const actor = rt.actor;
@@ -290,32 +300,29 @@ export class AgentHost {
 			spawnHook: (c) => ({ ...c, env: shellEnv(c.env, { binDir, token: rt!.shellToken!, data: app.paths.root, home: iso && agentHome(app.paths) }) }),
 			...(iso ? { operations: shellAs(agentCommand(iso)) } : {}),
 		});
-		const tools = [
-			bash,
-			createReadToolDefinition(cwd),
-			createLsToolDefinition(cwd),
-			createFindToolDefinition(cwd),
-			createGrepToolDefinition(cwd),
-			createWriteToolDefinition(cwd),
-			createEditToolDefinition(cwd),
-			...buildTools({
-				app,
-				threadId,
-				kind,
-				actor,
-				emit,
-				ask: kind === "job" ? undefined : (q, signal) => this.waitForAnswer(rt!, q, signal),
-				mayApprove: () => kind !== "channel" || channelMayApprove(app, channelOfThread(app, threadId)),
-				notify: (n) => this.opts.notify({ ...n, source: kind === "job" ? actor : `agent:${threadId}`, jobRunId: row.job_run_id ?? undefined }),
-				park: (inboxId) => {
-					rt!.parkedOn = inboxId;
-				},
-			}),
-		];
-		const session = { threadId, kind } as const;
+		const tc: ToolContext = {
+			app,
+			threadId,
+			kind,
+			actor,
+			emit,
+			ask: kind === "job" || outside ? undefined : (q, signal) => this.waitForAnswer(rt!, q, signal),
+			mayApprove: () => !outside && (kind !== "channel" || channelMayApprove(app, channelOfThread(app, threadId))),
+			notify: (n) => this.opts.notify({ ...n, source: kind === "job" || outside ? actor : `agent:${threadId}`, jobRunId: row.job_run_id ?? undefined }),
+			park: (inboxId) => {
+				rt!.parkedOn = inboxId;
+			},
+		};
+		const client = outside ? liveClient(app, mcpActor(actor)!.client) : undefined;
+		const tools = client
+			? buildMcpTools(tc, { client, skillDirs })
+			: [bash, createReadToolDefinition(cwd), createLsToolDefinition(cwd), createFindToolDefinition(cwd), createGrepToolDefinition(cwd), createWriteToolDefinition(cwd), createEditToolDefinition(cwd), ...buildTools(tc)];
+		// Plugins see the owner's sessions only: an outside agent's ask is not one of their session kinds.
+		const session = outside ? undefined : { threadId, kind: kind as Exclude<SessionKind, "mcp"> };
 		// Reelix's own handlers come after every plugin's, so that they see and have the last word (docs/plugins.md §10.4).
 		const hooks = (pi: any) => {
 			pi.on("tool_call", async (e: any) => {
+				if (outside) return rt!.parkedOn ? { block: true, reason: "This request is waiting for the owner." } : undefined;
 				// Shell time limit: pi has none (§4.1). The agent.tool hook does not see shell commands (docs/plugins.md §8).
 				if (e.toolName === "bash") {
 					const want = typeof e.input.timeout === "number" && e.input.timeout > 0 ? e.input.timeout : limits.shell_timeout_s;
@@ -324,7 +331,7 @@ export class AgentHost {
 				}
 				const closed = fileToolRefusal(app.paths, cwd, e.toolName, e.input);
 				if (closed) return { block: true, reason: closed };
-				const why = await toolBlocked(app, { tool: e.toolName, input: e.input, operation: operationOfTool(app, e.toolName, e.input), session });
+				const why = session && (await toolBlocked(app, { tool: e.toolName, input: e.input, operation: operationOfTool(app, e.toolName, e.input), session }));
 				if (!why) return undefined;
 				emit({ type: "notice", text: `Blocked ${e.toolName}: ${app.redact(why)}` });
 				return { block: true, reason: `A plugin blocked this tool call (agent.tool). Do not reach the same result another way; tell the owner why.\n${markOutside("the plugins that blocked it", app.redact(why))}` };
@@ -339,15 +346,16 @@ export class AgentHost {
 			});
 		};
 		const taken = new Set(tools.map((t) => t.name));
-		const extensions = sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken);
+		const extensions = !session ? [] : sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken);
 		const { settingsManager, resourceLoader } = sessionResources({
 			cwd,
 			agentDir: this.app.paths.pi,
 			skillDirs,
 			pluginSkills,
 			extensionFactories: [...extensions, { name: "reelix", factory: hooks }],
-			systemPrompt: () => systemPrompt(app, kind, sections),
+			systemPrompt: () => (client ? mcpSystemPrompt(app, client) : systemPrompt(app, kind, sections)),
 		});
+		if (outside) settingsManager.setCompactionEnabled(false);
 		await resourceLoader.reload();
 
 		const picked = this.modelFor(kind);
@@ -361,12 +369,28 @@ export class AgentHost {
 			resourceLoader,
 			sessionManager,
 			settingsManager,
-			noTools: "builtin",
+			noTools: outside ? "all" : "builtin",
+			tools: outside ? [...taken] : undefined,
 			customTools: tools as any,
 		});
+		if (outside) {
+			const agent = created.agent;
+			const stream = agent.streamFunction;
+			const who = mcpActor(actor)!;
+			agent.streamFunction = (model, context, options) => {
+				try {
+					if (rt!.parkedOn) throw new Error("This request is waiting for the owner.");
+					checkMcpRun(app, who);
+				} catch (e) {
+					agent.abort();
+					throw e;
+				}
+				return stream(model, context, options);
+			};
+		}
 		rt.session = created;
 		rt.sessionManager = sessionManager;
-		rt.shellToken = this.tokens.issue(rt.actor);
+		if (!outside) rt.shellToken = this.tokens.issue(rt.actor);
 		created.subscribe((ev: any) => this.onSessionEvent(rt!, ev));
 		this.threads.set(threadId, rt);
 		// Extensions get `session_start`; a plugin's handler that throws counts against it.
@@ -387,7 +411,7 @@ export class AgentHost {
 		if (rt.shellToken) this.tokens.revoke(rt.shellToken);
 		this.threads.delete(threadId);
 		// What plugins held for this session can go (the browser's tab).
-		this.app.pluginEvents.emit("session.ended", { threadId, kind: rt.kind });
+		if (rt.kind !== "mcp") this.app.pluginEvents.emit("session.ended", { threadId, kind: rt.kind });
 	}
 
 	// ------------------------------------------------------------------ runs
@@ -395,10 +419,14 @@ export class AgentHost {
 	/**
 	 * Send the owner's message. Starts a run, or — while a run is active — is delivered after the
 	 * current tool call (§4.5). While a question is pending, a typed message is its answer.
-	 * `by`: who is answering, when that is not the signed-in web owner.
+	 * `by`: who is answering, when that is not the signed-in web owner. `chatOnly`: these words came from a
+	 * microphone and must never be an answer (docs/voice.md §6.3); refused here, at the moment a question would
+	 * be answered, so no check made earlier can be overtaken by a question.
 	 */
-	async send(threadId: string, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string; by?: string } = {}): Promise<{ runId?: string; queued?: boolean; answered?: boolean }> {
+	async send(threadId: string, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string; by?: string; chatOnly?: boolean } = {}): Promise<{ runId?: string; queued?: boolean; answered?: boolean }> {
+		if (this.getThread(threadId)?.kind === "mcp") throw new ReelixError("not_allowed", "An outside agent's request cannot continue in chat.");
 		const rt = await this.load(threadId);
+		if (opts.chatOnly && rt.pendingAsk) throw new ReelixError("question_waiting", QUESTION_WAITING);
 		this.app.db.prepare("UPDATE threads SET updated_at = ? WHERE id = ?").run(nowIso(), threadId);
 		if (rt.pendingAsk && rt.pendingAsk.req.kind !== "secret") {
 			this.push(rt, { type: "user_message", text, from: opts.from });
@@ -437,8 +465,8 @@ export class AgentHost {
 		this.app.db.prepare("INSERT INTO runs (id, thread_id, state, prompt, started_at) VALUES (?, ?, 'running', ?, ?)").run(runId, rt.id, text.slice(0, 2000), nowIso());
 		this.push(rt, { type: "run_start", runId });
 		this.push(rt, { type: "user_message", text, from: opts.from, images: opts.images?.length ?? 0 });
-		rt.session
-			.prompt(text, { images: opts.images as any })
+		// Everything the turn sets off, through an operation or not, is the agent's doing (docs/standing-approvals.md §6.1).
+		originatedBy(rt.actor, () => rt.session.prompt(text, { images: opts.images as any }))
 			.then(() => this.finishRun(rt, "done"))
 			.catch((e) => {
 				// Refused before any answer (no key for the provider): a failure of the model too, unless it is something else.
@@ -501,7 +529,7 @@ export class AgentHost {
 		// Bound the buffer: after the run, the page is rebuilt from the saved conversation.
 		rt.idleTimer = setTimeout(() => {
 			if (!rt.running) rt.events = rt.events.filter((e) => e.seq > rt.seq - 1);
-			if (!rt.running && !rt.listeners.size && rt.kind === "job") this.unload(rt.id);
+			if (!rt.running && !rt.listeners.size && (rt.kind === "job" || rt.kind === "mcp")) this.unload(rt.id);
 		}, 60_000);
 		rt.idleTimer.unref();
 	}
@@ -509,13 +537,22 @@ export class AgentHost {
 	private runWaiters = new Map<string, ((r: RunOutcome) => void)[]>();
 
 	/** For job runners: start a run and wait for it to end. */
-	async runToEnd(threadId: string, text: string): Promise<RunOutcome> {
+	async runToEnd(threadId: string, text: string, signal?: AbortSignal): Promise<RunOutcome> {
+		signal?.throwIfAborted();
+		const previous = this.threads.get(threadId);
+		if (previous?.kind === "mcp" && !previous.running) this.unload(threadId);
 		const rt = await this.load(threadId);
+		signal?.throwIfAborted();
 		if (rt.running) throw new Error("thread is busy");
+		const abort = () => rt.session.agent.abort();
 		return new Promise((resolve) => {
 			const list = this.runWaiters.get(threadId) ?? [];
-			list.push(resolve);
+			list.push((outcome) => {
+				signal?.removeEventListener("abort", abort);
+				resolve(outcome);
+			});
 			this.runWaiters.set(threadId, list);
+			signal?.addEventListener("abort", abort, { once: true });
 			this.startRun(rt, text, { from: rt.kind === "job" ? "job" : undefined });
 		});
 	}
@@ -649,7 +686,10 @@ export class AgentHost {
 	}
 
 	private recordUsage(rt: ThreadRuntime, usage: any): void {
-		recordSpend(this.app, rt.kind === "job" ? "background" : "chat", usage);
+		recordSpend(this.app, rt.kind === "job" || rt.kind === "mcp" ? "background" : "chat", usage);
+		// An outside agent's ask counts under its client too (docs/mcp-server.md §5.4).
+		const outside = rt.kind === "mcp" ? mcpActor(rt.actor) : undefined;
+		if (outside) recordSpend(this.app, `mcp:${outside.client}`, usage);
 		// A plugin's job: its page shows what the turns it ran cost too (docs/plugins.md §10.2).
 		const plugin = rt.kind === "job" ? pluginOfJob(this.app, rt.id) : undefined;
 		if (plugin) recordSpend(this.app, `plugin:${plugin}`, usage);
@@ -743,6 +783,8 @@ function cardFromDetails(toolName: string, details: any): unknown {
 			return { kind: "progress", hash: o.hash, name: o.name };
 		case "download.status":
 			return { kind: "downloads", downloads: o };
+		case "standing.draft":
+			return { kind: "standing", id: o.rule?.id };
 		default:
 			return toolName === "subtitle_search" ? { kind: "subtitles", ...o } : undefined;
 	}
@@ -795,3 +837,6 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 }
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
+
+/** The two skills an outside agent's ask may read: finding and fetching, and choosing releases (docs/mcp-server.md §5.2). */
+const MCP_SKILLS = ["acquire", "choosing-releases"];

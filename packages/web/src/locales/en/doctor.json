@@ -31,6 +31,7 @@
 		"degraded": "Limited"
 	},
 	"checks": {
+		"film_night": "Film Night",
 		"config": "Settings file",
 		"address": "Address",
 		"folders": "Folders",
@@ -46,6 +47,8 @@
 	"check_failed": "Check failed",
 	"check_passed": "Check passed",
 	"check_not_run": "Not checked",
+	"film_night_ok": "The guest page answered on port {{port}}",
+	"film_night_unreachable": "The guest page did not answer on port {{port}}",
 	"config_invalid": "The settings file has a problem",
 	"loopback": "{{url}} points at Reelix's own container",
 	"folders_not_set": "The downloads folder or a library folder is not set",
@@ -93,6 +96,7 @@
 	"identity_ok": "Reelix runs as user {{uid}}",
 	"plugins_need_server": "Plugins are checked only while the server runs",
 	"impact": {
+		"film_night_off": "Guests cannot vote through this listener.",
 		"no_filing": "Finished downloads cannot be filed into the library.",
 		"server_may_not_read": "The media server may not be able to read them.",
 		"downloader_off": "Nothing can be downloaded until {{name}} works.",
@@ -109,6 +113,7 @@
 		"root_files": "Files Reelix writes belong to root, so your downloader and media server may not be able to change them."
 	},
 	"actions": {
+		"open_film_night": "Open Film Night settings",
 		"open_folders": "Open Folders",
 		"set_up": "Set it up",
 		"open_plugins": "Open Plugins",

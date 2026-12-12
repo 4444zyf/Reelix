@@ -166,7 +166,9 @@ export type Download = {
 
 export type PlanItem = { source: string; dest: string; kind?: string; reason?: string; episodes?: Episode[] };
 
-export type LedgerRow = { id: number; op: string; actor: string; status: string; error?: string | null; title_id?: string | null; title_name?: string | null; started_at: string; finished_at?: string | null; input_json: string };
+/** `standing_id`, `standing_words`: the standing approval the action ran under (docs/standing-approvals.md §6.4). */
+/** `client_name`: the other agent that did it, for an `mcp:` actor (docs/mcp-server.md §6). */
+export type LedgerRow = { id: number; op: string; actor: string; status: string; error?: string | null; title_id?: string | null; title_name?: string | null; started_at: string; finished_at?: string | null; input_json: string; standing_id?: string | null; standing_words?: string | null; client_name?: string | null };
 
 export type InboxItem = {
 	id: string;
@@ -176,7 +178,9 @@ export type InboxItem = {
 	options: string[];
 	image_path?: string | null;
 	payload?: unknown;
-	/** The sender as the owner reads it: a conversation's or job's name, a plugin's id (docs/api.md). */
+	/** Who sent it: `agent:<thread>`, `job:<run>`, `plugin:<id>`, `mcp:<client>:<run>` (another agent's ask, never continued in chat). */
+	source?: string | null;
+	/** The sender as the owner reads it: a conversation's or job's name, a plugin's id, another agent's name (docs/api.md). */
 	source_name?: string | null;
 	job_run_id?: string | null;
 	status: "open" | "answered" | "dismissed" | string;
@@ -211,6 +215,8 @@ export type Status = {
 	version?: string;
 	/** The folder `reelix plugin dev` loaded; a banner says so on every screen. */
 	devPlugin?: string;
+	/** A speech service is chosen and running: the composer offers the microphone (docs/voice.md). */
+	voice?: boolean;
 };
 
 export type ChatChannelInfo = { id: string; label: string; active: boolean; linked: boolean; may_approve: boolean; last_error?: string; last_error_at?: string };
@@ -406,11 +412,32 @@ export type Proposal = {
 	status: "open" | "approved" | "declined" | "expired" | "replaced";
 	summary: string;
 	destructive: number;
-	steps: { operation: string; effect: string; preview: { text: string; counts?: Record<string, number> }; result?: ProposalStepResult }[];
+	steps: { operation: string; effect: string; preview: { text: string; counts?: Record<string, number> }; result?: ProposalStepResult; standing?: { id: string; words: string } }[];
 	created_at: string;
 	expires_at: string;
 	decided_at?: string;
 };
+
+/** A standing approval (docs/standing-approvals.md): `restatement` is Reelix's words, in Markdown; `words` the owner's. */
+export type StandingRule = {
+	id: string;
+	plugin: string;
+	operation: string;
+	per_day: number;
+	bytes_per_day: number;
+	expires_at: string | null;
+	state: "draft" | "active" | "paused" | "revoked" | "expired";
+	words: string;
+	why: "owner" | "assistant" | "failures" | "plugin_changed" | "uninstalled" | "declined" | null;
+	approved_at: string | null;
+	created_at: string;
+	restatement: string;
+	today: { count: number; bytes: number };
+	total: { count: number; bytes: number };
+	last_used_at: string | null;
+};
+export type RemovalFacts = { delete_data: boolean; bytes: number; seeding_days: number; ratio: number; filed: boolean };
+export type StandingMatches = { torrents: { hash: string; name: string; facts?: RemovalFacts; refused?: string; allowed: boolean }[]; allowed: number; bytes: number; unavailable?: string };
 
 /** A plugin's card, built by Reelix from its declaration (docs/plugins.md §12.3). */
 export type PluginCardData = { kind: "plugin"; card: string; plugin: string; layout: "list" | "text"; title: string; rows?: { primary: string; secondary?: string }[]; more?: number; text?: string; empty?: string; buttons: { label: string; index: number }[] };
@@ -443,6 +470,7 @@ export type Card =
 	| { kind: "plan"; items: PlanItem[]; results?: unknown; problems?: string[]; mode?: string; reason?: string }
 	| { kind: "progress"; hash: string; name?: string }
 	| { kind: "downloads"; downloads: Download[]; title?: { id: string; name: string }; one?: boolean }
+	| { kind: "standing"; id: string }
 	| { kind: "image"; image: string; text?: string; path?: string }
 	| { kind: "verification"; image: string; text?: string; path?: string }
 	| { kind: "text"; text: string }
@@ -469,7 +497,10 @@ export type AppEvent =
 	| { type: "config" }
 	| { type: "notice"; level: string; text: string }
 	| { type: "thread"; threadId: string; event: "run_start" | "run_end" | "ask" }
-	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" };
+	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" }
+	| { type: "programme"; id: string }
+	| { type: "collection" }
+	| { type: "film_night"; id: string; state?: string };
 
 // ------------------------------------------------------------------ added subsystems
 
@@ -522,3 +553,144 @@ export type RegisterRow = ReviewRow & {
 export type RegisterScan = ReviewScan<RegisterRow>;
 
 export type Skill = { name: string; description: string; body: string };
+
+/** Watch-along (docs/watch-along.md): a session of the media server, as `watch.now` gives it. */
+export type WatchSession = {
+	ref: string;
+	kind: "movie" | "episode";
+	title_id?: string;
+	name?: string;
+	year?: number;
+	poster_path?: string | null;
+	season?: number;
+	episode?: number;
+	position_s: number;
+	report_age_s?: number;
+	paused: boolean;
+	confirm: boolean;
+	file: boolean;
+};
+
+export type CastEntry = { actor: string; character: string; profile_path?: string | null };
+
+export type WatchEarlier = { uncovered: { season: number; episode: number; why: "not_in_library" | "several_episodes" | "no_subtitle" | "not_summarised" }[]; made: number; missing: number; tokens: number; summarised: number };
+
+export type WatchAnswer = { title_id: string; name: string; season?: number; episode?: number; cut_s: number; text?: string; model?: string; people: CastEntry[]; lines: number; dropped: number; no_lines?: string; earlier?: WatchEarlier };
+
+export type WatchRecap = { title_id: string; name: string; before?: { season: number; episode: number }; whose?: string[]; text?: string; model?: string; earlier?: WatchEarlier };
+
+export type WatchAskInput = { question: string; ref?: string; title_id?: string; season?: number; episode?: number; position_s?: number };
+
+/** The weekly programme (docs/weekly-programme.md): facts drawn by code, the model's checked words with title ids in braces. */
+export type ProgrammeFacts = {
+	week: { from: string; to: string };
+	next: { from: string; to: string };
+	quiet: boolean;
+	arrived: { id?: string; name: string; year?: number; kind?: "movie" | "tv"; poster_path?: string; episodes: { season: number; episode: number }[] }[];
+	arrived_more: number;
+	airing: { title_id: string; name: string; season: number; episode: number; air_date: string }[];
+	leaving: { id: number; title_id?: string; name: string; file: string; bytes: number; expires_at: string }[];
+	house: { free?: number; free_change?: number; downloaded: number; trash_bytes: number; waiting: number; trackers?: number; collection?: number };
+	pick?: { id: string; name: string; year?: number; kind: "movie" | "tv"; poster_path?: string; overview?: string; reason: string };
+};
+
+export type Programme = {
+	id: string;
+	number: number;
+	made_at: string;
+	language: string;
+	facts: ProgrammeFacts;
+	prose: { headline?: string; lead?: string; why?: string; names: Record<string, string> } | null;
+	model: string | null;
+	inbox_id: string | null;
+	remade: boolean;
+};
+
+export type ProgrammeListItem = { id: string; number: number; made_at: string; headline: string; quiet: boolean };
+
+/** The collection curator (docs/collection-curator.md): what the shelf lacks and what nobody watches, facts drawn by code. */
+export type CuratorShown = { title_id: string; name: string; year?: number; poster_path?: string | null };
+export type GapFacts = { film: CuratorShown; group: { id: number; name: string }; have: CuratorShown[]; total: number };
+export type SeasonGapFacts = { show: CuratorShown; season: number; whole: boolean; missing: number[]; episodes: number; have_seasons: number[]; seasons: number; airing: boolean; followable: boolean };
+export type CullRefusal = "unproven" | "not_listed" | "played" | "favourite" | "young" | "followed" | "downloaded" | "gone";
+export type CullFacts = { film: CuratorShown; last_played?: string; months: number; entry: { bytes: number; unknown: boolean; after_days: number }; data: { bytes: number; unknown: boolean }; closed?: CullRefusal };
+export type ScopeFacts = { scope: "collection" | "maker" | "show"; name: string; key: string };
+
+type FindingBase = { key: string; title_id: string; state: "candidate" | "shown" | "dismissed" | "done"; why: string | null; why_language: string | null; first_seen: string; shown_at: string | null; closed_at: string | null };
+export type Finding = (FindingBase & { kind: "collection_gap"; facts: GapFacts }) | (FindingBase & { kind: "maker_gap"; facts: GapFacts }) | (FindingBase & { kind: "season_gap"; facts: SeasonGapFacts }) | (FindingBase & { kind: "cull"; facts: CullFacts });
+/** A dismissal row: a finding the owner said no to, or a wider one (`dismiss:…` keys, `ScopeFacts`). */
+export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; findings: (Finding | (FindingBase & { kind: Finding["kind"]; facts: ScopeFacts }))[] };
+
+export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal };
+
+/** A film night (docs/film-night.md), as `film_night.show` returns it. Never an invitation. */
+export type FilmNightState = "draft" | "voting" | "decided" | "ready" | "done" | "cancelled";
+export type FilmNightCandidate = { position: number; title_id: string; name: string; year?: number; runtime?: number; genres: string[]; poster_path: string | null; overview?: string; reason: string; by_owner: boolean; breaks: string[]; owned: boolean; available: "yes" | "no" | "unknown" | "owned"; available_note: string | null };
+export type FilmNightBallot = { number: number; owner: boolean; invited: boolean; name: string | null; ticks: number[]; favourite: number | null; cast_at: string | null };
+export type FilmNightAttempt = { id: number; position: number; title_id: string; state: "choosing" | "downloading" | "filed" | "gave_up"; job_run_id: string | null; hash: string | null; why: string | null; created_at: string; ended_at: string | null };
+export type FilmNight = {
+	plan: { id: string; sentence: string; starts_at: string; closes_at: string; guests: number; state: FilmNightState; revision: number; limits: { max_minutes?: number; exclude_genres?: string[] }; order: number[] | null; nobody_voted: boolean; current: number | null; why: string | null; thread_id: string | null };
+	candidates: FilmNightCandidate[];
+	ballots: FilmNightBallot[];
+	count: { order: number[]; ticks: Record<string, number>; favourites: Record<string, number>; ballots: number; nobody: boolean };
+	attempts: FilmNightAttempt[];
+	record: LedgerRow[];
+	time_zone: string;
+};
+
+/** A client of Reelix's MCP server (docs/mcp-server.md §4.4): another agent the owner connected. Never its token. */
+export type McpClientInfo = {
+	id: string;
+	name: string;
+	kind: "claude_code" | "other";
+	may_ask: boolean;
+	may_download: boolean;
+	limits: { asks_per_day: number; downloads_per_day: number; tokens_per_day: number; usd_per_day: number };
+	created_at: string;
+	last_used_at: string | null;
+	revoked_at: string | null;
+	today: { calls: number; asks: number; downloads: number; tokens: number; usd: number };
+	last_calls: { tool: string; at: string; duration_ms: number; outcome: "ok" | "error" | "refused"; words: string }[];
+};
+
+/** The tracker strategy as `strategy.status` gives it (docs/tracker-strategy.md §4). */
+export type StrategyStep = { id: string; n: number; site: string | null; torrent_id: string | null; hash: string | null; name: string; size: number; free_until: string | null; hnr: boolean; required_hours: number | null; min_seed_hours: number | null; within_days: number | null; why: string | null; expires_at: string | null; state: string; outcome: string | null };
+export type StrategyPlan = {
+	id: string;
+	kind: "seed" | "release";
+	site: string | null;
+	state: "open" | "approved" | "declined" | "withdrawn" | "expired";
+	facts: { goal?: { kind: "ratio" | "upload"; target: number; from?: number }; figures?: { ratio?: number; uploaded?: number; downloaded?: number }; expected_gain?: { low: number; high: number }; reason?: "goal" | "idle" };
+	created_at: string;
+	steps: StrategyStep[];
+};
+export type StrategyTorrent = { hash: string; site: string; name: string; size: number; state: string; stop_wanted: boolean; stop_confirmed: boolean; seeded_hours: number; required_hours: number; min_seed_hours: number; within_days: number; uploaded: number; releasable: boolean; done_at: string | null };
+/** One result of `strategy.remove`; `needs_early`: the site's rule it would break, on what the downloader shows now. */
+export type StrategyRemoval = { hash: string; name: string; removed: boolean; why?: string; needs_early?: { hours: number; required: number; min: number; days: number } };
+type StrategyCardFields = { min_seed_hours: number; within_days: number; applies: "all" | "marked"; fits: boolean; automation: "allowed" | "not_stated" | "forbidden"; quotes: Partial<Record<"min_seed_hours" | "within_days" | "applies" | "fits" | "automation", string>> };
+/** A tracker account as `sites.status` gives it, as far as Settings → Improving accounts reads it. */
+export type StrategySite = {
+	id: string;
+	site: string;
+	strategy: {
+		verified: boolean;
+		on: boolean;
+		tripped: { kind: string } | null;
+		goal: { kind: "ratio" | "upload"; target: number } | null;
+		card: (StrategyCardFields & { version: number; confirmed_at: string }) | null;
+		draft: (StrategyCardFields & { drafted_at: string }) | null;
+		cardProblem: "no_card" | "not_fits" | "forbidden" | "old" | "stale" | null;
+	} | null;
+};
+export type StrategyStatus = {
+	on: boolean;
+	missing: string[];
+	limits: { folder: string | null; budget: number | null; keep_free: number | null; max_torrents: number; upload_kib: number };
+	used: number;
+	reserved: number;
+	free: number | null;
+	stopped: { why: string; by: string; at: string } | null;
+	sites: { site: string; enabled: boolean; tripped: { kind: string; at: string } | null }[];
+	plans: StrategyPlan[];
+	torrents: StrategyTorrent[];
+};

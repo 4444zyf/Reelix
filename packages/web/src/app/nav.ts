@@ -26,12 +26,14 @@ const under = (pathname: string, href: string) => {
 
 /**
  * The navigation entry the page belongs to: its own item, or a plugin's screen in the nav. `/search` belongs to
- * Trends; a plugin page with no screen in the nav belongs to Settings, where plugins are managed.
+ * Trends; the weekly programme to the Library, which leads to it; a plugin page with no screen in the nav belongs to
+ * Settings, where plugins are managed.
  */
 export function currentHref(pathname: string, pluginHrefs: string[]): string | undefined {
 	const own = [...NAV.map((n) => n.href), ...pluginHrefs].find((h) => under(pathname, h));
 	if (own) return own;
 	if (under(pathname, "/search")) return "/trends";
+	if (under(pathname, "/programme")) return "/library";
 	if (under(pathname, "/plugins")) return "/settings";
 	return undefined;
 }

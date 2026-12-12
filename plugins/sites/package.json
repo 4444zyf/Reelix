@@ -39,7 +39,13 @@
         "visit_all": "write",
         "add": "admin",
         "change": "admin",
-        "remove": "destructive"
+        "remove": "destructive",
+        "goal": "admin",
+        "strategy": "admin",
+        "plan": "write",
+        "rules_draft": "write",
+        "rules_confirm": "admin",
+        "stop": "write"
       },
       "tools": [
         "status",
@@ -47,7 +53,8 @@
       ],
       "jobs": [
         "round",
-        "visit"
+        "visit",
+        "strategy"
       ],
       "secrets": [
         {
@@ -70,7 +77,16 @@
       "browser": true,
       "provides": [
         "reelix:indexer@1"
-      ]
+      ],
+      "runs": [
+        "strategy.status",
+        "strategy.offer",
+        "strategy.take",
+        "strategy.record",
+        "strategy.site",
+        "strategy.stop"
+      ],
+      "model": true
     }
   }
 }

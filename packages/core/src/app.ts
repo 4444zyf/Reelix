@@ -247,7 +247,7 @@ export class Reelix {
 		// API keys embedded in URLs (Jackett links, passkeys)
 		out = out.replace(/([?&](?:apikey|api_key|passkey|token|jackett_apikey)=)[^&\s"']+/gi, "$1[redacted]");
 		// Bearer tokens, and a password written into an address (https://user:password@host)
-		out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, "$1[redacted]").replace(/(\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1[redacted]@");
+		out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, "$1[redacted]").replace(/rxm_[A-Za-z0-9_-]{43}/g, "[redacted]").replace(/(\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1[redacted]@");
 		return out;
 	}
 

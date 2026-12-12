@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { type Browser, type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome } from "@reelix/plugin";
+import { type Browser, type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome, pcmWav } from "@reelix/plugin";
 import { type PluginInfo, Reelix, ReelixError, TranslationPaused, channelRow, kvGet, setChannelOwner } from "@reelix/core";
 import { JobRunner } from "@reelix/server/jobs.ts";
 import type { HttpTransport } from "@reelix/server/plugins/http.ts";
@@ -74,6 +74,7 @@ function cannedHttp(answers: CannedAnswer[]) {
 		const headers = new Headers(a.headers);
 		for (const c of a.cookies ?? []) headers.append("set-cookie", c);
 		const bytes = typeof a.body === "string" ? new TextEncoder().encode(a.body) : (a.body ?? new Uint8Array());
+		if (bytes.length > req.maxBytes) throw new ReelixError("network_too_large", `${new URL(req.url).host} sent more than ${req.maxBytes} bytes.`);
 		return { status: a.status ?? 200, headers, url: req.url, bytes };
 	};
 	return { transport, requests, state, answers };
@@ -149,7 +150,8 @@ function fakeAgentHost(o: StartOptions) {
 			getThread: (id: string) => threads.get(id),
 			browserGrants,
 			runToEnd: async (threadId: string, prompt: string) => (o.agent ? o.agent(prompt, { threadId, browser: browserGrants.get(threadId) }) : { state: "done", text: "no agent in this test" }),
-			async send(threadId: string, text: string, opts: { images?: unknown[]; from?: string; by?: string } = {}) {
+			async send(threadId: string, text: string, opts: { images?: unknown[]; from?: string; by?: string; chatOnly?: boolean } = {}) {
+				if (opts.chatOnly && pending.has(threadId)) throw new ReelixError("question_waiting", "A question is waiting in this conversation.");
 				received.push({ threadId, text, images: opts.images?.length ?? 0, from: opts.from, by: opts.by });
 				return {};
 			},
@@ -299,6 +301,7 @@ export type PluginCheck = {
 		"reelix:metadata.source@1"?: { provider: string } & MetadataRecording;
 		"reelix:trends.source@1"?: { provider: string } & TrendsRecording;
 		"reelix:translator@1"?: { provider: string } & TranslatorRecording;
+		"reelix:speech@1"?: { provider: string } & SpeechRecording;
 		"reelix:browser@1"?: { provider: string };
 	};
 };
@@ -322,6 +325,7 @@ const STAND_INS: { [S in SeamId]: () => any } = {
 	"reelix:metadata.source@1": () => ({ id: "stand-in-metadata", label: "Stand-in", find: async () => [] }),
 	"reelix:trends.source@1": () => ({ id: "stand-in-trends", label: "Stand-in", trending: async () => [] }),
 	"reelix:translator@1": () => ({ id: "stand-in-translator", label: "Stand-in", translate: async () => ({ outcome: "unavailable", message: "stand-in" }) }),
+	"reelix:speech@1": () => ({ id: "stand-in-speech", label: "Stand-in", listen: async () => ({ outcome: "unavailable", message: "stand-in" }) }),
 	"reelix:browser@1": () => {
 		const none = (): never => {
 			throw new Error("stand-in");
@@ -360,6 +364,7 @@ const SUITES: { [S in SeamId]: (t: StartedPlugins, recording: NonNullable<NonNul
 	"reelix:metadata.source@1": (t, r) => metadataConformance(t, r.provider, r),
 	"reelix:trends.source@1": (t, r) => trendsConformance(t, r.provider, r),
 	"reelix:translator@1": (t, r) => translatorConformance(t, r.provider, r),
+	"reelix:speech@1": (t, r) => speechConformance(t, r.provider, r),
 	"reelix:browser@1": (t, r) => browserConformance(t, r.provider),
 };
 
@@ -613,6 +618,7 @@ async function downloaderConformance(t: StartedPlugins, providerId: string, r: D
 	await p.call("remove", [[], { deleteFiles: true }]);
 	await p.call("addMark", [[], known.mark]);
 	await p.call("setWanted", [known.id, [], false]);
+	if (p.has("setUploadLimit")) assert.deepEqual(await p.call("setUploadLimit", [[], 65_536]), [], "setUploadLimit([]) is []");
 	assert.equal(t.http.requests.length, sent, "an empty list never reaches the service");
 
 	// list: ids and mark combine with AND; unknown ids are left out.
@@ -648,6 +654,8 @@ async function downloaderConformance(t: StartedPlugins, providerId: string, r: D
 	assert.ok(fresh?.marks.includes(r.added.mark), "after add the transfer exists with its mark");
 	assert.ok(fresh.state === "stopped" || fresh.state === "queued", `added paused, but its state is ${fresh.state}`);
 	assert.ok(!fresh.downSpeed, "a paused transfer requests no payload");
+	// setUploadLimit: the caps read back, one per id (docs/tracker-strategy.md §4).
+	if (p.has("setUploadLimit")) assert.deepEqual(await p.call("setUploadLimit", [[r.added.id], 65_536]), [65_536], "setUploadLimit answers the cap now in force");
 	const again = await p.call("add", [{ magnet: known.magnet }, { paused: true, mark: known.mark }]);
 	assert.deepEqual(again, { id: known.id, duplicate: true }, "adding a transfer the client has is a duplicate");
 
@@ -699,6 +707,8 @@ async function mediaServerConformance(t: StartedPlugins, providerId: string, r: 
 	assert.ok(movies.every((i) => i.kind === "movie"), "only the kinds asked for");
 	const limited = await p.call("items", [{ userId: r.userId, kinds: ["movie", "show"], limit: 1 }]);
 	assert.ok(limited.length <= 1, "at most `limit` items");
+	if (all.length > 1) await assert.rejects(p.call("items", [{ userId: r.userId, kinds: ["movie", "show"], limit: 1, whole: true }]), "`whole` with more items than `limit`: refused, never a part given as everything");
+	assert.equal((await p.call("items", [{ userId: r.userId, kinds: ["movie", "show"], whole: true }])).length, all.length, "`whole` within the limit: everything");
 	const played = await p.call("items", [{ userId: r.userId, kinds: ["movie", "show"], filter: "played", sort: "lastPlayed" }]);
 	const times = played.map((i) => i.lastPlayedAt ?? "");
 	assert.deepEqual(times, [...times].sort().reverse(), "sorted by lastPlayed: the most recent first");
@@ -707,6 +717,7 @@ async function mediaServerConformance(t: StartedPlugins, providerId: string, r: 
 	const episodes = await p.call("episodes", [{ userId: r.userId, showId: r.showId }]);
 	assert.ok(episodes.length > 0 && episodes.every((e) => e.showId === r.showId), "the show's episodes, each naming it");
 	for (const e of await p.call("nextUp", [r.userId])) assert.ok(e.showId, "a next episode names its show");
+	if (p.has("playing")) for (const x of await p.call("playing", [])) assert.ok(x.kind === "movie" || !x.showId || x.season !== undefined, "an episode that names its show names its season");
 	await p.call("changed", [r.changed.map((path) => ({ path, change: "created" as const }))]);
 	await p.call("refreshAll", []);
 	assert.equal(t.info(p.plugin).failures, failuresBefore, "nothing counted as a failure");
@@ -882,6 +893,25 @@ async function translatorConformance(t: StartedPlugins, providerId: string, r: T
 			t.app.seams.limitMs = undefined;
 		}
 	} else await refusesToHang(t, () => p.call("translate", [r.job]));
+}
+
+/** What the speech suite runs with: the words the recorded answer gives for two seconds of audio. */
+type SpeechRecording = { expectText: string };
+
+/**
+ * `reelix:speech@1` (docs/voice.md §4.1), against an answer its author recorded: two seconds of audio come back as
+ * the recorded words, nothing counts as a failure, and a service that never answers stops at the deadline.
+ */
+async function speechConformance(t: StartedPlugins, providerId: string, r: SpeechRecording): Promise<void> {
+	const p = t.app.seams.provider("reelix:speech@1", providerId);
+	assert.ok(p, `no provider ${providerId}`);
+	const failuresBefore = t.info(p.plugin).failures;
+	const audio = pcmWav(new Int16Array(32_000));
+	const got = await p.call("listen", [audio, { language: "en" }]);
+	assert.ok(!isOutcome(got), `listen answered ${JSON.stringify(got)}`);
+	assert.equal(got.text, r.expectText, "the recorded answer's words");
+	assert.equal(t.info(p.plugin).failures, failuresBefore, "nothing counted as a failure");
+	await refusesToHang(t, () => p.call("listen", [audio, {}]));
 }
 
 /** Pair a channel without going through a chat app. */

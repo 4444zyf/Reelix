@@ -53,17 +53,19 @@ export function validSession(app: Reelix, cookieHeader: string | undefined): boo
 	return want.length === sig.length && timingSafeEqual(Buffer.from(want), Buffer.from(sig));
 }
 
-/** Login attempts are rate-limited per address. */
-const attempts = new Map<string, { n: number; until: number }>();
-export function loginAllowed(ip: string): boolean {
-	const a = attempts.get(ip);
-	return !a || a.until < Date.now() || a.n < 5;
-}
-export function loginFailed(ip: string): void {
-	const a = attempts.get(ip);
-	if (!a || a.until < Date.now()) attempts.set(ip, { n: 1, until: Date.now() + 15 * 60_000 });
-	else a.n++;
-}
-export function loginSucceeded(ip: string): void {
-	attempts.delete(ip);
+/** Wrong attempts per address: five, then 15 minutes of waiting. Each door keeps its own count, so none can lock another. */
+export class AttemptLimit {
+	private attempts = new Map<string, { n: number; until: number }>();
+	allowed(address: string): boolean {
+		const a = this.attempts.get(address);
+		return !a || a.until < Date.now() || a.n < 5;
+	}
+	failed(address: string): void {
+		const a = this.attempts.get(address);
+		if (!a || a.until < Date.now()) this.attempts.set(address, { n: 1, until: Date.now() + 15 * 60_000 });
+		else a.n++;
+	}
+	succeeded(address: string): void {
+		this.attempts.delete(address);
+	}
 }

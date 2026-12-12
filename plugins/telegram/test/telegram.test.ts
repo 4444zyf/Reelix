@@ -1,3 +1,4 @@
+import { dropRecentTables } from "../../../packages/core/test/helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,9 +6,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Reelix, addInbox, answerInbox, approvalRequest, channelRow, dismissInbox, doctor, getInbox, hasApproval, kvGet, runOperation, watchApprovals } from "@reelix/core";
+import { pcmWav } from "@reelix/plugin";
 import { linkChannel, startPlugins } from "@reelix/plugin-testing";
 import { pluginSections, systemPrompt } from "../../../packages/server/src/agent/prompt.ts";
 import { splitText } from "../src/client.ts";
+import { startFakeSpeech } from "../../speech-api/test/fake-speech.ts";
 import { type FakeTelegram, startFakeTelegram } from "./fake-telegram.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -356,8 +359,8 @@ test("an old data folder: bot, owner, offset, conversation and sent messages all
 		const first = new Reelix(root);
 		first.close();
 		const db = new DatabaseSync(join(root, "reelix.db"));
-		assert.equal((db.prepare("SELECT v FROM schema_version").get() as { v: number }).v, 15);
-		db.exec("ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 6;");
+		dropRecentTables(db);
+		db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 6;");
 		db.prepare("INSERT INTO inbox (id, kind, title, status, telegram_message_id, created_at) VALUES ('in_old', 'question', 'Old question', 'open', 55, '2026-11-01T00:00:00Z')").run();
 		db.prepare("INSERT INTO threads (id, name, kind, created_at, updated_at) VALUES ('t_tg', 'Telegram', 'telegram', 'x', 'x')").run();
 		for (const [k, v] of [["telegram.offset", "41"], ["telegram.thread", "t_tg"]]) db.prepare("INSERT INTO kv (k, v) VALUES (?, ?)").run(k, v);
@@ -403,6 +406,172 @@ test("answering while the message is on its way still closes it", async () => {
 		const q = addInbox(t.app, { kind: "question", title: "Quick?", options: ["Yes"] });
 		answerInbox(t.app, q.id, "Yes", "owner:web");
 		await until("the edit", () => tg.sent("editMessageText").length === 1);
+	} finally {
+		await stop();
+	}
+});
+
+// ---------------------------------------------------------------- voice messages (docs/voice.md §6.3, §7)
+
+const SPEECH_PLUGIN = join(import.meta.dirname, "../../speech-api");
+
+/** Telegram with the speech service, and an ffmpeg stand-in that answers every voice message with one second of WAV. */
+async function startWithVoice(o: { speech?: boolean } = {}) {
+	const dir = mkdtempSync(join(tmpdir(), "reelix-tg-voice-"));
+	writeFileSync(join(dir, "out.wav"), pcmWav(new Int16Array(16_000)));
+	const ffmpeg = join(dir, "ffmpeg");
+	writeFileSync(ffmpeg, `#!/bin/sh\ncat > /dev/null\ncat "${join(dir, "out.wav")}"\n`, { mode: 0o755 });
+	const before = process.env.REELIX_FFMPEG;
+	process.env.REELIX_FFMPEG = ffmpeg;
+	const speech = await startFakeSpeech({ text: "delete the old season" });
+	const tg = await startFakeTelegram(TOKEN);
+	const t = await startPlugins(o.speech === false ? [PLUGIN] : [PLUGIN, SPEECH_PLUGIN], { settings: { telegram: { api_url: tg.url }, "speech-api": { url: speech.url, listen_model: "whisper-1" } }, secrets: { "plugins.telegram.bot_token": TOKEN }, taskDelayMs: 20 });
+	t.app.setConfig("speech", "speech-api");
+	linkChannel(t, "telegram", String(OWNER));
+	return {
+		t,
+		tg,
+		speech,
+		async stop() {
+			await t.close();
+			await tg.close();
+			await speech.close();
+			if (before === undefined) delete process.env.REELIX_FFMPEG;
+			else process.env.REELIX_FFMPEG = before;
+			rmSync(dir, { recursive: true, force: true });
+		},
+	};
+}
+
+/** The last "Heard: …" message, its text and its two buttons' callback data. */
+const heard = (tg: FakeTelegram) => {
+	const m = tg.sent("sendMessage").filter((c) => /^Heard: /.test(c.body.text)).at(-1)!.body;
+	return { text: m.text as string, send: m.reply_markup.inline_keyboard[0][0].callback_data as string, discard: m.reply_markup.inline_keyboard[1][0].callback_data as string, labels: m.reply_markup.inline_keyboard.map((r: any) => r[0].text) };
+};
+
+test("voice never answers for the owner: a voice reply to a question or a notice answers neither", async () => {
+	const { t, tg, speech, stop } = await startWithVoice();
+	try {
+		tg.message(OWNER, "hi");
+		await until("the message", () => t.conversation.received.length === 1);
+		const thread = threadOf(t);
+		t.conversation.ask(thread, { id: "q_1", question: "Delete season 1?", kind: "choice", options: ["Yes", "No"] });
+		await until("the question", () => tg.sent("sendMessage").some((c) => c.body.text === "Delete season 1?"));
+		// The question is the bot's first message: 100.
+		tg.voice(OWNER, "v1", { extra: { reply_to_message: { message_id: 100, chat: { id: OWNER, type: "private" }, date: 0 }, text: undefined } });
+		await until("the words offered", () => tg.sent("sendMessage").some((c) => /^Heard: /.test(c.body.text)));
+		assert.equal(t.conversation.answers.length, 0, "the question is not answered");
+		assert.equal(speech.requests.length, 1);
+
+		const notice = addInbox(t.app, { kind: "verification", title: "Type the code" });
+		await until("the delivery", () => deliveries(t, notice.id)[0]?.state === "sent");
+		tg.voice(OWNER, "v2", { extra: { reply_to_message: { message_id: Number(deliveries(t, notice.id)[0]!.ref), chat: { id: OWNER, type: "private" }, date: 0 } } });
+		await until("the second words", () => tg.sent("sendMessage").filter((c) => /^Heard: /.test(c.body.text)).length === 2);
+		assert.equal(getInbox(t.app, notice.id)!.status, "open", "the notice is not answered");
+		assert.equal(t.conversation.received.length, 1, "nothing reached the agent");
+	} finally {
+		await stop();
+	}
+});
+
+test("a voice message comes back as \"Heard: …\" with Send and Discard; Send waits while a question is open", async () => {
+	const { t, tg, stop } = await startWithVoice();
+	try {
+		tg.message(OWNER, "hi");
+		await until("the message", () => t.conversation.received.length === 1);
+		const thread = threadOf(t);
+		tg.voice(OWNER, "v1");
+		await until("the words offered", () => tg.sent("sendMessage").some((c) => /^Heard: /.test(c.body.text)));
+		const h = heard(tg);
+		assert.equal(h.text, "Heard: delete the old season");
+		assert.deepEqual(h.labels, ["Send", "Discard"]);
+		assert.equal(tg.calls.filter((c) => c.method === "file").length, 1, "the owner's voice message was fetched");
+
+		t.conversation.ask(thread, { id: "q_1", question: "Which season?", kind: "choice", options: ["1", "2"] });
+		await until("the question", () => tg.sent("sendMessage").some((c) => c.body.text === "Which season?"));
+		tg.press(OWNER, h.send);
+		await until("the refusal", () => tg.sent("answerCallbackQuery").some((c) => /A question is waiting/.test(c.body.text)));
+		assert.equal(t.conversation.received.length, 1, "not sent while the question waits");
+		assert.equal(t.conversation.answers.length, 0, "and it did not answer it");
+
+		tg.press(OWNER, "q|q_1|1");
+		await until("the answer", () => t.conversation.answers.length === 1);
+		tg.press(OWNER, h.send, { message_id: 200, text: h.text });
+		await until("sent", () => t.conversation.received.length === 2);
+		assert.deepEqual([t.conversation.received[1]!.text, t.conversation.received[1]!.by, t.conversation.received[1]!.from], ["delete the old season", "channel:telegram", "telegram"]);
+		await until("the edit", () => tg.sent("editMessageText").some((c) => c.body.text === "Heard: delete the old season\n\n✓ Sent"));
+		tg.press(OWNER, h.send);
+		await until("closed", () => tg.sent("answerCallbackQuery").some((c) => /closed/.test(c.body.text)));
+		assert.equal(t.conversation.received.length, 2, "Send works once");
+
+		tg.voice(OWNER, "v2");
+		await until("the second words", () => tg.sent("sendMessage").filter((c) => /^Heard: /.test(c.body.text)).length === 2);
+		tg.press(OWNER, heard(tg).discard);
+		await until("discarded", () => tg.sent("answerCallbackQuery").some((c) => c.body.text === "Discarded"));
+		tg.press(OWNER, heard(tg).send);
+		await until("gone", () => tg.sent("answerCallbackQuery").filter((c) => /closed/.test(c.body.text)).length === 2);
+		assert.equal(t.conversation.received.length, 2, "discarded words are gone");
+		assert.equal(t.info("telegram").failures, 0);
+	} finally {
+		await stop();
+	}
+});
+
+test("a question that opens after Send was pressed is still not answered by the words heard", async () => {
+	const { t, tg, stop } = await startWithVoice();
+	try {
+		tg.message(OWNER, "hi");
+		await until("the message", () => t.conversation.received.length === 1);
+		const thread = threadOf(t);
+		tg.voice(OWNER, "v1");
+		await until("the words offered", () => tg.sent("sendMessage").some((c) => /^Heard: /.test(c.body.text)));
+		const h = heard(tg);
+		t.conversation.ask(thread, { id: "q_1", question: "Delete it?", kind: "choice", options: ["Yes", "No"] });
+		await until("the question", () => tg.sent("sendMessage").some((c) => c.body.text === "Delete it?"));
+		// Whoever looks before sending sees no question: it opens between the look and the send.
+		const host = (t.manager as any).chat.host;
+		const look = host.pendingQuestion;
+		host.pendingQuestion = () => undefined;
+		tg.press(OWNER, h.send);
+		await until("the refusal", () => tg.sent("answerCallbackQuery").some((c) => /A question is waiting/.test(c.body.text)));
+		host.pendingQuestion = look;
+		assert.equal(t.conversation.received.length, 1, "not sent");
+		assert.equal(t.conversation.answers.length, 0, "and the question is not answered");
+		// The words still wait: after the question is answered with its button, Send works.
+		tg.press(OWNER, "q|q_1|0");
+		await until("the answer", () => t.conversation.answers.length === 1);
+		tg.press(OWNER, h.send);
+		await until("sent", () => t.conversation.received.length === 2);
+	} finally {
+		await stop();
+	}
+});
+
+test("voice limits: over 60 seconds or 1 MB nothing is fetched; a file larger than Telegram said stops at 1 MB", async () => {
+	const { t, tg, speech, stop } = await startWithVoice();
+	try {
+		tg.voice(OWNER, "long", { duration: 61 });
+		tg.voice(OWNER, "big", { told: 1024 * 1024 + 1 });
+		await until("two refusals", () => tg.sent("sendMessage").filter((c) => /too long: at most 60 seconds/.test(c.body.text)).length === 2);
+		assert.equal(tg.sent("getFile").length, 0, "nothing fetched");
+		tg.voice(OWNER, "liar", { bytes: new Uint8Array(1024 * 1024 + 10), told: 1000 });
+		await until("the third refusal", () => tg.sent("sendMessage").filter((c) => /too long/.test(c.body.text)).length === 3);
+		assert.equal(speech.requests.length, 0, "nothing reached the speech service");
+		tg.voice(STRANGER, "stranger");
+		await settle();
+		assert.equal(tg.sent("getFile").length, 1, "a stranger's voice message is never fetched");
+		assert.equal(t.conversation.received.length, 0);
+	} finally {
+		await stop();
+	}
+});
+
+test("without a speech service, a voice message is answered with where to set one up", async () => {
+	const { t, tg, stop } = await startWithVoice({ speech: false });
+	try {
+		tg.voice(OWNER, "v1");
+		await until("the pointer", () => tg.sent("sendMessage").some((c) => /need a speech service: set one up in Settings → Plugins → speech-api/.test(c.body.text)));
+		assert.equal(t.conversation.received.length, 0);
 	} finally {
 		await stop();
 	}

@@ -24,7 +24,8 @@ export function ProposalCard({ id }: { id: string }) {
 	if (isLoading) return <Spinner />;
 	if (error || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
 	const open = data.status === "open";
-	const ticked = data.steps.map((_, i) => i).filter((i) => !unticked.has(i));
+	// Steps a standing approval already ran are done: the owner decides on the rest.
+	const ticked = data.steps.map((_, i) => i).filter((i) => !unticked.has(i) && !data.steps[i]!.result);
 	const destructive = ticked.filter((i) => data.steps[i]!.effect === "destructive").length;
 	const decide = async (approve: boolean) => {
 		setBusy(approve ? "approve" : "decline");
@@ -45,7 +46,7 @@ export function ProposalCard({ id }: { id: string }) {
 			<ul className="space-y-1">
 				{data.steps.map((s, i) => (
 					<li key={i} className={cn("flex items-start gap-2 rounded-md bg-surface px-2.5 py-1.5 text-sm", open && unticked.has(i) && "opacity-60")}>
-						{open && (
+						{open && !s.result && (
 							<input
 								type="checkbox"
 								className="mt-1 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
@@ -67,6 +68,7 @@ export function ProposalCard({ id }: { id: string }) {
 									{s.result.text && <span className="break-words text-muted-foreground">{s.result.text}</span>}
 								</p>
 							)}
+							{s.standing && <p className="mt-0.5 text-xs text-muted-foreground">{t("proposal.standing", { words: s.standing.words })}</p>}
 						</div>
 						{s.effect === "destructive" && <Badge tone="warning">{t("proposal.destructive")}</Badge>}
 					</li>

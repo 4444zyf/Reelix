@@ -235,6 +235,8 @@ export type Transfer = {
 	/** Absent when undefined or infinite. */
 	ratio?: number;
 	seedingSeconds?: number;
+	/** Bytes uploaded over the transfer's life, as the client counts them; absent when unknown. */
+	uploaded?: number;
 	/** A tracker's message does not change the state; a local failure is also `state: "error"`. */
 	problem?: { kind: "tracker" | "local"; message: string };
 };
@@ -273,6 +275,11 @@ export type Downloader = {
 	stop(ids: string[], call: Call): Promise<void>;
 	remove(ids: string[], o: { deleteFiles: boolean }, call: Call): Promise<void>;
 	addMark(ids: string[], mark: string, call: Call): Promise<void>;
+	/**
+	 * Cap each transfer's upload at `bytesPerSecond` (0: no cap), then read the caps back: one per id, in order, as now in
+	 * force (0: none). The tracker strategy holds torrents only through a client that has it while a cap is set.
+	 */
+	setUploadLimit?(ids: string[], bytesPerSecond: number, call: Call): Promise<number[]>;
 	/** Bytes free at `defaultFolder`; undefined when unknown. */
 	freeSpace(call: Call): Promise<number | undefined>;
 	/** As the client names it. */
@@ -294,6 +301,11 @@ export type ServerItemsQuery = {
 	/** `lastPlayed`: the most recently played first. */
 	sort?: "lastPlayed";
 	limit?: number;
+	/**
+	 * The answer must be every item that matches. A provider throws when the server has more than it returned, or
+	 * cannot say that it has no more: the caller decides on what is absent from the answer.
+	 */
+	whole?: boolean;
 };
 
 /** For a show, `episodesPlayed` and `lastPlayedAt` are about its episodes. */
@@ -312,6 +324,26 @@ export type ServerItem = {
 };
 
 export type ServerEpisode = { id: string; showId: string; season: number; episode: number };
+
+/**
+ * One playback session of the server (docs/watch-along.md §3.2). Sessions with nothing playing are left out; the
+ * device, the client and the network address never cross the seam. `path`: the file of the version being played, as
+ * the server names it, when it can be told. `reportedAt`: when the player last reported, when the server knows.
+ */
+export type ServerPlaying = {
+	sessionId: string;
+	userId: string;
+	itemId: string;
+	kind: "movie" | "episode";
+	showId?: string;
+	season?: number;
+	episode?: number;
+	path?: string;
+	positionS: number;
+	reportedAt?: string;
+	durationS?: number;
+	paused: boolean;
+};
 
 /**
  * A media server. Rules every provider follows (checked by the conformance suite): an empty list of changed
@@ -335,6 +367,8 @@ export type MediaServer = {
 	episodes(o: { userId: string; showId: string }, call: Call): Promise<ServerEpisode[]>;
 	/** The next episode to watch of each show the user has started. */
 	nextUp(userId: string, call: Call): Promise<ServerEpisode[]>;
+	/** What every user is playing now (docs/watch-along.md §3.2), read when asked. */
+	playing?(call: Call): Promise<ServerPlaying[]>;
 };
 
 // ---------------------------------------------------------------- reelix:player@1 (§7.9)
@@ -436,6 +470,60 @@ export type Translator = {
 	translate(job: TranslateJob, call: Call): Promise<TranslateResult | Outcome>;
 };
 
+// ---------------------------------------------------------------- reelix:speech@1 (§7.13)
+
+/**
+ * Listening (docs/voice.md §4.1): 16 kHz mono 16-bit WAV in, the words heard out. `language`: the owner's, as a hint,
+ * never a restriction. A service that cannot listen now answers with an outcome.
+ */
+export type Speech = {
+	id: string;
+	label: string;
+	listen(audio: Uint8Array, o: { language?: string }, call: Call): Promise<{ text: string } | Outcome>;
+};
+
+/** What a WAV file holds, from its header; undefined when it is not a plain PCM WAV. `seconds`: how long it plays. */
+export function wavInfo(bytes: Uint8Array): { sampleRate: number; channels: number; bits: number; seconds: number } | undefined {
+	const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+	if (bytes.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return undefined;
+	let format: { channels: number; sampleRate: number; bits: number } | undefined;
+	for (let at = 12; at + 8 <= bytes.length; ) {
+		const size = v.getUint32(at + 4, true);
+		if (tag(at) === "fmt " && size >= 16 && at + 24 <= bytes.length) {
+			if (v.getUint16(at + 8, true) !== 1) return undefined; // PCM only
+			format = { channels: v.getUint16(at + 10, true), sampleRate: v.getUint32(at + 12, true), bits: v.getUint16(at + 22, true) };
+		} else if (tag(at) === "data") {
+			if (!format || !format.channels || !format.sampleRate || !format.bits) return undefined;
+			const length = Math.min(size, bytes.length - at - 8);
+			return { ...format, seconds: length / (format.sampleRate * format.channels * (format.bits / 8)) };
+		}
+		at += 8 + size + (size % 2);
+	}
+	return undefined;
+}
+
+/** 16-bit mono PCM samples as a WAV file. */
+export function pcmWav(samples: Int16Array, sampleRate = 16_000): Uint8Array {
+	const out = new Uint8Array(44 + samples.length * 2);
+	const v = new DataView(out.buffer);
+	const put = (at: number, text: string) => [...text].forEach((c, i) => (out[at + i] = c.charCodeAt(0)));
+	put(0, "RIFF");
+	v.setUint32(4, 36 + samples.length * 2, true);
+	put(8, "WAVEfmt ");
+	v.setUint32(16, 16, true);
+	v.setUint16(20, 1, true);
+	v.setUint16(22, 1, true);
+	v.setUint32(24, sampleRate, true);
+	v.setUint32(28, sampleRate * 2, true);
+	v.setUint16(32, 2, true);
+	v.setUint16(34, 16, true);
+	put(36, "data");
+	v.setUint32(40, samples.length * 2, true);
+	samples.forEach((x, i) => v.setInt16(44 + i * 2, x, true));
+	return out;
+}
+
 // ---------------------------------------------------------------- reelix:browser@1 (§7.12)
 
 /** An element of a page: a `ref` from the page's snapshot, its visible text, a CSS selector, or a point on the page. */
@@ -482,6 +570,7 @@ export type SeamContracts = {
 	"reelix:metadata.source@1": MetadataSource;
 	"reelix:trends.source@1": TrendsSource;
 	"reelix:translator@1": Translator;
+	"reelix:speech@1": Speech;
 	"reelix:browser@1": Browser;
 };
 

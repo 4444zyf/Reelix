@@ -394,6 +394,261 @@ const MIGRATIONS: string[] = [
 		fetched_at TEXT NOT NULL,
 		PRIMARY KEY (tmdb_id, season, language)
 	);`,
+	// 16: standing approvals (docs/standing-approvals.md): the owner's yes in advance to one kind of action by one plugin, and each use
+	`
+	CREATE TABLE standing_approvals (
+		id TEXT PRIMARY KEY,                -- sa_…
+		plugin TEXT NOT NULL,
+		operation TEXT NOT NULL,            -- download.remove
+		where_json TEXT NOT NULL,           -- [{ fact, is, value }], all must hold
+		per_day INTEGER NOT NULL,
+		bytes_per_day INTEGER NOT NULL,
+		days INTEGER NOT NULL,              -- how long it lasts once approved
+		expires_at TEXT,                    -- set when approved
+		state TEXT NOT NULL,                -- draft | active | paused | revoked | expired
+		words TEXT NOT NULL,                -- the owner's sentence, a label only
+		plugin_hash TEXT,                   -- the plugin's approved hash when the owner approved (NULL: shipped with Reelix)
+		why TEXT,                           -- why it was paused or ended
+		drafted_by TEXT NOT NULL,
+		approved_by TEXT,
+		approved_at TEXT,
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE standing_uses (
+		id INTEGER PRIMARY KEY,
+		rule TEXT NOT NULL,
+		action INTEGER NOT NULL,            -- the ledger row
+		at TEXT NOT NULL,
+		day TEXT NOT NULL,                  -- the local date the limits count in
+		facts_json TEXT NOT NULL,
+		bytes INTEGER NOT NULL
+	);
+	CREATE INDEX standing_uses_rule ON standing_uses(rule, day);
+	CREATE INDEX standing_uses_action ON standing_uses(action);
+	`,
+	// 17: the weekly programme (docs/weekly-programme.md): one issue per programme day, its facts and the checked commentary
+	`
+	CREATE TABLE programmes (
+		id TEXT PRIMARY KEY,                -- the issue's key: the date of its programme day, "2026-12-06"
+		number INTEGER NOT NULL,            -- No. 1, 2, 3 …
+		made_at TEXT NOT NULL,
+		language TEXT NOT NULL,             -- the language the commentary was written in
+		facts_json TEXT NOT NULL,           -- gathered by code, with title ids; no paths
+		prose_json TEXT,                    -- the model's headline, lead and why after the checks; NULL without a model
+		model TEXT,
+		inbox_id TEXT,                      -- set once: an issue is announced once
+		remade INTEGER NOT NULL DEFAULT 0
+	);
+	`,
+	// 18: watch-along (docs/watch-along.md §6): a summary of each episode, made from that episode's own subtitle only
+	`
+	CREATE TABLE episode_recaps (
+		title_id TEXT NOT NULL,
+		season INTEGER NOT NULL,
+		episode INTEGER NOT NULL,
+		language TEXT NOT NULL,             -- the owner's language it is written in
+		subtitle_hash TEXT NOT NULL,        -- the subtitle it was made from: a changed one makes a new summary
+		text TEXT NOT NULL,
+		model TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (title_id, season, episode, language, subtitle_hash)
+	);
+	`,
+	// 19: the collection curator (docs/collection-curator.md §4.1): what the shelf lacks and what nobody watches, and the owner's "not interested"
+	`
+	CREATE TABLE curator_findings (
+		key TEXT PRIMARY KEY,               -- "collection:10:1895"; a wider dismissal is "dismiss:collection:10"
+		kind TEXT NOT NULL,                 -- collection_gap | maker_gap | season_gap | cull
+		title_id TEXT NOT NULL,             -- the title to get or remove
+		facts_json TEXT NOT NULL,           -- what the card shows; no paths
+		state TEXT NOT NULL,                -- candidate | shown | dismissed | done
+		why TEXT,                           -- the model's sentence
+		why_language TEXT,                  -- the language it was written in
+		first_seen TEXT NOT NULL,
+		shown_at TEXT,
+		closed_at TEXT
+	);
+	`,
+	// 20: Reelix as an MCP server (docs/mcp-server.md §4.4, §5): other agents' clients, each call they made, and each ask
+	`
+	CREATE TABLE mcp_clients (
+		id TEXT PRIMARY KEY,                -- mc_…
+		name TEXT NOT NULL,
+		kind TEXT NOT NULL,                 -- claude_code | other
+		token_hash TEXT NOT NULL UNIQUE,    -- SHA-256 of the token, which is shown once and kept nowhere
+		may_ask INTEGER NOT NULL DEFAULT 0,
+		may_download INTEGER NOT NULL DEFAULT 0,
+		limits_json TEXT NOT NULL,          -- { asks_per_day, downloads_per_day, tokens_per_day, usd_per_day }
+		created_at TEXT NOT NULL,
+		last_used_at TEXT,
+		revoked_at TEXT
+	);
+	CREATE TABLE mcp_calls (
+		id INTEGER PRIMARY KEY,
+		client TEXT NOT NULL,
+		tool TEXT NOT NULL,
+		at TEXT NOT NULL,
+		duration_ms INTEGER NOT NULL,
+		outcome TEXT NOT NULL,              -- ok | error | refused
+		words TEXT NOT NULL                 -- the input, redacted, 2,000 characters at most; kept 30 days
+	);
+	CREATE INDEX mcp_calls_client ON mcp_calls(client, at);
+	CREATE INDEX mcp_calls_at ON mcp_calls(at);
+	CREATE TABLE mcp_asks (
+		run TEXT PRIMARY KEY,               -- the job run, and the handle the client holds
+		client TEXT NOT NULL,
+		request_id TEXT NOT NULL,           -- the client's own: the same one answers with the same handle for 7 days
+		tool_calls INTEGER NOT NULL DEFAULT 0,
+		work_ms INTEGER NOT NULL DEFAULT 0, -- time spent working; parked time does not count
+		created_at TEXT NOT NULL,
+		UNIQUE (client, request_id)
+	);
+	`,
+	// 21: film night (docs/film-night.md §3): a plan, its films, one invitation per guest with its ballot, and each attempt to fetch a film
+	`
+	CREATE TABLE film_nights (
+		id TEXT PRIMARY KEY,                -- fn_…
+		sentence TEXT NOT NULL,             -- the owner's words, a label only
+		wishes TEXT,                        -- wishes in words, for the agent's picking
+		starts_at TEXT NOT NULL,            -- the evening
+		closes_at TEXT NOT NULL,            -- the end of voting
+		guests INTEGER NOT NULL,            -- people, the owner included
+		limits_json TEXT NOT NULL,          -- { max_minutes?, exclude_genres? }: checked by code
+		pool_json TEXT NOT NULL,            -- the candidates code offered; a pick must be one of them
+		left_out_json TEXT NOT NULL,        -- what the limits dropped, counted by reason
+		state TEXT NOT NULL,                -- draft | voting | decided | ready | done | cancelled
+		revision INTEGER NOT NULL DEFAULT 0,
+		order_json TEXT,                    -- the count's order of positions, once decided
+		count_json TEXT,                    -- aggregate result, kept after individual ballots are deleted
+		nobody_voted INTEGER,
+		current INTEGER,                    -- the position being made ready
+		why TEXT,                           -- why nothing will be ready, or why it was cancelled
+		notified_json TEXT NOT NULL DEFAULT '{}',
+		thread_id TEXT,
+		created_at TEXT NOT NULL,
+		opened_at TEXT,
+		decided_at TEXT,
+		ended_at TEXT
+	);
+	CREATE TABLE film_night_candidates (
+		plan TEXT NOT NULL,
+		position INTEGER NOT NULL,          -- 1 to 3, then reserves 4 and 5
+		title_id TEXT NOT NULL,
+		reason TEXT NOT NULL,               -- the agent's sentence, for the owner only
+		by_owner INTEGER NOT NULL DEFAULT 0,
+		breaks_json TEXT NOT NULL DEFAULT '[]', -- the exact limits a film the owner named breaks
+		owned INTEGER NOT NULL,
+		available TEXT NOT NULL,            -- yes | no | unknown | owned
+		available_note TEXT,
+		facts_json TEXT,                    -- TMDB's facts in en, zh, fr, ru, stored when voting opens: all a guest sees
+		PRIMARY KEY (plan, position)
+	);
+	CREATE TABLE film_night_invites (
+		plan TEXT NOT NULL,
+		number INTEGER NOT NULL,            -- 0 is the owner's own ballot, which has no token
+		token_hash TEXT UNIQUE,             -- SHA-256 of the token; the token is kept nowhere
+		name TEXT,                          -- outside text, at most 24 characters
+		ticks_json TEXT,
+		favourite INTEGER,
+		cast_at TEXT,
+		changed_at TEXT,
+		PRIMARY KEY (plan, number)
+	);
+	CREATE TABLE film_night_attempts (
+		id INTEGER PRIMARY KEY,
+		plan TEXT NOT NULL,
+		position INTEGER NOT NULL,
+		title_id TEXT NOT NULL,
+		state TEXT NOT NULL,                -- choosing | downloading | filed | gave_up
+		job_run_id TEXT,
+		hash TEXT,
+		why TEXT,
+		created_at TEXT NOT NULL,
+		ended_at TEXT,
+		UNIQUE (plan, position)
+	);
+	CREATE INDEX film_night_attempts_hash ON film_night_attempts (hash) WHERE hash IS NOT NULL;
+	`,
+	// 22: the tracker strategy (docs/tracker-strategy.md): each site's switch, plans and their fixed steps, and the torrents it holds
+	`
+	CREATE TABLE strategy_sites (
+		site TEXT PRIMARY KEY,              -- the tracker's origin
+		enabled INTEGER NOT NULL DEFAULT 0, -- the owner's switch
+		tripped_json TEXT,                  -- why the tripwire switched it off (§5.3); NULL: it did not
+		updated_at TEXT NOT NULL
+	);
+	CREATE TABLE strategy_plans (
+		id TEXT PRIMARY KEY,                -- sp_…
+		kind TEXT NOT NULL,                 -- seed | release
+		site TEXT,                          -- a seed plan's site
+		facts_json TEXT NOT NULL,           -- what its card shows besides the steps: the goal, the figures, the expected gain
+		state TEXT NOT NULL,                -- open | approved | declined | withdrawn | expired
+		inbox_id TEXT,
+		created_by TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		decided_by TEXT,
+		decided_at TEXT
+	);
+	CREATE TABLE strategy_steps (
+		id TEXT PRIMARY KEY,                -- ss_…
+		plan TEXT NOT NULL REFERENCES strategy_plans(id),
+		n INTEGER NOT NULL,                 -- its place on the card, from 1
+		site TEXT,
+		torrent_id TEXT,                    -- the site's own id of the torrent (seed steps)
+		hash TEXT,                          -- the held torrent (release steps)
+		name TEXT NOT NULL,
+		size INTEGER NOT NULL,              -- bytes: as the page said (seed), as held (release)
+		free_until TEXT,
+		hnr INTEGER NOT NULL DEFAULT 0,
+		card_version INTEGER,
+		min_seed_hours REAL,
+		within_days REAL,
+		required_hours REAL,
+		why TEXT,
+		expires_at TEXT,
+		state TEXT NOT NULL,                -- offered | approved | unticked | declined | used | cancelled | expired | withdrawn
+		outcome TEXT,                       -- what using it did
+		used_at TEXT
+	);
+	CREATE INDEX strategy_steps_plan ON strategy_steps(plan, n);
+	CREATE TABLE strategy_torrents (
+		downloader TEXT NOT NULL,
+		hash TEXT NOT NULL,
+		site TEXT NOT NULL,
+		torrent_id TEXT NOT NULL,
+		step TEXT NOT NULL,
+		name TEXT NOT NULL,
+		size INTEGER NOT NULL,              -- bytes, from the .torrent
+		state TEXT NOT NULL,                -- adding | downloading | stopped | seeding | missing | removed
+		stop_wanted INTEGER NOT NULL DEFAULT 0,
+		stop_why TEXT,
+		stop_confirmed_at TEXT,
+		free_until TEXT,
+		hnr INTEGER NOT NULL DEFAULT 0,
+		min_seed_hours REAL NOT NULL,
+		within_days REAL NOT NULL,
+		required_hours REAL NOT NULL,
+		upload_limit INTEGER,               -- bytes per second, as read back from the downloader
+		uploaded INTEGER NOT NULL DEFAULT 0,
+		uploaded_at TEXT,                   -- when uploaded last grew
+		seeded_s INTEGER NOT NULL DEFAULT 0,
+		site_hours REAL,                    -- the site's own record of its seeding, where it shows one
+		warned_json TEXT NOT NULL DEFAULT '{}', -- notices already sent about it
+		added_at TEXT NOT NULL,
+		started_at TEXT,
+		done_at TEXT,
+		removed_at TEXT,
+		PRIMARY KEY (downloader, hash)
+	);
+	CREATE INDEX strategy_torrents_hash ON strategy_torrents(hash);
+	`,
+	// 23: a scheduled run keeps the time it was due, and an issue of the weekly programme has one Inbox item, whoever asks twice (docs/weekly-programme.md §4.3)
+	`
+	ALTER TABLE job_runs ADD COLUMN due_at TEXT;
+	DELETE FROM inbox WHERE json_extract(payload_json, '$.programme') IS NOT NULL
+		AND rowid NOT IN (SELECT MIN(rowid) FROM inbox WHERE json_extract(payload_json, '$.programme') IS NOT NULL GROUP BY json_extract(payload_json, '$.programme'));
+	CREATE UNIQUE INDEX inbox_programme ON inbox (json_extract(payload_json, '$.programme')) WHERE json_extract(payload_json, '$.programme') IS NOT NULL;
+	`,
 ];
 
 export function openDb(path: string): Db {

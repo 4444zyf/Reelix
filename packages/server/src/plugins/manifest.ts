@@ -75,8 +75,17 @@ function stringList(value: unknown, key: string): string[] {
 	return value;
 }
 
+/** Core operations a plugin runs. Never a standing approval's own: a plugin cannot see or change them (docs/standing-approvals.md §8.1). */
+function runList(value: unknown): string[] {
+	const runs = stringList(value, "uses.runs");
+	const standing = runs.find((r) => r.startsWith("standing."));
+	if (standing) throw new Error(`reelix.uses.runs: ${standing} is the owner's; a plugin can never run a standing.* operation`);
+	return runs;
+}
+
 /** A secret in `uses.secrets`, with its flags filled in. */
-export type SecretDeclaration = { name: string; managed: boolean; required: boolean; per?: string };
+/** `origin`: the setting holding the address the secret is sent to; changing that address's origin clears it (docs/plugins.md §12.2). */
+export type SecretDeclaration = { name: string; managed: boolean; required: boolean; per?: string; origin?: string };
 
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
@@ -85,10 +94,11 @@ function secretList(value: unknown): SecretDeclaration[] {
 	if (!Array.isArray(value)) throw new Error("reelix.uses.secrets must be a list");
 	const out = value.map((v): SecretDeclaration => {
 		if (typeof v === "string") v = { name: v };
-		if (!isObject(v) || typeof v.name !== "string" || !SECRET_NAME.test(v.name)) throw new Error("reelix.uses.secrets: each entry is a name (lowercase letters, digits, _) or { name, managed, required, per }");
+		if (!isObject(v) || typeof v.name !== "string" || !SECRET_NAME.test(v.name)) throw new Error("reelix.uses.secrets: each entry is a name (lowercase letters, digits, _) or { name, managed, required, per, origin }");
 		if (v.per !== undefined && (typeof v.per !== "string" || !SECRET_NAME.test(v.per))) throw new Error(`reelix.uses.secrets: "per" of ${v.name} must name a list setting`);
 		if (v.managed === true && v.required === true) throw new Error(`reelix.uses.secrets: ${v.name} cannot be both managed and required`);
-		return { name: v.name, managed: v.managed === true, required: v.required === true, ...(v.per ? { per: v.per as string } : {}) };
+		if (v.origin !== undefined && (typeof v.origin !== "string" || !SECRET_NAME.test(v.origin) || v.per !== undefined || v.managed === true)) throw new Error(`reelix.uses.secrets: "origin" of ${v.name} must name a setting holding an address, for a secret the owner types that is not per entry`);
+		return { name: v.name, managed: v.managed === true, required: v.required === true, ...(v.per ? { per: v.per as string } : {}), ...(v.origin ? { origin: v.origin as string } : {}) };
 	});
 	const names = out.map((s) => s.name);
 	if (new Set(names).size !== names.length) throw new Error("reelix.uses.secrets: a name appears twice");
@@ -343,7 +353,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>, bu
 			tools,
 			jobs: stringList(uses.jobs, "uses.jobs"),
 			events: foreignNames(stringList(uses.events, "uses.events"), "uses.events", r.id, plugins, PLUGIN_EVENTS, PLUGIN_EVENT, "event"),
-			runs: stringList(uses.runs, "uses.runs"),
+			runs: runList(uses.runs),
 			network,
 			secrets: secretList(uses.secrets),
 			agent: uses.agent === true,

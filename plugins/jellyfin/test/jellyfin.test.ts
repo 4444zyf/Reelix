@@ -147,3 +147,35 @@ test("an old data folder moves once: address, public address, whose history, API
 		again.close();
 	}
 });
+
+test("playing (docs/watch-along.md §3.3): each session's item, version, position and report; nothing about the device, idle and music sessions left out", async () => {
+	const w = tempApp();
+	const film = "/data/media/library/Movies/Sintel (2010)/Sintel (2010).mkv";
+	const ep = (v: string) => `/data/media/library/Shows/Severance (2022)/Season 01/Severance - S01E03 - ${v}.mkv`;
+	const jf = await startFakeJellyfin({
+		users: [{ name: "owner", admin: true }, { name: "guest" }],
+		sessions: [
+			{ id: "s1", user: "owner", item: "m45745", type: "Movie", sources: [{ Id: "v1", Path: film }], positionS: 4360.5, checkIn: "2026-12-07T20:41:07.1234567Z", runtimeS: 888 },
+			{ id: "s2", user: "guest", item: "e3", type: "Episode", seriesId: "s95396", season: 1, episode: 3, sources: [{ Id: "a", Path: ep("720p") }, { Id: "b", Path: ep("2160p") }], source: "b", positionS: 60, paused: true },
+			{ id: "s3", user: "owner", item: "e3", type: "Episode", seriesId: "s95396", season: 1, episode: 3, sources: [{ Id: "a", Path: ep("720p") }, { Id: "b", Path: ep("2160p") }], source: "gone", positionS: 10 },
+			{ id: "s4", user: "owner", item: "song", type: "Audio", sources: [{ Id: "x", Path: "/music/a.flac" }], positionS: 3 },
+		],
+	});
+	const t = await startPlugins([PLUGIN], { app: w.app, settings: { jellyfin: { url: jf.url } }, secrets: { "plugins.jellyfin.api_key": jf.apiKey } });
+	try {
+		const p = w.app.seams.provider(SEAM, "jellyfin")!;
+		assert.ok(p.has("playing"));
+		const got = await p.call("playing", []);
+		assert.deepEqual(got, [
+			{ sessionId: "s1", userId: "u1", itemId: "m45745", kind: "movie", path: film, positionS: 4360.5, reportedAt: "2026-12-07T20:41:07.123Z", durationS: 888, paused: false },
+			{ sessionId: "s2", userId: "u2", itemId: "e3", kind: "episode", showId: "s95396", season: 1, episode: 3, path: ep("2160p"), positionS: 60, paused: true },
+			{ sessionId: "s3", userId: "u1", itemId: "e3", kind: "episode", showId: "s95396", season: 1, episode: 3, positionS: 10, paused: false },
+		], "the played version by its media source; none when it cannot be told; no report in the year 1; music and idle sessions left out");
+		assert.ok(!JSON.stringify(got).match(/Infuse|Living room|192\.168/), "no device, client or address crosses the seam");
+		assert.ok(jf.requests.includes("GET /Sessions?activeWithinSeconds=600"));
+	} finally {
+		await t.close();
+		w.app.close();
+		await jf.close();
+	}
+});

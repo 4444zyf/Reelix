@@ -4,11 +4,12 @@ import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type ModelAnswer, OperationError, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
-import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getPath, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
+import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, proposalOutcome, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getPath, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, originatedBy, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
 import type { ChatBridge } from "../chat.ts";
 import { CapReached, type JobContext, type JobRunner, Postpone } from "../jobs.ts";
+import { boundSecret, originOf } from "./bound-secrets.ts";
 import { pluginCheckResult } from "./checks.ts";
-import { type HttpTransport, pluginFetch } from "./http.ts";
+import { type HttpTransport, pluginFetch, pluginHome } from "./http.ts";
 import { type Manifest, type OwnedEventDeclaration, declaredSecret } from "./manifest.ts";
 import type { PiExtensions } from "./pi.ts";
 import type { PluginRoutes } from "./routes.ts";
@@ -81,6 +82,7 @@ export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.secret.get": "uses.secrets",
 	"ctx.secret.set": "uses.secrets",
 	"ctx.http.fetch": "uses.network",
+	"ctx.http.home": "uses.network",
 	"ctx.agent.run": "uses.agent",
 	"ctx.model.complete": "uses.model",
 	"ctx.pi": "uses.pi",
@@ -132,15 +134,6 @@ const BROWSER = "reelix:browser@1";
 const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A picture with a plugin's question (a captcha, a QR code). */
 const IMAGE_LIMIT = 5_000_000;
-/** The origin of an address (`https://example.org`), or nothing when it is not an http(s) address. */
-const originOf = (url: unknown): string | undefined => {
-	try {
-		const u = new URL(String(url));
-		return u.protocol === "https:" || u.protocol === "http:" ? u.origin : undefined;
-	} catch {
-		return undefined;
-	}
-};
 
 /** Only plain data crosses between Reelix and a plugin (§6). */
 const plain = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
@@ -217,7 +210,12 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 		const entry = name.slice(0, name.lastIndexOf("."));
 		return getPath(d.settings, entry + ".url") === trackerAddress(app.config, secretKey(name));
 	};
-	const readSecret = (name: string) => secretAtCurrentAddress(name) ? app.secrets[secretKey(name)] : undefined;
+	const readSecret = (name: string) => {
+		if (!secretAtCurrentAddress(name)) return undefined;
+		// A secret bound to an address is given only for the origin it was saved for, however the address changed.
+		const address = declaredSecret(uses.secrets, name)?.origin;
+		return address ? boundSecret(app, secretKey(name), getPath(d.settings, address), id) : app.secrets[secretKey(name)];
+	};
 
 	/** A profile and secrets for one background turn, checked against what the plugin declared. */
 	const browserGrant = (b: { profile: string; secrets: { name: string; origin: string }[] }): BrowserGrant => {
@@ -310,13 +308,14 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			const kind = jobKind(id, name);
 			jobs.register(kind, async (job) => {
 				if (!scope.open) throw new Postpone(`the plugin ${id} is restarting`, new Date(Date.now() + JOB_RETRY_MS));
-				return currentJob.run(job, () =>
+				// Its own job is the plugin's own work, whoever queued it (docs/standing-approvals.md §6.1).
+				return originatedBy(`plugin:${id}`, () => currentJob.run(job, () =>
 					guarded(`job ${name}`, async () => {
 						const payload = plain(job.payload) as Record<string, unknown>;
 						delete payload.dedupe;
 						return checkJobResult(plain(await run({ id: job.run.id, payload })), uses.agent);
 					}),
-				);
+				));
 			});
 			registered.jobs.push(name);
 			scope.add(() => {
@@ -439,6 +438,8 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				return { id: "", status: "dropped", steps: [] };
 			}
 			const made = await createProposal(app, id, uses.runs, plain(proposal));
+			// Every step ran under a standing approval: it is decided already.
+			if (made.status !== "open") return plain(proposalOutcome(made));
 			return new Promise<ProposalOutcome>((resolve) => {
 				const done = () => app.events.off("event", listen);
 				const listen = (e: { type?: string; id?: string; outcome?: ProposalOutcome }) => {
@@ -512,6 +513,13 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				return async (url, init) => {
 					scope.assertNotClosed();
 					return fetch(url, init);
+				};
+			})(),
+			home: (() => {
+				const home = pluginHome(manifest, d.settings);
+				return async (url: string) => {
+					scope.assertNotClosed();
+					return home(url);
 				};
 			})(),
 		},

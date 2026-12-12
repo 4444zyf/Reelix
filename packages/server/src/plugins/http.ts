@@ -38,7 +38,7 @@ function hostsInValue(v: unknown, out: Set<string>): void {
 }
 
 /** What goes over the wire. Tests replace it; the rules above it stay in force. */
-export type HttpTransport = (req: { url: string; method: string; headers: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal; timeoutMs: number; proxy?: string; checkAddress(address: string): void }) => Promise<{ status: number; headers: Headers; url: string; bytes: Uint8Array }>;
+export type HttpTransport = (req: { url: string; method: string; headers: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal; timeoutMs: number; maxBytes: number; proxy?: string; checkAddress(address: string): void }) => Promise<{ status: number; headers: Headers; url: string; bytes: Uint8Array }>;
 
 export const realTransport: HttpTransport = async (req) => {
 	const host = new URL(req.url).hostname.replace(/^\[|\]$/g, "");
@@ -47,20 +47,44 @@ export const realTransport: HttpTransport = async (req) => {
 	const connection = req.proxy ? undefined : checkedConnection(req.checkAddress);
 	try {
 		const res = await http(req.url, { method: req.method, headers: req.headers, body: req.body, signal: req.signal, timeoutMs: req.timeoutMs, proxy: req.proxy, dispatcher: connection, redirect: "manual" });
-		return { status: res.status, headers: res.headers, url: req.url, bytes: await res.bytes(MAX_RESPONSE_BYTES) };
+		return { status: res.status, headers: res.headers, url: req.url, bytes: await res.bytes(req.maxBytes) };
 	} finally {
 		void connection?.close();
 	}
 };
 
-/** `ctx.http.fetch` of one plugin (docs/plugins.md §11.4). */
-export function pluginFetch(app: Reelix, manifest: Manifest, settings: unknown, transport: HttpTransport) {
+/** The hosts a plugin may reach: those in `uses.network`, and those the owner typed into its `config:` settings. */
+function reach(manifest: Manifest, settings: unknown) {
 	const declared = manifest.uses.network;
 	const configHosts = new Set<string>();
 	for (const entry of declared) if (entry.startsWith("config:")) hostsInValue(entry.slice(7).split(".").reduce<any>((o, k) => o?.[k], settings), configHosts);
-	const ownPorts = () => new Set([String(app.config.web.port), process.env.REELIX_PORT].filter(Boolean));
+	return { configHosts, permitted: (host: string) => configHosts.has(host) || declared.some((d) => d === "*" || d === host || (d.startsWith("*.") && host.endsWith(d.slice(1)))) };
+}
 
-	const permitted = (host: string) => configHosts.has(host) || declared.some((d) => d === "*" || d === host || (d.startsWith("*.") && host.endsWith(d.slice(1))));
+/**
+ * `ctx.http.home` of one plugin: whether an address it may reach is on the home network, by what its name means here
+ * (every address it resolves to is a home address). A name that does not resolve is not.
+ */
+export function pluginHome(manifest: Manifest, settings: unknown) {
+	const { permitted } = reach(manifest, settings);
+	return async function home(url: string): Promise<boolean> {
+		const u = new URL(url);
+		const host = bareHost(u);
+		if (!permitted(host)) throw refused(`${host} is not declared in reelix.uses.network of the plugin ${manifest.id}`);
+		if (isIP(host)) return isHomeAddress(host);
+		try {
+			const all = await lookup(host, { all: true });
+			return all.length > 0 && all.every((a) => isHomeAddress(a.address));
+		} catch {
+			return false;
+		}
+	};
+}
+
+/** `ctx.http.fetch` of one plugin (docs/plugins.md §11.4). */
+export function pluginFetch(app: Reelix, manifest: Manifest, settings: unknown, transport: HttpTransport) {
+	const { configHosts, permitted } = reach(manifest, settings);
+	const ownPorts = () => new Set([String(app.config.web.port), String(app.config.web.guest_port), process.env.REELIX_PORT].filter(Boolean));
 
 	return async function fetch(url: string, init: PluginFetchInit = {}): Promise<PluginFetchResponse> {
 		let current = url;
@@ -74,6 +98,7 @@ export function pluginFetch(app: Reelix, manifest: Manifest, settings: unknown, 
 			const host = bareHost(u);
 			if (!permitted(host)) throw refused(`${host} is not declared in reelix.uses.network of the plugin ${manifest.id}`);
 			const port = u.port || (u.protocol === "https:" ? "443" : "80");
+			const proxy = proxyFor(app.config, init.service ?? manifest.id);
 			const res = await transport({
 				url: current,
 				method,
@@ -81,8 +106,12 @@ export function pluginFetch(app: Reelix, manifest: Manifest, settings: unknown, 
 				body,
 				signal: init.signal,
 				timeoutMs,
-				proxy: proxyFor(app.config, init.service ?? manifest.id),
+				maxBytes: Math.min(init.maxBytes ?? MAX_RESPONSE_BYTES, MAX_RESPONSE_BYTES),
+				proxy,
 				checkAddress(address) {
+					// The rule of a confidential request, at the address this very connection goes to and the proxy it uses.
+					if (init.confidential && !isHomeAddress(address) && u.protocol !== "https:") throw refused(`${host} is outside the home network and the address is not https: nothing was sent`);
+					if (init.confidential && isHomeAddress(address) && proxy) throw refused(`${host} is on the home network but a proxy is set for this plugin: nothing was sent`);
 					if (!isHomeAddress(address)) return;
 					if (!configHosts.has(host)) throw refused(`${host} is on the home network; only a host the owner typed into this plugin's settings may be`);
 					if (ownPorts().has(port)) throw refused(`port ${port} is Reelix's own`);

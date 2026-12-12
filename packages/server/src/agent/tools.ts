@@ -3,7 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, hiddenApprovalInput, newId, planNeedsApproval, pluginDestructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, tr, typedToolsOff } from "@reelix/core";
+import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, tr, typedToolsOff } from "@reelix/core";
+
+/** A film night's operations that are the owner's decision, and those whose result is shown as the plan's card. */
+const FILM_NIGHT_DECISIONS = ["film_night.vote", "film_night.close", "film_night.cancel", "film_night.remove_ballot"];
+const FILM_NIGHT_CARDS = ["film_night.plan", "film_night.propose", "film_night.show", ...FILM_NIGHT_DECISIONS.slice(0, 3)];
 
 /** How long the owner's yes to a hidden release or a setting stays good. */
 const APPROVAL_MS = 60 * 60_000;
@@ -12,7 +16,7 @@ const APPROVAL_MS = 60 * 60_000;
 export type ToolContext = {
 	app: Reelix;
 	threadId: string;
-	kind: "chat" | "job" | "channel" | "setup";
+	kind: "chat" | "job" | "channel" | "setup" | "mcp";
 	actor: string;
 	/** Emit a UI event into the thread's stream (cards, questions). */
 	emit: (e: Record<string, unknown>) => void;
@@ -38,7 +42,7 @@ export function postToInbox(app: Reelix, n: NotifyRequest & { source: string; jo
 	return addInbox(app, { kind: n.kind ?? "notice", title: n.title, body: n.body, options: n.options, image_path: n.image_path, source: n.source, job_run_id: n.jobRunId, payload: { ...(n.payload as object), urgent: n.urgent || n.wait || n.kind === "question" } });
 }
 
-function textResult(text: string, details?: unknown, images: { data: string; mimeType: string }[] = []) {
+export function textResult(text: string, details?: unknown, images: { data: string; mimeType: string }[] = []) {
 	return { content: [{ type: "text" as const, text }, ...images.map((i) => ({ type: "image" as const, ...i }))], details: details ?? {} };
 }
 
@@ -49,13 +53,13 @@ function imageOf(path: string): { data: string; mimeType: string } | undefined {
 	return { data: readFileSync(path).toString("base64"), mimeType };
 }
 
-type ApprovalAsk = { title: string; body: string; request: ApprovalRequest; what: string; again: string; againLater: string };
+export type ApprovalAsk = { title: string; body: string; request: ApprovalRequest; what: string; again: string; againLater: string };
 
 /**
  * Get the owner's approval: in this conversation when it can carry one, else through the Inbox.
  * Returns nothing when approved, otherwise the result the tool ends with.
  */
-async function ownerApproves(tc: ToolContext, signal: AbortSignal | undefined, a: ApprovalAsk) {
+export async function ownerApproves(tc: ToolContext, signal: AbortSignal | undefined, a: ApprovalAsk) {
 	const [yes, no] = APPROVE_OPTIONS(tc.app) as [string, string];
 	if (tc.ask && tc.mayApprove()) {
 		const answer = await tc.ask({ id: newId("q_"), question: `${a.title}\n\n${a.body}`, kind: "choice", options: [yes, no] }, signal);
@@ -64,7 +68,7 @@ async function ownerApproves(tc: ToolContext, signal: AbortSignal | undefined, a
 		return undefined;
 	}
 	const inboxId = await tc.notify({ title: a.title, body: a.body, options: [yes, no], kind: "question", payload: { approval: a.request }, wait: true });
-	if (tc.kind === "job" && tc.park) {
+	if ((tc.kind === "job" || tc.kind === "mcp") && tc.park) {
 		tc.park(inboxId);
 		return textResult(`Asked the owner to approve (Inbox ${inboxId}). This job is now parked: end your turn now. When you are resumed with "${yes}", ${a.again}.`, { inboxId, parked: true });
 	}
@@ -145,10 +149,26 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 				if (refused) return refused;
 			}
 		}
+		// A film night's decisions are the owner's: told to the agent, they are confirmed by the owner first (docs/film-night.md §7).
+		if (FILM_NIGHT_DECISIONS.includes(opName) && !tc.actor.startsWith("owner:")) {
+			const input = prepareInput(tc.app.operations.get(opName)!, params);
+			if (!hasApproval(tc.app, opName, input, tc.actor)) {
+				const what = tr(tc.app, `film_night.decision.${opName.slice("film_night.".length)}`, input as Record<string, unknown>);
+				const refused = await ownerApproves(tc, signal, {
+					title: tr(tc.app, "film_night.approveTitle"),
+					body: what,
+					request: approvalRequest(opName, input, tc.actor, new Date(Date.now() + APPROVAL_MS).toISOString()),
+					what,
+					again: `call reelix with command=${opName} and the same input again`,
+					againLater: `Call reelix with command=${opName} and the same input again once they have approved it.`,
+				});
+				if (refused) return refused;
+			}
+		}
 		const op = tc.app.operations.get(opName);
 		if (op?.plugin && op.effect === "destructive") {
 			const input = prepareInput(op, params);
-			const approval = await pluginDestructiveApproval(op, { app: tc.app, actor: tc.actor, requestId: `${tc.threadId}:${toolCallId}`, signal }, input);
+			const approval = await destructiveApproval(op, { app: tc.app, actor: tc.actor, requestId: `${tc.threadId}:${toolCallId}`, signal }, input);
 			if (approval && !hasApproval(tc.app, opName, input, tc.actor, approval.target)) {
 				const refused = await ownerApproves(tc, signal, {
 					title: tr(tc.app, "ask.approvePluginOperation"),
@@ -164,14 +184,27 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 
 		const r = await runOperation(tc.app, opName, params, { actor: tc.actor, requestId: `${tc.threadId}:${toolCallId}`, signal });
 		const out = r.output as any;
+		// On a chat channel the card is text: the owner approves there only if the channel may approve (docs/standing-approvals.md §1).
+		if (opName === "standing.draft" && tc.kind === "channel") return textResult(`${r.text}\n${await approveOnChannel(tc, out, signal)}`, { op: opName, output: out, actionId: r.actionId });
 		const images = out && typeof out === "object" && typeof out.frame === "string" ? [imageOf(out.frame)].filter((x): x is { data: string; mimeType: string } => !!x) : [];
 		// A plugin's card is built now, so the conversation keeps it after the plugin is gone (§12.3).
 		// The downloads card says whose downloads it lists, live and in the reloaded history (it is kept with the result).
-		const card = opName === "download.status" ? { kind: "downloads", downloads: out, title: scope, one: !!(params as { hash?: string }).hash } : pluginCard(tc.app, opName, out);
+		const card = FILM_NIGHT_CARDS.includes(opName) ? { kind: "film_night", id: out?.plan?.id ?? out?.id } : opName === "download.status" ? { kind: "downloads", downloads: out, title: scope, one: !!(params as { hash?: string }).hash } : opName === "watch.ask" ? { kind: "watch", answer: out } : pluginCard(tc.app, opName, out);
 		return textResult(r.text + (r.repeated ? "\n(This exact request already ran; this is its recorded result.)" : ""), { op: opName, output: out, actionId: r.actionId, card }, images);
 	} catch (e) {
 		throw new Error(tc.app.redact(errorMessage(e)));
 	}
+}
+
+/** Ask the owner to approve a drafted standing approval in a channel's conversation; their yes there makes it active. */
+async function approveOnChannel(tc: ToolContext, o: { rule: StandingRule; matches: StandingMatches }, signal?: AbortSignal): Promise<string> {
+	if (!tc.ask || !tc.mayApprove()) return "This channel may not approve: tell the owner to approve it in the web app, Settings → Standing approvals.";
+	const [yes, no] = APPROVE_OPTIONS(tc.app) as [string, string];
+	const matches = o.matches.allowed ? tr(tc.app, "standing.matches", { count: o.matches.allowed, size: humanBytes(o.matches.bytes) }) : tr(tc.app, "standing.noMatches");
+	const answer = await tc.ask({ id: newId("q_"), question: tr(tc.app, "standing.approveQuestion", { restatement: o.rule.restatement, matches }), kind: "choice", options: [yes, no] }, signal);
+	if (answer.value !== yes) return "The owner did not approve it; it stays a draft and allows nothing.";
+	await runOperation(tc.app, "standing.approve", { id: o.rule.id }, { actor: answer.by });
+	return "The owner approved it: it is active now.";
 }
 
 /** Typed tools generated from the registry (§4.2), plus show / ask / notify / reelix. */

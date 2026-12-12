@@ -1,0 +1,105 @@
+{
+	"starts": "Starts at {{time}}",
+	"recordActivity": "View in Activity",
+	"continuePrompt": "Continue planning Film Night {{id}} in chat. Help me find a film that will be ready in time.",
+	"title": "Film night",
+	"heading": "Film night, {{date}}",
+	"open": "Open the film night",
+	"failed": "That did not work",
+	"record": "What was done",
+	"cancelled": "Cancelled. {{why}}",
+	"done": "The evening is over.",
+	"swapPrompt": "Swap {{name}} on film night {{id}} for another film.",
+	"trends": {
+		"plan": "Plan a film night",
+		"draft": "Plan a film night: Friday at 20:00, four of us, under two hours, "
+	},
+	"voting": {
+		"closing": "closing now",
+		"cast": "{{cast}} of {{all}} ballots in",
+		"closes": "voting closes {{closes}} ({{left}})",
+		"who": "Voted:",
+		"guest": "guest {{number}}",
+		"invitation": "Invitation {{number}}",
+		"voted": "voted",
+		"notVoted": "not yet",
+		"clear": "Clear",
+		"clearNamed": "Clear the ballot of invitation {{number}}",
+		"leftDays_one": "{{count}} day left",
+		"leftDays_other": "{{count}} days left",
+		"leftHours_one": "{{count}} hour left",
+		"leftHours_other": "{{count}} hours left",
+		"leftMinutes_one": "{{count}} minute left",
+		"leftMinutes_other": "{{count}} minutes left"
+	},
+	"film": {
+		"winner": "Vote winner",
+		"fallback": "Replacement film",
+		"owned": "Already in your library",
+		"unknown": "Not checked: {{note}}",
+		"breaks": "Breaks your limit: {{limit}}",
+		"byOwner": "Your choice",
+		"minutes_one": "{{count}} min",
+		"minutes_other": "{{count}} min",
+		"ticks_one": "{{count}} tick",
+		"ticks_other": "{{count}} ticks"
+	},
+	"actions": {
+		"swap": "Swap",
+		"open": "Open voting",
+		"invitations": "Copy invitations",
+		"close": "Close voting",
+		"page": "Open the page",
+		"cancel": "Cancel the film night",
+		"done": "Done"
+	},
+	"ballot": {
+		"saved": "Your vote is saved",
+		"yours": "Your own vote",
+		"yoursCast": "Your own vote (saved)",
+		"favourite": "favourite",
+		"save": "Save my vote"
+	},
+	"invitations": {
+		"title": "Invitations",
+		"description": "One link per guest: send each person their own. These replace any invitations made before, which stop working.",
+		"message": "{{heading}}: here is your invitation to vote, until {{closes}}. One link each.",
+		"line": "{{number}}. {{url}}",
+		"copy": "Copy all",
+		"copied": "Copied",
+		"copyFailed": "Could not copy: select the text and copy it yourself."
+	},
+	"decided": {
+		"nobody": "Nobody voted; the first pick won."
+	},
+	"attempt": {
+		"choosing": "choosing a release",
+		"downloading": "downloading",
+		"filed": "in the library",
+		"gave_up": "given up",
+		"starting": "Starting to fetch {{name}}…"
+	},
+	"draft": {
+		"choosing": "The films are being chosen.",
+		"reserves": "Reserves: {{names}}"
+	},
+	"confirm": {
+		"openTitle": "Open voting?",
+		"closeTitle": "Close voting now?",
+		"closeBody": "The count decides the film now. Guests can no longer change their votes.",
+		"cancelTitle": "Cancel the film night?",
+		"cancelBody": "Invitations stop working and nothing more is fetched. A download already added is kept.",
+		"openBody_one": "{{count}} invitation. It lets one person see these three films and vote until {{closes}}. Nothing else of Reelix is reachable through it.",
+		"openBody_other": "{{count}} invitations. Each lets one person see these three films and vote until {{closes}}. Nothing else of Reelix is reachable through them."
+	},
+	"state": {
+		"draft": "Draft",
+		"voting": "Voting",
+		"decided": "Decided",
+		"ready": "Ready",
+		"done": "Over",
+		"cancelled": "Cancelled"
+	},
+	"people_one": "{{count}} person",
+	"people_other": "{{count}} people"
+}

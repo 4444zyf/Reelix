@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Reelix, doctor, kvSet, listInbox, runOperation } from "@reelix/core";
 import { startPlugins } from "@reelix/plugin-testing";
 import { makeTorrent } from "../../../packages/core/test/fakes/bencode.ts";
-import { tempApp } from "../../../packages/core/test/helpers.ts";
+import { dropRecentTables, tempApp } from "../../../packages/core/test/helpers.ts";
 import { type FakeQbVersion, startFakeQb } from "./fake-qbittorrent.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -33,6 +33,30 @@ async function world(o: { version?: FakeQbVersion; password?: string; url?: stri
 }
 
 const torrent = (name: string, files: [string, number][]) => makeTorrent(name, files.map(([path, length]) => ({ path: path.split("/"), length })));
+
+test("add: a torrent someone else added between the look and the add is never reported as this add", async () => {
+	const w = await world({ version: "v5.0.2" });
+	try {
+		// The owner adds the same torrent in qBittorrent's own UI after the plugin looked and before its add arrives.
+		const race = async (name: string) => {
+			const bytes = torrent(name, [["film.mkv", GB]]);
+			w.qb.beforeAdd = () => void w.qb.addOutside(bytes);
+			const added = await w.p().call("add", [{ torrent: bytes }, { paused: true, mark: "reelix-strategy", folder: "/strategy" }]);
+			const t = (await w.p().call("list", [{}])).find((x) => x.name === name)!;
+			assert.deepEqual([t.marks, t.state], [[], "downloading"], "the owner's transfer, as they added it");
+			return added;
+		};
+		// qBittorrent refuses the second add: an outcome, not a success.
+		assert.ok("outcome" in (await race("Raced.Film.A")));
+		// A qBittorrent that answers "Ok." all the same: the transfer that appeared does not carry the mark asked for.
+		w.qb.okForDuplicates = true;
+		const added = await race("Raced.Film.B");
+		assert.ok(!("outcome" in added), JSON.stringify(added));
+		assert.equal(added.duplicate, true);
+	} finally {
+		await w.close();
+	}
+});
 
 for (const version of ["v4.6.7", "v5.0.2"] as const) {
 	test(`qBittorrent ${version}: the transfer as the seam says it, paused add, files, marks, start and stop`, async () => {
@@ -253,7 +277,8 @@ test("an old data folder moves once: address, user, password, path map, the open
 	writeFileSync(join(data, "secrets.yaml"), "qbittorrent:\n  password: old-secret-password\n");
 	// The database as phase 5 left it: no downloader column, and an open "unreachable" notice under the old key.
 	const db = new DatabaseSync(join(data, "reelix.db"));
-	db.exec("ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 9;");
+	dropRecentTables(db);
+	db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 9;");
 	db.prepare("INSERT INTO inbox (id, kind, title, status, payload_json, created_at) VALUES ('in_old', 'notice', 'qBittorrent is unreachable', 'open', ?, datetime('now'))").run(JSON.stringify({ dedupeKey: "qb-unreachable" }));
 	db.close();
 
@@ -276,5 +301,26 @@ test("an old data folder moves once: address, user, password, path map, the open
 		assert.deepEqual(again.config.plugins.qbittorrent, { url: "http://qb:8080", username: "nas" }, "a second start changes nothing");
 	} finally {
 		again.close();
+	}
+});
+
+test("the tracker strategy's needs: upload caps set and read back per torrent, and bytes uploaded measured (docs/tracker-strategy.md §4)", async () => {
+	const w = await world();
+	try {
+		const a = (await w.p().call("add", [{ torrent: torrent("Free.A", [["a.mkv", GB]]) }, { paused: true, mark: "reelix-strategy" }])) as { id: string };
+		const b = (await w.p().call("add", [{ torrent: torrent("Free.B", [["b.mkv", GB]]) }, { paused: true, mark: "reelix-strategy" }])) as { id: string };
+		assert.deepEqual(await w.p().call("setUploadLimit", [[a.id, b.id], 51_200]), [51_200, 51_200]);
+		assert.deepEqual(w.qb.calls.find((c) => c.path === "torrents/setUploadLimit")!.form, { hashes: `${a.id}|${b.id}`, limit: "51200" });
+		// A cap qBittorrent did not take is read back as it is, not as asked.
+		w.qb.torrents.get(b.id)!.refusesLimit = true;
+		assert.deepEqual(await w.p().call("setUploadLimit", [[a.id, b.id], 25_600]), [25_600, 51_200]);
+		assert.deepEqual(await w.p().call("setUploadLimit", [[a.id], 0]), [0], "0 removes the cap");
+		const sent = w.qb.calls.length;
+		assert.deepEqual(await w.p().call("setUploadLimit", [[], 1]), []);
+		assert.equal(w.qb.calls.length, sent, "an empty list never reaches qBittorrent");
+		w.qb.torrents.get(a.id)!.uploaded = 3 * GB;
+		assert.equal((await w.p().call("get", [a.id]))!.uploaded, 3 * GB);
+	} finally {
+		await w.close();
 	}
 });

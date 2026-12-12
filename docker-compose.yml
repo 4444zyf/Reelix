@@ -20,6 +20,7 @@ services:
     restart: unless-stopped
     ports:
       - "${REELIX_BIND:-0.0.0.0}:${REELIX_PORT:-7878}:7878"
+      - "${REELIX_BIND:-0.0.0.0}:${REELIX_GUEST_PORT:-7879}:7879"
     volumes:
       - "${MEDIA_ROOT:?set MEDIA_ROOT in .env}:/media"   # ONE mount: the common parent of downloads and library
       - "${REELIX_DATA_DIR:-./reelix-data}:/data"

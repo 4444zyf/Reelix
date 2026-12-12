@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { toast } from "../components/hooks/use-toast";
 import { ApiError, endpoints, useEventStream } from "./api";
 import i18n from "./i18n";
+import { readsAloud, speak, spokenPart, wakeSpeech } from "./speak";
 import type { Ask, Card, ModelFailure, ThreadDetail, ToolCall, UiEvent, UiMessage } from "./types";
 
 /**
@@ -201,6 +202,8 @@ type ChatApi = {
 	thread: ThreadState | undefined;
 	draft: string;
 	setDraft: (s: string | ((prev: string) => string)) => void;
+	/** Words heard from the microphone: they go after the draft, to be checked and sent; the answer is then read aloud. */
+	dictate: (text: string) => void;
 	send: (text: string, images?: ImageAttachment[]) => Promise<void>;
 	/** A card action already ran an operation: tell the agent what the owner did. */
 	note: (threadId: string, text: string) => Promise<void>;
@@ -237,6 +240,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	activeRef.current = activeId;
 	const skipLoad = useRef(new Set<string>());
 	const opener = useRef<() => void>(() => setDockOpen(true));
+	/** Drafts that hold words from the microphone, and threads whose answer is read aloud: on this device only (docs/voice.md §6.2). */
+	const dictated = useRef(new Set<string>());
+	const spoken = useRef(new Set<string>());
+	const silentLanguages = useRef(new Set<string>());
 
 	const load = useCallback(async (id: string, reset = false) => {
 		try {
@@ -284,6 +291,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 		onMessage: (ev: UiEvent) => {
 			const id = activeRef.current;
 			if (!id || (ev.threadId && ev.threadId !== id)) return;
+			if (spoken.current.has(id)) {
+				const say = (text: string) => {
+					if (!text || !readsAloud()) return;
+					const missing = speak(text, i18n.language).missing;
+					if (missing && !silentLanguages.current.has(missing)) {
+						silentLanguages.current.add(missing);
+						toast({ title: i18n.t("chat:voice.noVoice", { language: missing }) });
+					}
+				};
+				if (ev.type === "ask" && ev.kind !== "secret") say(spokenPart(String(ev.question ?? "")));
+				if (ev.type === "run_end") {
+					spoken.current.delete(id);
+					const last = [...(storeRef.current[id]?.items ?? [])].reverse().find((i) => i.role === "assistant");
+					if (ev.state !== "interrupted" && last?.role === "assistant") say(spokenPart(last.text));
+				}
+			}
 			dispatch({ type: "event", id, ev });
 			if (ev.type === "run_end") {
 				void load(id);
@@ -305,6 +328,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 		[draftKey],
 	);
 
+	// A draft emptied by hand is no longer dictated.
+	useEffect(() => {
+		if (!draft.trim()) dictated.current.delete(draftKey);
+	}, [draft, draftKey]);
+
+	const dictate = useCallback(
+		(text: string) => {
+			dictated.current.add(draftKey);
+			setDrafts((d) => {
+				const prev = d[draftKey]?.trimEnd() ?? "";
+				return { ...d, [draftKey]: prev ? `${prev} ${text}` : text };
+			});
+		},
+		[draftKey],
+	);
+
 	const setActive = useCallback((id: string | null) => setActiveId(id), []);
 
 	const ensureThread = useCallback(async (nameHint?: string): Promise<string> => {
@@ -323,17 +362,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 		async (text: string, images: ImageAttachment[] = []) => {
 			const body = text.trim();
 			if (!body && !images.length) return;
-			setSending(true);
 			const keyBefore = activeRef.current ?? "new";
+			const pending = activeRef.current ? storeRef.current[activeRef.current]?.pending : undefined;
+			// Words from the microphone never answer a question, even after a look (docs/voice.md §6.3).
+			if (pending && dictated.current.has(keyBefore)) {
+				toast({ title: i18n.t("chat:voice.answerFirst"), variant: "destructive" });
+				return;
+			}
+			setSending(true);
+			const fromVoice = dictated.current.delete(keyBefore);
+			if (fromVoice) wakeSpeech(); // this tap is the touch iPhone needs before the answer can be read
 			try {
 				const id = await ensureThread();
+				if (fromVoice) spoken.current.add(id);
 				dispatch({ type: "local", id, item: { role: "user", text: body, images: images.length || undefined, local: true } });
 				setDrafts((d) => ({ ...d, [keyBefore]: "", [id]: "" }));
 				const r = await endpoints.sendMessage(id, body, images.map(({ data, mimeType }) => ({ data, mimeType })));
 				if (r.runId) dispatch({ type: "started", id, runId: r.runId });
 				qc.invalidateQueries({ queryKey: ["threads"] });
 			} catch (e) {
-				toast({ title: i18n.t("chat:notices.messageNotSent"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+				// The server refuses too: it knows which words it heard, and a question can open while this is on its way.
+				if (e instanceof ApiError && e.code === "question_waiting") toast({ title: i18n.t("chat:voice.answerFirst"), variant: "destructive" });
+				else toast({ title: i18n.t("chat:notices.messageNotSent"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+				if (fromVoice) dictated.current.add(keyBefore);
 				setDrafts((d) => ({ ...d, [keyBefore]: body }));
 			} finally {
 				setSending(false);
@@ -395,8 +446,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const value = useMemo<ChatApi>(
-		() => ({ activeId, setActive, thread, draft, setDraft, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending }),
-		[activeId, setActive, thread, draft, setDraft, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending],
+		() => ({ activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending }),
+		[activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending],
 	);
 	return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

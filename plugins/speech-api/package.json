@@ -1,0 +1,42 @@
+{
+  "name": "reelix-plugin-speech-api",
+  "version": "0.1.0",
+  "description": "Turns your voice into words with a speech service that speaks OpenAI's transcription API: a provider's, or a server at home.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "reelix-plugin"
+  ],
+  "peerDependencies": {
+    "@reelix/plugin": "*"
+  },
+  "reelix": {
+    "api": 0,
+    "id": "speech-api",
+    "category": "assistant",
+    "optional": true,
+    "entry": "./src/index.ts",
+    "runtime": "in-process",
+    "settings": "./settings.schema.json",
+    "describe": "listens at {url} with the model {listen_model} (key {secret:api_key})",
+    "uses": {
+      "provides": [
+        "reelix:speech@1"
+      ],
+      "operations": {
+        "test": "write",
+        "status": "read"
+      },
+      "network": [
+        "config:url"
+      ],
+      "secrets": [
+        {
+          "name": "api_key",
+          "origin": "url"
+        }
+      ]
+    }
+  }
+}

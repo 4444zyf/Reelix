@@ -29,6 +29,7 @@
 		"degraded": "功能受限"
 	},
 	"checks": {
+		"film_night": "电影之夜",
 		"config": "设置文件",
 		"address": "地址",
 		"folders": "文件夹",
@@ -44,6 +45,8 @@
 	"check_failed": "检查失败",
 	"check_passed": "检查通过",
 	"check_not_run": "未检查",
+	"film_night_ok": "来宾页面在端口 {{port}} 正常响应",
+	"film_night_unreachable": "来宾页面在端口 {{port}} 未响应",
 	"config_invalid": "设置文件有问题",
 	"loopback": "{{url}} 指向的是 Reelix 自己的容器",
 	"folders_not_set": "尚未设置下载文件夹或媒体库文件夹",
@@ -83,6 +86,7 @@
 	"identity_ok": "Reelix 以用户 {{uid}} 运行",
 	"plugins_need_server": "只有服务器运行时才会检查插件",
 	"impact": {
+		"film_night_off": "来宾无法通过此端口投票。",
 		"no_filing": "下载完成的文件无法整理入库。",
 		"server_may_not_read": "媒体服务器可能无法读取这些文件。",
 		"downloader_off": "{{name}} 正常工作之前无法下载任何内容。",
@@ -99,6 +103,7 @@
 		"root_files": "Reelix 写入的文件属于 root，下载器和媒体服务器可能无法修改它们。"
 	},
 	"actions": {
+		"open_film_night": "打开电影之夜设置",
 		"open_folders": "打开文件夹设置",
 		"set_up": "去设置",
 		"open_plugins": "打开插件",

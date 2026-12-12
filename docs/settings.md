@@ -7,6 +7,12 @@ Already done:
 - the folder picker for the download and library folders (`61708a1`), with the folder level explained and title or season folders refused (`f91decc`);
 - qBittorrent sends no more logins after a refused login or a ban, until its password changes or the owner runs its check (`f91decc`).
 
+## Film Night guest access
+
+Under **System → Film Night**, set the guest port and, if needed, the guest address. The guest port defaults to 7879. Leave the address blank to use the host in the owner's browser and the guest port. If Docker maps a different external port or an HTTPS proxy serves the guest page, enter that full HTTP or HTTPS origin. Doctor checks the local guest listener during a live plan.
+
+See [Film Night deployment](film-night.md#53-who-can-reach-it).
+
 ## The problem
 
 Settings today is a view of `config.yaml`:
@@ -71,7 +77,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 | Models | `/settings/models` | Models, Limits |
 | Connections | `/settings/connections` | Services, Proxy (with per-service proxies), Notifications |
 | Library | `/settings/library` | Folders, Subtitles, Playback |
-| Plugins | `/settings/plugins` | Plugins, the hook order |
+| Plugins | `/settings/plugins` | Plugins, the hook order, Standing approvals |
 | You and system | `/settings/system` | Appearance, Assistant, Account, Advanced |
 
 - Each group's entry shows how many of its things need attention.
@@ -95,6 +101,8 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 - The state badge shows only when it says more than the switch: no "Active" or "Off" badge beside a switch saying the same.
 - **Settings** opens only for a plugin with settings, secrets or buttons; otherwise the button is **Details** (how it runs, Internals). The card's own folded part is called **Internals**, so "Technical details" names only the page's switch.
 - A description is at most a readable line length.
+
+**Standing approvals (2026-12-08, [standing-approvals.md](standing-approvals.md) §8.2).** A section of its own under Plugins, found by search (a rule by its name, plugin or restatement). Drafts waiting for the owner come first, each with Reelix's restatement, what it would allow today, **Approve** and **Decline**. Then one card per rule: the owner's words, the restatement, the plugin, a meter "6 of 20 today · 38 GB of 200 GB", total uses, last used, when it ends, the **In force** switch (pausing takes effect at once; switching it on again resumes), **Revoke** (asks once) and **Uses** (Activity filtered to the rule). There are no fields, so no Save. Paused and expired rules stay listed with their reason; revoked ones fold under **Past**. Empty: what a standing approval is, and a button that asks the assistant.
 
 **Proxy (#9).** "Use the proxy for" is grouped (Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each one's group), with **Select all** and **Clear all** (two actions, not a toggle). The per-service proxies move from Advanced into Proxy, as a folded **Per service** part.
 
@@ -194,7 +202,7 @@ A row was a label column with only the label in it and a field stretched to the 
 - **Doctor's details** (a raw .NET stack trace from Jackett) scroll in a box at most 14rem tall instead of widening the page.
 - **Badges** are 12 px and start with a capital ("Needed", "Ready", "No key added yet"). A subtitle site without its key says "No key added yet" (muted), not "needs an account" in warning colours above an "optional" key field: the site needs a key to be used; the connection works without it. Only a needed secret that is missing is marked ("Needed", and "Needed: type it here" in the field); an optional one is a plain field, so no card says "optional" twice. A state badge that says "Optional, not connected" has an effect that does not repeat "Optional".
 
-**Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, tracker accounts (docs/sites.md), magpie. A card holds:
+**Services** has one card per connection: downloader, indexers, media server, TMDB, subtitle sites, Telegram, tracker accounts (docs/sites.md), **Improving accounts** under it (docs/tracker-strategy.md §8: `strategy.folder` with the folder picker, `strategy.budget_gb`, `strategy.keep_free_gb`, `strategy.max_torrents`, `strategy.upload_kib`, one Save, the risks in plain words; each verified site's goal, rule card with its quotes (Read the rules, Confirm) and switch; **Stop** with its option to pause finished torrents; Resume after a stop; and removal of held torrents, judged on what the downloader shows at that moment, with a second confirmation naming the site's rule for one that is bound by it. These are here because they must run as the owner. Every `strategy.*` setting is the owner's), magpie, and **Other agents** (docs/mcp-server.md §7.4: `mcp.allow_from` with one Save, the clients with Change and Revoke and their last 20 calls, Add a client and the configuration shown once). A card holds:
 - the address and credentials (the plugin's settings form and secrets, which today live under Plugins);
 - **Test connection**;
 - the state, and the effect of that state.
@@ -312,6 +320,8 @@ The status refreshes while this flow is open.
 
 **Translation.** The translator card says that subtitle search and download work without a translation model; only translating subtitles needs one.
 
+**Listening** (docs/voice.md). Under the translator, a choice of the speech service the microphone and chat apps' voice messages use (setting `speech`, the owner's alone): "None" (the default, no microphone) or a running provider of `reelix:speech@1` (`voice.providers`). With no provider it says to set one up under Plugins → speech-api; a chosen one that is not running is said in the warning colour.
+
 **Fallback reasons** (#3). A failed call is classified:
 - signed out or key expired;
 - timed out;
@@ -335,6 +345,8 @@ The chat and the job record say which applied. When the next model in the owner'
 Every one of them is **0 by default, shown as "Unlimited" beside the field**: 0 means no limit, and a positive value is a cap the owner opts into; dollars and tokens are checked separately (#23), each with its own help. Numbers use the theme's own stepper (− and +, ↑/↓, typing stays free), not the browser's spinner (#22).
 
 **What a number field reads** (2026-12-02: "100,000" was taken as 100). Digits with an optional minus and one decimal point. A comma is a decimal comma only where it cannot be a thousands separator ("1,5", not "1,500"). Grouped digits ("100,000", "100 000", and in a whole-number field "100.000") are refused, not guessed. Text that is not a number keeps the field invalid with a line saying why ("Type the number without separators, for example 100000"), not a red border alone, and the form does not save it. The nightly time must be hours and minutes and the time zone a real one (Europe/Paris), checked before anything is sent.
+
+**The weekly programme** ([weekly-programme.md](weekly-programme.md)) has two fields in the same section and under the same Save: its day (`schedule.programme_day`: a weekday by name, or Off; default Sunday) and its time (`schedule.programme_at`, hours and minutes, default 09:00; hidden while it is off). A changed nightly time, programme day or time takes effect at once, without waiting for the old time to pass.
 
 A plugin page that says "no daily budget" now says "no limit of its own; the background limit still applies", with that limit as set ("$5 a day", or "no limit"). Shell time limits move to Advanced.
 
@@ -412,6 +424,7 @@ Plugins return the same shape from `ctx.check`. The current shape keeps working:
 
 - qBittorrent's help says "Settings → Downloads"; it becomes the real section name, with a link to it.
 - The finished-cleanup "All" label is covered above.
+- **Voice**, under Notifications, per device (docs/voice.md §1): a switch "Read answers to spoken questions aloud", on by default, kept in this browser only. On plain HTTP it says the microphone needs HTTPS too and that the keyboard's own dictation key works without it; with no speech service it says the chat has no microphone button, that the keyboard's dictation key works meanwhile, and where to set one up.
 - Push on HTTP:
   - first: "Browser notifications need HTTPS. The Inbox works without them.";
   - then: a link to the HTTPS part of `docs/deployment.md`;

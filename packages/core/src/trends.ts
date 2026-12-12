@@ -134,7 +134,8 @@ export async function watchHistory(app: Reelix): Promise<WatchHistory | undefine
 	return h;
 }
 
-function historyText(h: WatchHistory | undefined): string {
+/** The watch history as the model reads it ("For you", the collection curator). */
+export function historyText(h: WatchHistory | undefined): string {
 	if (!h?.titles.length) return "(none)";
 	return h.titles
 		.map((w) => {
@@ -188,6 +189,18 @@ function libraryForTaste(app: Reelix): LibRow[] {
 		.all() as LibRow[];
 }
 
+/** The library and what is followed, as the model reads it ("For you", the collection curator). */
+export function libraryText(app: Reelix): string {
+	const lib = libraryForTaste(app);
+	if (!lib.length) return "(empty)";
+	return lib
+		.map((r) => {
+			const extra = [r.media_class, r.followed ? "followed" : "", ratingsText(json(r.ratings_json, {})).replace(/^, /, "")].filter(Boolean).join(", ");
+			return `- ${r.name} (${r.year ?? "?"}; ${extra})`;
+		})
+		.join("\n");
+}
+
 /** What a list would be made from, as a short fingerprint. */
 export function suggestionBasis(app: Reelix, history?: WatchHistory): string {
 	const lib = libraryForTaste(app).map((r) => `${r.id}${r.followed ? "+" : ""}`).sort();
@@ -227,15 +240,7 @@ export async function suggestionCandidates(app: Reelix, history?: WatchHistory):
 
 export function suggestionPrompt(app: Reelix, candidates: TrendItem[], history?: WatchHistory): { system: string; user: string } {
 	const lang = LANGUAGE_NAMES[app.config.language ?? "en"] ?? "English";
-	const lib = libraryForTaste(app);
-	const libText = lib.length
-		? lib
-				.map((r) => {
-					const extra = [r.media_class, r.followed ? "followed" : "", ratingsText(json(r.ratings_json, {})).replace(/^, /, "")].filter(Boolean).join(", ");
-					return `- ${r.name} (${r.year ?? "?"}; ${extra})`;
-				})
-				.join("\n")
-		: "(empty)";
+	const libText = libraryText(app);
 	const candText = candidates.map((c) => `${c.id} | ${c.name}${c.original_name && c.original_name !== c.name ? ` / ${c.original_name}` : ""} | ${c.year ?? "?"} | ${c.overview ?? ""}`).join("\n");
 	const system = [
 		"You suggest films and shows to one person, for their home media server.",

@@ -187,6 +187,82 @@
 			"search_ok": "上次搜索成功",
 			"needs_auth": "搜索需要重新登录",
 			"unavailable": "上次搜索失败"
+		},
+		"strategy": {
+			"title": "改善这个账号",
+			"not_verified": "此站点不在 Reelix 已核对页面的名单上，因此无法改善此账号。",
+			"line": "正在改善 {{accounts}} 个账号 · {{torrents}} 个种子 · {{used}} / {{budget}}",
+			"stopped_line": "改善账号已停止：{{why}}。",
+			"stop": "停止",
+			"tripped": "警报线关闭了此站点的策略：{{kind}}。只有你能重新打开。",
+			"trip": {
+				"downloaded": "账号下载量增加了",
+				"warned": "账号被警告",
+				"hnr": "H&R 数增加了"
+			},
+			"stop_why": {
+				"owner": "你停止了它",
+				"assistant": "助手停止了它",
+				"disk": "文件夹空间不足",
+				"unreachable": "下载器没有回应",
+				"missing": "有种子从下载器中消失",
+				"misplaced": "有种子被移动",
+				"unmarked": "有种子丢失了标记",
+				"downloader_changed": "下载器变了"
+			},
+			"goal_title": "目标",
+			"goal_ratio": "分享率 {{target}}；目前 {{now}}",
+			"goal_upload": "再上传 {{target}} GB；已获得 {{now}}",
+			"no_goal": "尚无目标",
+			"card": {
+				"title_confirmed": "规则卡，第 {{version}} 版，确认于 {{date}}",
+				"title_draft": "规则卡：未确认",
+				"none": "尚未起草。Reelix 读取站点规则和常见问题并填写此卡；你对照引文检查后确认。",
+				"hours": "完成后 {{days}} 天内做种 {{hours}} 小时",
+				"applies_all": "适用于所有种子",
+				"applies_marked": "适用于有标记的种子（按所有种子处理）",
+				"fits_yes": "规则符合 Reelix 理解的唯一形式",
+				"fits_no": "规则不符合：此站点没有策略",
+				"automation_allowed": "允许自动化",
+				"automation_not_stated": "规则未提及自动化：风险由你承担",
+				"automation_forbidden": "规则禁止自动化：没有策略",
+				"new_draft": "有一份新的规则解读等你确认"
+			},
+			"card_problem": {
+				"no_card": "打开之前请确认规则卡。",
+				"not_fits": "规则不符合 Reelix 理解的唯一规则形式，因此此站点没有策略。",
+				"forbidden": "站点禁止自动化，因此没有策略。",
+				"old": "此卡已超过 90 天：请重新读取规则并确认。",
+				"stale": "新读取的规则不同：请检查此卡并重新确认。"
+			},
+			"on": "已为此站点打开",
+			"off": "已为此站点关闭",
+			"plan_now": "立即制定计划",
+			"open_plan": "收件箱中有一个计划等待你决定。",
+			"to_inbox": "打开计划",
+			"last_plan": "上次查看 {{when}}：{{outcome}}",
+			"space": "预算空间：{{used}} / {{budget}}。",
+			"risks": "风险：有些站点禁止自动化；如果优惠在两次读取之间结束，下载可能被计入（警报线事后告诉你）；预期收益只是估计；提前删除种子可能导致 H&R。每个计划都由你在此应用中批准。",
+			"no_torrents": "此站点没有持有的种子。",
+			"col": {
+				"name": "种子",
+				"size": "大小",
+				"state": "状态",
+				"free_until": "免费至",
+				"hours": "已做种",
+				"uploaded": "已上传"
+			},
+			"hours_of": "{{hours}} / {{required}} 小时",
+			"stop_pending": "等待停止",
+			"state": {
+				"adding": "正在添加",
+				"downloading": "下载中",
+				"stopped": "已停止",
+				"seeding": "做种中",
+				"missing": "不见了",
+				"removed": "已删除"
+			},
+			"owner_hint": "目标、规则卡和此站点的开关由你在 设置 → 服务 → 改善账号 中设置。"
 		}
 	},
 	"status": {
@@ -218,5 +294,43 @@
 		"download_unsupported": "此站点程序不支持下载。",
 		"reference": "站点资源引用无效。",
 		"setup": "此站点已关闭搜索或已移除。"
+	},
+	"strategy": {
+		"errors": {
+			"no_site": "没有站点“{{site}}”。",
+			"not_verified": "{{site}} 不在 Reelix 已核对页面的站点名单上，因此没有改善账号的策略。",
+			"read": "无法读取 {{site}}：{{why}}。",
+			"model": "模型无法回答：{{why}}。",
+			"card_unreadable": "模型的回答不是规则卡。请重试，或手动填写。",
+			"goal": "请给出目标类型（分享率或上传量）和目标值。"
+		},
+		"why": {
+			"not_verified": "不在已核对名单上",
+			"off": "策略已关闭：其文件夹、预算和要保留的空间未设置",
+			"stopped": "策略已停止",
+			"switched_off": "此站点的策略已关闭",
+			"no_goal": "没有设置目标",
+			"goal_reached": "目标已达成",
+			"card_no_card": "站点规则卡未确认",
+			"card_not_fits": "站点规则不符合 Reelix 理解的唯一规则形式",
+			"card_forbidden": "站点规则禁止自动化",
+			"card_old": "规则卡已超过 90 天；请重新读取并确认",
+			"card_stale": "新读取的规则与已确认的卡不同；请重新确认",
+			"open_plan": "已有计划在等待",
+			"downloading": "有策略种子正在下载",
+			"full": "预算已用完",
+			"site_downloading": "站点显示账号正在下载",
+			"no_candidates": "现在没有合适的免费种子",
+			"no_picks": "模型没有选出可用的种子",
+			"none_free": "没有任何选中种子的页面显示免费且至少 24 小时后才结束",
+			"offered": "收件箱中有一个含 {{n}} 个种子的计划",
+			"tripped": "警报线停止了该站点",
+			"already": "{{name}}：下载器里已经有它",
+			"started": "{{name}} 已开始"
+		},
+		"notice": {
+			"card_changed": "{{site}}：规则的读取结果变了",
+			"card_changed_body": "重新读取的站点规则与你确认的卡不同。在你于 设置 → 服务 → 改善账号 查看并重新确认之前，不会有新计划。"
+		}
 	}
 }

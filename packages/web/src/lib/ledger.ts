@@ -1,9 +1,10 @@
 import i18n from "./i18n";
+import { weekdayName } from "./utils";
 
 /**
  * Words for what the ledger and the job runner record in ids: operations (`follow.add`), actors (`owner:web`,
  * `agent:th_…`, `job:…`, `plugin:<id>`), job kinds (`follow_tick`, `<plugin>.<name>`) and schedules
- * (`every 10m`, `daily 03:30`). Anything not known here gets a readable fallback, never the bare id alone.
+ * (`every 10m`, `daily 03:30`, `weekly sun 09:00`). Anything not known here gets a readable fallback, never the bare id alone.
  */
 
 /** A plugin id → its readable name, for actors and job kinds that name a plugin. */
@@ -27,8 +28,8 @@ export function opLabel(op: string, plugins?: PluginNames): string {
 	return humanize(op);
 }
 
-/** Who did it: you (and where), the assistant, a background job, a plugin, Reelix itself. */
-export function actorLabel(actor: string, plugins?: PluginNames): string {
+/** Who did it: you (and where), the assistant, a background job, a plugin, another agent (`client`: its name), Reelix itself. */
+export function actorLabel(actor: string, plugins?: PluginNames, client?: string | null): string {
 	const [kind, rest = ""] = actor.split(/:(.*)/s);
 	if (kind === "owner") return rest === "web" ? own("ledger.actors.you")! : rest === "cli" ? own("ledger.actors.youCli")! : own("ledger.actors.youVia", { channel: humanize(rest) })!;
 	if (kind === "channel") return own("ledger.actors.channel", { channel: humanize(rest) })!;
@@ -36,6 +37,7 @@ export function actorLabel(actor: string, plugins?: PluginNames): string {
 	if (kind === "job") return own("ledger.actors.job")!;
 	if (kind === "plugin") return own("ledger.actors.plugin", { name: plugins ? plugins(rest) : rest })!;
 	if (kind === "system") return own("ledger.actors.system")!;
+	if (kind === "mcp" && client) return own("ledger.actors.mcp", { name: client })!;
 	return humanize(actor);
 }
 
@@ -53,6 +55,8 @@ export function scheduleLabel(schedule: string | null | undefined): string {
 	if (!schedule) return own("jobs.once")!;
 	const daily = /^daily (\d{1,2}):(\d{2})$/.exec(schedule);
 	if (daily) return own("jobs.daily", { time: `${daily[1]!.padStart(2, "0")}:${daily[2]}` })!;
+	const weekly = /^weekly (\w{3}) (\d{1,2}):(\d{2})$/.exec(schedule);
+	if (weekly) return own("jobs.weekly", { day: weekdayName(weekly[1]!), time: `${weekly[2]!.padStart(2, "0")}:${weekly[3]}` })!;
 	const every = /^every (\d+)m$/.exec(schedule);
 	if (every) {
 		const m = Number(every[1]);

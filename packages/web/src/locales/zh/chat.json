@@ -89,7 +89,10 @@
 			"planEdit": "关于上面的方案，请这样修改：",
 			"subtitle": "使用字幕 {{ref}}。",
 			"subtitleTitled": "使用字幕 {{ref}}（“{{title}}”）。",
-			"pressed": "我在 {{plugin}} 的卡片上点了“{{label}}”：{{text}}"
+			"pressed": "我在 {{plugin}} 的卡片上点了“{{label}}”：{{text}}",
+			"standingApproved": "我批准了常设批准 {{id}}。",
+			"standingDeclined": "我拒绝了常设批准草稿 {{id}}。",
+			"filmNightSwap": "把电影之夜 {{id}} 的第 {{position}} 部《{{name}}》换成候选中的另一部电影。"
 		},
 		"subtitles": {
 			"title": "字幕",
@@ -141,6 +144,91 @@
 		"plugin": {
 			"from": "来自插件 {{plugin}}",
 			"more_other": "还有 {{count}} 项"
+		},
+		"standing": {
+			"title": "常设批准"
 		}
+	},
+	"watch": {
+		"line": "正在看 {{what}} · {{position}}",
+		"open": "打开观看面板",
+		"title": "正在观看",
+		"titleManual": "边看边问",
+		"notFiled": "正在播放，但不是 Reelix 归档过的作品",
+		"nothing": "现在没有在播放。",
+		"choose": "正在播放的内容",
+		"playing": "播放中",
+		"paused": "已暂停",
+		"position": "看到哪里（时:分:秒）",
+		"positionHint": "1:02:30",
+		"earlier": "往前",
+		"stale": "播放器上次报告的位置是 {{position}}，在 {{minutes}} 分钟前。还在这里吗？",
+		"staleNever": "播放器没有报告位置。请告诉我你看到哪里了。",
+		"stillThere": "是的，还在这里",
+		"manualHint": "告诉我你看到哪里；回答只用这之前说过的内容。",
+		"season": "季",
+		"episode": "集",
+		"quick": {
+			"who": "这场戏里都有谁？",
+			"missed": "我错过了什么？",
+			"sofar": "到目前为止的剧情"
+		},
+		"question": {
+			"who": "这场戏里都有谁？",
+			"missed": "最近十分钟我错过了什么？",
+			"sofar": "讲讲到目前为止的剧情。"
+		},
+		"placeholder": "问问你已经看过的部分",
+		"ask": "提问",
+		"cut": "只根据 {{position}} 之前说过的内容回答",
+		"noDialogue": "没有可读的对白（{{why}}）：这个回答只来自前面的剧集。",
+		"nothingToAnswer": "没有可以作答的材料：{{why}}。",
+		"findSubtitle": "让助手找一份字幕",
+		"findSubtitlePrompt": "给 {{name}} 找一份文本字幕，好让我边看边问。",
+		"missing_other": "还有 {{count}} 集前面的剧集没有摘要（约 {{tokens}} 个 token）。",
+		"summarise": "生成摘要",
+		"summarising": "正在后台生成摘要，几分钟后再问吧。",
+		"uncovered": "没有涵盖：{{list}}",
+		"why": {
+			"not_in_library": "不在媒体库里",
+			"several_episodes": "与其他集在同一个文件里",
+			"no_subtitle": "没有文本字幕",
+			"not_summarised": "还没有摘要"
+		},
+		"fullCast": "显示全部演员（可能剧透）",
+		"hideCast": "隐藏全部演员",
+		"noCast": "TMDB 没有列出演员。",
+		"as": "{{actor}} 饰 {{character}}",
+		"speak": "朗读",
+		"noVoice": "这台设备没有“{{language}}”的语音。",
+		"recap": "前情提要",
+		"recapHint": "这一集之前的剧情，来自前面各集自己的字幕。",
+		"noSummaries": "前面的剧集还没有摘要。"
+	},
+	"voice": {
+		"hold": "按住说话",
+		"slideOff": "滑开取消",
+		"hearing": "正在识别…",
+		"left": "还剩 {{seconds}} 秒",
+		"short": "说话时请按住按钮，说完再松开。",
+		"primed": "已允许使用麦克风。请再次按住按钮说话。（主屏幕上的应用每次启动后可能会再问一次。）",
+		"denied": "麦克风被阻止了",
+		"allow": {
+			"ios": "在 iPhone 和 iPad 上：设置 → App → Safari 浏览器 → 麦克风 → 询问或允许。在主屏幕上的应用里，询问时请选允许。",
+			"android": "在 Android 上：点地址左边的图标（或长按应用图标 → 应用信息 → 权限），允许使用麦克风。",
+			"safari": "在 Safari 中：Safari 浏览器 → 此网站的设置 → 麦克风 → 允许。",
+			"other": "点地址左边的图标，允许此网站使用麦克风，然后再次按住按钮。"
+		},
+		"answerFirst": "有一个问题在等待：请点按回答。语音从不回答问题。",
+		"noService": "尚未设置语音服务：设置 → 插件 → speech-api。",
+		"nothingHeard": "没有听到任何话。请重试，或直接输入。",
+		"tooLong": "太长了：最多 {{seconds}} 秒。",
+		"busy": "上一段录音还在识别中。",
+		"badAudio": "无法读取这段录音。请按住按钮再说一遍。",
+		"needsAuth": "语音服务拒绝了密钥：请在 设置 → 插件 → speech-api 中检查。",
+		"rateLimited": "语音服务要求稍候：目前请求过多。请改用打字，或稍后再试。",
+		"failed": "没能听清",
+		"speak": "朗读",
+		"noVoice": "此设备上没有 {{language}} 语音，所以不会朗读。"
 	}
 }

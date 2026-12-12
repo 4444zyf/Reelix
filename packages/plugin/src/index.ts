@@ -148,8 +148,8 @@ export const SETTINGS = {
 	advanced: "x-reelix-advanced",
 } as const;
 
-/** A secret in `uses.secrets` with what Settings needs to know about it. */
-export type PluginSecret = { name: string; managed?: boolean; required?: boolean; per?: string };
+/** A secret in `uses.secrets` with what Settings needs to know about it. `origin`: the setting holding the address it is sent to; a new origin there clears it. */
+export type PluginSecret = { name: string; managed?: boolean; required?: boolean; per?: string; origin?: string };
 
 export type SettingOption = { value: string; label: string };
 
@@ -379,6 +379,14 @@ export type PluginFetchInit = {
 	redirect?: "follow" | "manual";
 	/** The service name looked up in the owner's proxy settings; default the plugin's id. */
 	service?: string;
+	/** Stop reading the answer after this many bytes (a refusal); at most, and by default, 64 MB. */
+	maxBytes?: number;
+	/**
+	 * What is sent must not be readable on its way (a recording, say): the request is made only over `https` to an
+	 * address outside the home network, or without a proxy to one inside it. Checked against the address actually
+	 * connected to and the proxy actually used, whatever `home` said a moment before; otherwise `network_refused`.
+	 */
+	confidential?: boolean;
 };
 
 export type PluginFetchResponse = {
@@ -411,6 +419,11 @@ export type ChatIncoming = {
 	sender: string;
 	text?: string;
 	images?: { data: Uint8Array; mimeType: string }[];
+	/**
+	 * A voice message, at most 60 seconds (docs/voice.md §7). Reelix turns it into words with the owner's speech
+	 * service and offers them back to check ("Heard: …", Send, Discard); it never answers a question or a notice.
+	 */
+	audio?: { data: Uint8Array; mimeType: string };
 	/** The id of the question being answered, or the `ref` of the notice being replied to. */
 	answerTo?: string;
 	/** The button pressed on the question in `answerTo`. */
@@ -419,9 +432,11 @@ export type ChatIncoming = {
 
 /**
  * What became of an incoming message or answer. `ignored`: not the channel's owner. `closed`: the question
- * is no longer open. `approve_in_web`: this channel may not approve destructive actions (§11.2).
+ * is no longer open. `approve_in_web`: this channel may not approve destructive actions (§11.2). `heard`: a voice
+ * message was offered back as words to check; `discarded`: the owner dropped them; `answer_first`: they were not
+ * sent, because a question waits for its buttons (docs/voice.md §6.3).
  */
-export type ChatReceipt = { status: "ignored" | "paired" | "sent" | "closed" | "approve_in_web" } | { status: "answered"; answer: string };
+export type ChatReceipt = { status: "ignored" | "paired" | "sent" | "closed" | "approve_in_web" | "heard" | "discarded" | "answer_first" } | { status: "answered"; answer: string };
 
 export type SettingsUpdate = {
 	settings: Record<string, unknown>;
@@ -504,8 +519,12 @@ export type PluginContext = {
 		/** For values the plugin obtains itself (a generated key). Does not restart the plugin. */
 		set(name: string, value: string): Promise<void>;
 	};
-	/** Reelix's fetch (§11.4): the owner's proxy, time limits, and only the hosts in `uses.network`. */
-	http: { fetch(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse> };
+	http: {
+		/** Reelix's fetch (§11.4): the owner's proxy, time limits, and only the hosts in `uses.network`. */
+		fetch(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>;
+		/** Whether an address the plugin may reach is on the home network: every address its name resolves to in Reelix is one. */
+		home(url: string): Promise<boolean>;
+	};
 	/**
 	 * The owner's models (`uses.model`, docs/plugins.md §10.2): one question, one answer, no tools, on the models
 	 * of `role` (default `background`; another only when the owner allows it). Metered under the plugin's daily

@@ -15,6 +15,8 @@ import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Disclosure, FormName, GO_TO, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft, useSettingsView } from "./form";
+import { OtherAgentsCard } from "./OtherAgents";
+import { TrackerStrategyCard } from "./TrackerStrategy";
 import { type AlsoInForm, ModelUse, PluginAdvanced, PluginForm, PluginProblem, PluginTechnical, type SecretGroup, usePluginSettings, usePluginSwitch } from "./Plugins";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -586,7 +588,9 @@ export function Services({ config }: { config: Record<string, unknown> }) {
 			<SubtitleSitesCard />
 			<TelegramCard />
 			<TrackerAccountsCard />
+			<TrackerStrategyCard config={config} />
 			<MagpieCard config={config} />
+			<OtherAgentsCard config={config} />
 		</div>
 	);
 }

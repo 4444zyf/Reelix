@@ -17,10 +17,11 @@ import { useChat } from "../lib/chat";
 import { jobKindLabel, jobRunLabel, scheduleLabel } from "../lib/ledger";
 import { formatDateTime, timeAgo } from "../lib/utils";
 
-function Ledger({ status, titleId }: { status: string; titleId?: string }) {
+function Ledger({ status, titleId, standing, actionId }: { status: string; titleId?: string; standing?: string; actionId?: number }) {
 	const { t } = useTranslation("activity");
 	const [limit, setLimit] = useState(50);
-	const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["activity", { status, limit, title_id: titleId }], queryFn: () => endpoints.activity({ limit, status: status || undefined, title_id: titleId }) });
+	const input = { limit, status: status || undefined, title_id: titleId, standing, action_id: actionId };
+	const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["activity", input], queryFn: () => endpoints.activity(input) });
 	if (isLoading) return <Loading />;
 	if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
 	if (!data?.length) return <Empty icon={<Activity />} title={t("ledger.empty")} />;
@@ -150,16 +151,21 @@ function Jobs() {
 	);
 }
 
-/** The ledger of everything done, and background job runs. `?title=<id>` narrows the ledger to one title. */
+/** The ledger of everything done, and background job runs. `?title=<id>` narrows the ledger to one title, `?standing=<id>` to one standing approval's uses. */
 export function ActivityScreen() {
 	const { t } = useTranslation("activity");
 	const [params, setParams] = useSearchParams();
 	const titleId = params.get("title") ?? undefined;
+	const standing = params.get("standing") ?? undefined;
+	const action = Number(params.get("action"));
+	const actionId = Number.isSafeInteger(action) && action > 0 ? action : undefined;
 	const [tab, setTab] = useState("ledger");
 	const [status, setStatus] = useState("");
 	// The title's name for the filter chip: its newest ledger row carries it.
 	const named = useQuery({ queryKey: ["activity", { title_id: titleId, limit: 1 }], queryFn: () => endpoints.activity({ title_id: titleId, limit: 1 }), enabled: !!titleId });
 	const titleName = named.data?.[0]?.title_name;
+	const rules = useQuery({ queryKey: ["standing"], queryFn: endpoints.standing, enabled: !!standing });
+	const ruleName = rules.data?.find((r) => r.id === standing)?.words;
 	return (
 		<Screen
 			title={t("screen.title")}
@@ -190,6 +196,14 @@ export function ActivityScreen() {
 									</TabsTrigger>
 								</TabsList>
 							</Tabs>
+							{actionId && <Button variant="outline" size="sm" onClick={() => setParams(new URLSearchParams())}>{t("ledger.showAll")} <X /></Button>}
+							{standing && (
+								<Button variant="outline" size="sm" className="rounded-full" onClick={() => setParams(new URLSearchParams())} title={t("ledger.showAll")}>
+									{ruleName ? t("ledger.standingOnly", { words: ruleName }) : t("ledger.showAll")}
+									<X />
+									{ruleName && <span className="sr-only">{t("ledger.showAll")}</span>}
+								</Button>
+							)}
 							{titleId && (
 								<Button variant="outline" size="sm" className="rounded-full" onClick={() => setParams(new URLSearchParams())} title={t("ledger.showAll")}>
 									{titleName ? t("ledger.titleOnly", { title: titleName }) : t("ledger.showAll")}
@@ -202,7 +216,7 @@ export function ActivityScreen() {
 				</div>
 			}
 		>
-			{tab === "ledger" ? <Ledger status={status} titleId={titleId} /> : <Jobs />}
+			{tab === "ledger" ? <Ledger status={status} titleId={titleId} standing={standing} actionId={actionId} /> : <Jobs />}
 		</Screen>
 	);
 }

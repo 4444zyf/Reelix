@@ -115,6 +115,16 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					if (e.change === "badge") qc.invalidateQueries({ queryKey: ["plugins"] });
 					else for (const fn of screenListeners.get(e.plugin) ?? []) fn();
 					break;
+				case "programme":
+					qc.invalidateQueries({ queryKey: ["programme"] });
+					qc.invalidateQueries({ queryKey: ["programmes"] });
+					break;
+				case "collection":
+					qc.invalidateQueries({ queryKey: ["collection"] });
+					break;
+				case "film_night":
+					qc.invalidateQueries({ queryKey: ["film-night", e.id] });
+					break;
 				case "thread":
 					qc.invalidateQueries({ queryKey: ["threads"] });
 					onThreadEvent?.(e);

@@ -1,0 +1,98 @@
+{
+	"starts": "{{time}} 开始",
+	"recordActivity": "在活动中查看",
+	"continuePrompt": "继续安排电影之夜 {{id}}，帮我找一部能及时准备好的电影。",
+	"title": "电影之夜",
+	"heading": "电影之夜，{{date}}",
+	"open": "打开电影之夜",
+	"failed": "没有成功",
+	"record": "做过的事",
+	"cancelled": "已取消。{{why}}",
+	"done": "这个晚上已经结束。",
+	"swapPrompt": "把电影之夜 {{id}} 里的《{{name}}》换成另一部电影。",
+	"trends": {
+		"plan": "计划电影之夜",
+		"draft": "计划一个电影之夜：周五 20:00，我们四个人，两小时以内，"
+	},
+	"voting": {
+		"closing": "即将截止",
+		"cast": "已收到 {{cast}}/{{all}} 张选票",
+		"closes": "投票截止于 {{closes}}（{{left}}）",
+		"who": "已投票：",
+		"guest": "客人 {{number}}",
+		"invitation": "邀请 {{number}}",
+		"voted": "已投票",
+		"notVoted": "尚未投票",
+		"clear": "清除",
+		"clearNamed": "清除邀请 {{number}} 的选票",
+		"leftDays_other": "还剩 {{count}} 天",
+		"leftHours_other": "还剩 {{count}} 小时",
+		"leftMinutes_other": "还剩 {{count}} 分钟"
+	},
+	"film": {
+		"winner": "投票获胜",
+		"fallback": "替补影片",
+		"owned": "已在你的片库中",
+		"unknown": "未能检查：{{note}}",
+		"breaks": "超出你的限制：{{limit}}",
+		"byOwner": "你点的",
+		"minutes_other": "{{count}} 分钟",
+		"ticks_other": "{{count}} 票"
+	},
+	"actions": {
+		"swap": "换一部",
+		"open": "开始投票",
+		"invitations": "复制邀请",
+		"close": "截止投票",
+		"page": "打开页面",
+		"cancel": "取消电影之夜",
+		"done": "完成"
+	},
+	"ballot": {
+		"saved": "你的投票已保存",
+		"yours": "你自己的投票",
+		"yoursCast": "你自己的投票（已保存）",
+		"favourite": "最想看",
+		"save": "保存我的投票"
+	},
+	"invitations": {
+		"title": "邀请",
+		"description": "每位客人一个链接：分别发给每个人。这些会替换之前的邀请，之前的将失效。",
+		"message": "{{heading}}：这是你的投票邀请，截止到 {{closes}}。每人一个链接。",
+		"line": "{{number}}. {{url}}",
+		"copy": "全部复制",
+		"copied": "已复制",
+		"copyFailed": "无法复制：请自己选中文字复制。"
+	},
+	"decided": {
+		"nobody": "没有人投票，排第一的那部胜出。"
+	},
+	"attempt": {
+		"choosing": "正在选择资源",
+		"downloading": "正在下载",
+		"filed": "已在片库中",
+		"gave_up": "已放弃",
+		"starting": "开始获取《{{name}}》…"
+	},
+	"draft": {
+		"choosing": "正在挑选电影。",
+		"reserves": "备选：{{names}}"
+	},
+	"confirm": {
+		"openTitle": "开始投票？",
+		"closeTitle": "现在截止投票？",
+		"closeBody": "现在按票数决定电影。客人将不能再修改投票。",
+		"cancelTitle": "取消电影之夜？",
+		"cancelBody": "邀请将失效，不再获取任何内容。已添加的下载会保留。",
+		"openBody_other": "{{count}} 个邀请。每个邀请让一个人看到这三部电影并在 {{closes}} 之前投票。通过它们无法访问 Reelix 的其他任何内容。"
+	},
+	"state": {
+		"draft": "草稿",
+		"voting": "投票中",
+		"decided": "已决定",
+		"ready": "已就绪",
+		"done": "已结束",
+		"cancelled": "已取消"
+	},
+	"people_other": "{{count}} 人"
+}

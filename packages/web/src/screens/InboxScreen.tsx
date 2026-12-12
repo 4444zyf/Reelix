@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Search, Send, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Popcorn, Search, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { ProposalCard } from "../components/cards/ProposalCard";
+import { StrategyPlanCard } from "../components/cards/StrategyPlanCard";
 import { PluginProposalCard } from "../components/settings/PluginInstall";
 import { AskAbout } from "../components/common/AskAbout";
 import { StateBadge } from "../components/common/Badge";
@@ -67,10 +68,10 @@ function useWide(): [boolean, (el: HTMLDivElement | null) => void] {
 
 /** One item, opened: what it asks, its answers and actions, the folded original. */
 function InboxItemView({ item }: { item: InboxItem }) {
-	const { t } = useTranslation(["activity", "common"]);
+	const { t } = useTranslation(["activity", "common", "library", "filmnight"]);
 	const qc = useQueryClient();
 	const navigate = useNavigate();
-	const { setActive } = useChat();
+	const { setActive, askAbout } = useChat();
 	const [busy, setBusy] = useState<string>();
 	const [text, setText] = useState("");
 	const open = item.status === "open";
@@ -99,10 +100,18 @@ function InboxItemView({ item }: { item: InboxItem }) {
 
 	const wantsText = open && (item.kind === "verification" || (item.kind === "question" && !item.options.length));
 	const proposalId = (item.payload as { proposal?: unknown } | undefined)?.proposal;
-	const proposal = typeof proposalId === "string" ? proposalId : undefined;
+	const strategyPlanId = (item.payload as { strategyPlan?: unknown } | undefined)?.strategyPlan;
+	// A tracker strategy plan is decided in its card only (docs/tracker-strategy.md §7.1); it counts as a proposal here.
+	const proposal = typeof proposalId === "string" ? proposalId : typeof strategyPlanId === "string" ? strategyPlanId : undefined;
+	const strategyPlan = typeof strategyPlanId === "string";
 	const pluginProposalId = (item.payload as { pluginProposal?: unknown } | undefined)?.pluginProposal;
 	const pluginProposal = typeof pluginProposalId === "string" ? pluginProposalId : undefined;
 	const tells = item.kind === "notice" || item.kind === "summary";
+	const programmeId = (item.payload as { programme?: unknown } | undefined)?.programme;
+	const programme = typeof programmeId === "string" ? programmeId : undefined;
+	const filmNightId = (item.payload as { filmNight?: unknown } | undefined)?.filmNight;
+	const filmNight = typeof filmNightId === "string" ? filmNightId : undefined;
+	const filmNightContinue = filmNight && (item.payload as { filmNightContinue?: unknown }).filmNightContinue === true;
 
 	return (
 		<article id={`inbox-${item.id}`} aria-labelledby={`inbox-${item.id}-title`} className="space-y-4">
@@ -123,8 +132,24 @@ function InboxItemView({ item }: { item: InboxItem }) {
 					{item.title}
 				</h2>
 			</div>
-			{proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
+			{proposal && strategyPlan ? <StrategyPlanCard id={proposal} /> : proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
 			{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
+			{programme && (
+				<Button asChild>
+					<Link to={`/programme/${encodeURIComponent(programme)}`}>
+						<Newspaper />
+						{t("library:programme.open")}
+					</Link>
+				</Button>
+			)}
+			{filmNight && (
+				<Button asChild variant={item.options.length ? "outline" : "default"}>
+					<Link to={`/film-night/${encodeURIComponent(filmNight)}`}>
+						<Popcorn />
+						{t("filmnight:open")}
+					</Link>
+				</Button>
+			)}
 			{item.image_path && (
 				<div className="space-y-2">
 					<a href={fileUrl(item.image_path)} target="_blank" rel="noreferrer" className="block">
@@ -176,10 +201,15 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			)}
 
 			<div className="flex flex-wrap items-center gap-1 border-t border-line pt-3">
-				{item.job_run_id && (
+				{item.job_run_id && !item.source?.startsWith("mcp:") && (
 					<Button size="sm" variant="secondary" disabled={!!busy} onClick={continueInChat}>
 						{busy === "continue" ? <Spinner /> : <MessageSquare />}
 						{t("inbox.continueInChat")}
+					</Button>
+				)}
+				{filmNightContinue && !item.job_run_id && (
+					<Button size="sm" variant="secondary" onClick={() => askAbout(t("filmnight:continuePrompt", { id: filmNight }))}>
+						<MessageSquare /> {t("inbox.continueInChat")}
 					</Button>
 				)}
 				{open && !proposal && !pluginProposal && (

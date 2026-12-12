@@ -1,0 +1,23 @@
+{
+	"self": "English",
+	"title": "Film night",
+	"language": "Language",
+	"loading": "Loading…",
+	"heading": "Film night, {{date}}",
+	"intro": "Tick every film you would happily watch, and star your favourite.",
+	"closes": "Voting closes {{closes}}.",
+	"tick": "I'd happily watch this",
+	"favourite": "My favourite",
+	"name": "Your first name (optional)",
+	"send": "Send",
+	"thanks": "Thanks, {{name}}. You can change your vote until voting closes ({{closes}} at the latest).",
+	"thanksNoName": "Thanks. You can change your vote until voting closes ({{closes}} at the latest).",
+	"closed": "Voting has closed.",
+	"winner": "The film: {{title}}",
+	"votes": "Votes: {{count}}",
+	"minutes": "{{n}} min",
+	"dead": "This invitation no longer works.",
+	"broken": "This link is incomplete. Open the whole link you were sent.",
+	"busy": "Too many tries. Wait a minute and try again.",
+	"failed": "Something went wrong. Try again."
+}

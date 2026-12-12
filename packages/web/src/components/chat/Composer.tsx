@@ -8,6 +8,7 @@ import { cn, formatBytes } from "../../lib/utils";
 import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
+import { MicButton, RecordingBar, useMic } from "./Mic";
 
 const MAX_IMAGE = 8 * 1024 * 1024;
 
@@ -107,12 +108,15 @@ export function DropZone({ attachments, children, className }: { attachments: At
 
 export function Composer({ attachments, compact }: { attachments: Attachments; compact?: boolean }) {
 	const { t } = useTranslation("chat");
-	const { draft, setDraft, send, sending, thread, abort } = useChat();
+	const { draft, setDraft, dictate, send, sending, thread, abort } = useChat();
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [stopping, setStopping] = useState(false);
 	const running = !!thread?.running;
 	const { images, setImages, uploading } = attachments;
+	const mic = useMic(thread?.id, dictate);
+	// With an empty draft, Send is the microphone (docs/voice.md §1). A waiting question is answered with a tap, never by voice.
+	const showMic = mic.available && (mic.active || (!draft.trim() && !images.length));
 
 	useEffect(() => {
 		const el = ref.current;
@@ -191,17 +195,21 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						void attachments.addFiles(files);
 					}}
 				/>
-				<textarea
-					ref={ref}
-					rows={1}
-					value={draft}
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={onKey}
-					onPaste={onPaste}
-					aria-label={t("composer.label")}
-					placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
-					className="max-h-60 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
-				/>
+				{mic.active ? (
+					<RecordingBar mic={mic} />
+				) : (
+					<textarea
+						ref={ref}
+						rows={1}
+						value={draft}
+						onChange={(e) => setDraft(e.target.value)}
+						onKeyDown={onKey}
+						onPaste={onPaste}
+						aria-label={t("composer.label")}
+						placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
+						className="max-h-60 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
+					/>
+				)}
 				{running && (
 					<Button
 						type="button"
@@ -219,9 +227,13 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						{stopping ? <Spinner /> : <Square className="fill-current" />}
 					</Button>
 				)}
-				<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || uploading > 0 || (!draft.trim() && !images.length)} onClick={() => void submit()}>
-					{sending ? <Spinner /> : <Send />}
-				</Button>
+				{showMic ? (
+					<MicButton mic={mic} className="h-9 w-9 rounded-control" blocked={thread?.pending ? t("voice.answerFirst") : undefined} />
+				) : (
+					<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || uploading > 0 || (!draft.trim() && !images.length)} onClick={() => void submit()}>
+						{sending ? <Spinner /> : <Send />}
+					</Button>
+				)}
 			</div>
 		</div>
 	);

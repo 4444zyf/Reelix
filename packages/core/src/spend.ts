@@ -7,10 +7,11 @@ import { addInbox } from "./inbox.ts";
 
 /**
  * What the owner's models cost, per day and scope (§4.5, docs/plugins.md §10.2): `chat`, `background`,
- * `translation` (glossary and review), `suggestions`, and `plugin:<id>` for what a plugin spent or ran.
+ * `translation` (glossary and review), `suggestions`, `watch` (docs/watch-along.md §7), `plugin:<id>` for what a plugin spent or ran, and
+ * `mcp:<client>` for what another agent's asks spent (docs/mcp-server.md §5.4).
  * A day is the local date, so every daily limit resets at local midnight.
  */
-export type SpendScope = "chat" | "background" | "translation" | "suggestions" | `plugin:${string}`;
+export type SpendScope = "chat" | "background" | "translation" | "suggestions" | "watch" | `plugin:${string}` | `mcp:${string}`;
 
 export function spendDay(at = new Date()): string {
 	const two = (n: number) => String(n).padStart(2, "0");

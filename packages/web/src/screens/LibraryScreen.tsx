@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { FolderCheck, FolderInput, FolderSearch, Library, Rss, Search, Star } from "lucide-react";
+import { ChevronRight, FolderCheck, FolderInput, FolderSearch, Library, Newspaper, Rss, Search, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -10,11 +10,13 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
+import { CollectionTab } from "../components/media/CollectionTab";
 import { useFollows } from "../components/media/Follows";
 import { PlayButton } from "../components/media/PlayButton";
 import type { LibraryList, PlayTarget } from "../lib/types";
 import { cn, formatNumber } from "../lib/utils";
 import { useShortPath } from "../lib/paths";
+import { OPENED_KEY } from "./ProgrammeScreen";
 
 type LibraryTitle = LibraryList["titles"][number];
 /** A poster on the wall: a title in the library, or a followed one with nothing filed yet. */
@@ -50,6 +52,40 @@ function MediaCard({ t, followed, play }: { t: Item; followed?: boolean; play?: 
 		</Link>
 		{play && <PlayButton target={play} compact className="absolute left-1/2 top-[38%] -translate-x-1/2 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:focus-within:opacity-100 md:group-hover:opacity-100" />}
 		</div>
+	);
+}
+
+/** How long the line about the latest programme stays at the top: a week, and a day's grace for a late issue. */
+const PROGRAMME_LINE_MS = 8 * 86_400_000;
+
+/**
+ * This week's programme at the top of the Library, until the next issue (docs/weekly-programme.md §6.2); once this
+ * browser has opened it, a small link.
+ */
+function ProgrammeLine() {
+	const { t } = useTranslation("library");
+	const { data } = useQuery({ queryKey: ["programmes"], queryFn: endpoints.programmes, staleTime: 5 * 60_000 });
+	const latest = data?.[0];
+	if (!latest || latest.quiet || Date.now() - Date.parse(latest.made_at) > PROGRAMME_LINE_MS) return null;
+	let opened = false;
+	try {
+		opened = localStorage.getItem(OPENED_KEY) === latest.id;
+	} catch {
+		// No storage: the full line.
+	}
+	if (opened)
+		return (
+			<Link to="/programme" className="mb-4 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+				<Newspaper className="size-3.5" />
+				{t("programme.lineShort")}
+			</Link>
+		);
+	return (
+		<Link to="/programme" className="surface-card mb-6 flex items-center gap-3 rounded-xl p-3 transition-colors hover:bg-surface-hover">
+			<Newspaper className="size-5 shrink-0 text-primary" />
+			<span className="display min-w-0 text-lg leading-snug">{t("programme.line", { headline: latest.headline })}</span>
+			<ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
+		</Link>
 	);
 }
 
@@ -123,13 +159,17 @@ export function LibraryScreen() {
 							<TabsTrigger value="show">{tr("wall.tabs.show")}</TabsTrigger>
 							<TabsTrigger value="anime">{tr("wall.tabs.anime")}</TabsTrigger>
 							<TabsTrigger value="following">{tr("wall.tabs.following")}</TabsTrigger>
+							<TabsTrigger value="collection">{tr("wall.tabs.collection")}</TabsTrigger>
 						</TabsList>
 					</Tabs>
-					<Input type="search" aria-label={tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("wall.filter")} className="h-10 w-full sm:w-60" />
+					{cls !== "collection" && <Input type="search" aria-label={tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("wall.filter")} className="h-10 w-full sm:w-60" />}
 				</div>
 			}
 		>
-			{error ? (
+			<ProgrammeLine />
+			{cls === "collection" ? (
+				<CollectionTab />
+			) : error ? (
 				<ErrorState error={error} onRetry={() => refetch()} />
 			) : isLoading ? (
 				<div className={GRID}>
@@ -153,7 +193,7 @@ export function LibraryScreen() {
 				</div>
 			)}
 
-			{untracked.length > 0 && (
+			{untracked.length > 0 && cls !== "collection" && (
 				<div className="surface-card mt-8 rounded-xl p-4">
 					<div className="flex flex-wrap items-center gap-2">
 						<FolderSearch className="h-4 w-4 text-warning" />

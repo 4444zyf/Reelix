@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
+import { Popcorn, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -15,6 +15,7 @@ import { Select } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
+import { useChat } from "../lib/chat";
 import type { Suggestion, Title, TrendItem } from "../lib/types";
 import { cn, formatNumber, timeAgo, titleLabel } from "../lib/utils";
 
@@ -275,7 +276,8 @@ function Trending({ onOpen }: { onOpen: (id: string) => void }) {
 
 /** Trends (docs/trends.md): what is popular and what suits the owner; search on top, as before. */
 export function TrendsScreen() {
-	const { t } = useTranslation(["media", "common"]);
+	const { t } = useTranslation(["media", "common", "filmnight"]);
+	const { askAbout } = useChat();
 	const [params, setParams] = useSearchParams();
 	const titleParam = params.get("title");
 	const qParam = params.get("q") ?? "";
@@ -300,6 +302,13 @@ export function TrendsScreen() {
 		<Screen
 			title={t("trends.title")}
 			subtitle={t("trends.subtitle")}
+			actions={(scrolled) => (
+				// A draft sentence for the chat: the owner finishes it and sends it (docs/film-night.md §7).
+				<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={() => askAbout(t("filmnight:trends.draft"))}>
+					<Popcorn />
+					<span className="sr-only sm:not-sr-only">{t("filmnight:trends.plan")}</span>
+				</Button>
+			)}
 			toolbar={
 				<form
 					className="flex flex-wrap gap-2"

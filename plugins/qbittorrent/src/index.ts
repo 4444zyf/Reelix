@@ -48,6 +48,7 @@ function toTransfer(t: QbTorrent): Transfer {
 		peersSending: count(t.num_seeds),
 		ratio: t.ratio >= 0 && t.ratio < 9999 ? t.ratio : undefined,
 		seedingSeconds: count(t.seeding_time),
+		uploaded: count(t.uploaded),
 		problem: FAILED.has(t.state) ? { kind: "local", message: t.state === "missingFiles" ? "qBittorrent cannot find the files" : "qBittorrent reports an error with this torrent" } : undefined,
 	};
 }
@@ -116,8 +117,10 @@ export default definePlugin({
 						// qBittorrent ignores the options for a torrent it already has.
 						if ((await list({ ids: [id] }, call.signal)).length) return { id, duplicate: true };
 						await (await qb()).add("torrent" in src ? { torrent: src.torrent, filename: `${id}.torrent` } : { magnet: src.magnet }, { stopped: o.paused, tags: [o.mark], savePath: o.folder }, call.signal);
-						if (!(await waitFor(id, call))) return { outcome: "unavailable", message: "qBittorrent accepted the torrent, but it did not appear." };
-						return { id, duplicate: false };
+						const added = await waitFor(id, call);
+						if (!added) return { outcome: "unavailable", message: "qBittorrent accepted the torrent, but it did not appear." };
+						// Without the mark asked for it is not this add: someone added the same torrent between the look and the add.
+						return { id, duplicate: !added.marks.includes(o.mark) };
 					} catch (e) {
 						if (expected(e)) return outcomeOf(e);
 						throw e;
@@ -169,6 +172,20 @@ export default definePlugin({
 					answering(async () => {
 						if (!MARK.test(mark)) throw new Error(`mark "${mark}" must be lowercase letters, digits and hyphens`);
 						if (ids.length) await (await qb()).addTags(ids, [mark], call.signal);
+					}),
+				setUploadLimit: (ids, bytesPerSecond, call) =>
+					answering(async () => {
+						if (!ids.length) return [];
+						const hashes = ids.map((h) => h.toLowerCase());
+						const c = await qb();
+						await c.setUploadLimit(hashes, bytesPerSecond, call.signal);
+						// Read back, not assumed: a cap qBittorrent did not take is no cap (docs/tracker-strategy.md §4).
+						const now = await c.uploadLimit(hashes, call.signal);
+						return hashes.map((h) => {
+							const v = now[h];
+							if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`qBittorrent did not say the upload cap of ${h}`);
+							return Math.max(0, Math.round(v));
+						});
 					}),
 				freeSpace: (call) => answering(async () => count((await (await qb()).maindata(0, call.signal)).server_state?.free_space_on_disk)),
 				defaultFolder: (call) => answering(async () => (await qb()).defaultSavePath(call.signal)),

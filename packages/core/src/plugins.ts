@@ -290,6 +290,12 @@ export type PluginControl = {
 	review(id: string): PluginReview;
 	/** The owner approves exactly what `review` showed (`hash`). */
 	approve(id: string, hash: string, by: string): Promise<PluginActionResult>;
+	/**
+	 * The hash of the plugin's code that runs: what the owner approved for an installed plugin; for one shipped with
+	 * Reelix or named at start, its folder as it was when loaded. Undefined when there is no such plugin or none of its
+	 * code was loaded (docs/standing-approvals.md §6.3).
+	 */
+	codeHash(id: string): string | undefined;
 	/** Removes the code; settings, secrets and stored data only when `deleteData` (§12.4). */
 	uninstall(id: string, deleteData: boolean): Promise<PluginActionResult & { deleted: boolean }>;
 	checkUpdates(id?: string): Promise<PluginUpdates[]>;

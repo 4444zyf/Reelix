@@ -1,0 +1,55 @@
+{
+	"name": "语音识别服务",
+	"description": "把你说的话转成文字，用于聊天里的麦克风和 Telegram 语音消息。它使用兼容 OpenAI 转写接口的语音服务：服务商提供的，或家里的服务器。",
+	"label": "语音识别服务",
+	"settings": {
+		"url": "语音服务地址",
+		"url_help": "写到 /audio/transcriptions 之前的部分，例如 https://api.openai.com/v1 或 http://whisper:8000/v1。家庭网络以外的地址必须用 https。改成另一个站点会清除密钥。",
+		"listen_model": "转写模型",
+		"listen_model_help": "该服务上的模型名称，例如 whisper-1 或 gpt-4o-mini-transcribe。",
+		"daily_minutes": "每天可听的分钟数",
+		"daily_minutes_help": "0 表示不限制。"
+	},
+	"secrets": {
+		"api_key": "API 密钥（家里的服务器可能不需要）"
+	},
+	"buttons": {
+		"test": "测试",
+		"status": "音频发往何处"
+	},
+	"problem": {
+		"not_set_up": "语音服务尚未设置：请在“设置 → 插件 → speech-api”中填写地址和模型。",
+		"bad_url": "语音服务的地址不是一个网址。",
+		"needs_https": "{{host}} 在家庭网络之外，必须通过 https 访问。请把地址改为 https://…",
+		"proxy_home": "{{host}} 在家庭网络内，但 speech-api 设置了代理：音频会在去往那里的途中离开家。请在“设置 → 连接”中把 speech-api 的代理设为不使用。",
+		"daily": "今天的 {{minutes}} 分钟收听额度已用完。请改为输入，或在 speech-api 卡片上提高上限。",
+		"redirect": "{{host}} 把音频转向了别处（{{to}}）。Reelix 不会跟随：音频和密钥只发往你填写的地址。",
+		"answered": "{{host}} 返回 {{status}}：{{body}}",
+		"unreadable": "{{host}} 返回的内容不是转写结果。",
+		"unreachable": "{{host}} 没有响应：{{error}}",
+		"refused": "{{host}} 现在无法以安全的方式连接（家庭网络之外必须用 https，家庭网络之内不能经过代理），所以什么都没有发送。请检查地址和 speech-api 的代理设置，然后重试。",
+		"key": "语音服务拒绝了密钥。",
+		"rate_limited": "语音服务要求稍候：目前请求太多。"
+	},
+	"way": {
+		"none": "还没有地址：音频不会发往任何地方。",
+		"home": "音频直接发往家庭网络内的 {{host}}，不经过代理。",
+		"outside": "音频通过 https 发往家外的 {{host}}：该服务会收到每一段录音，并按它自己的规则处理。"
+	},
+	"today": {
+		"plain": "今天：已收听 {{minutes}} 分钟。",
+		"limit": "今天：已收听 {{minutes}} / {{limit}} 分钟。"
+	},
+	"test": {
+		"words": "服务已响应。它听到：“{{text}}”",
+		"silence": "服务已响应（发送的是一秒静音，所以没有听到文字）。"
+	},
+	"checks": {
+		"not_set_up": "尚未设置语音服务",
+		"set_up": "设置语音服务",
+		"no_model": "缺少转写模型",
+		"off": "聊天里的麦克风和 Telegram 语音消息不可用。打字照常可用。",
+		"ready": "已设置为在 {{host}} 收听",
+		"test": "测试一下"
+	}
+}

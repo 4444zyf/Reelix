@@ -150,7 +150,7 @@ The owner's interview, 26 questions; the owner took the recommendation for all b
 | 19 | Inactivity limit | A per-site field |
 | 20 | Settings | One form per site with its figures and Visit now |
 | 21 | 2FA secret | Optional per site |
-| 22 | Downloading for ratio | A later document |
+| 22 | Downloading for ratio | [tracker-strategy.md](tracker-strategy.md) (agreed and built 2026-12-08) |
 | 23 | Names | `sites`, "Tracker accounts", this document |
 | 24 | Browser control | **The owner:** "everything you can do to manipulate the browser" (Playwright, ego lite, agent-browser): one engine, Playwright, with structured and screenshot control; agent-browser would be a second engine doing the same; ego lite runs only on macOS |
 | 25 | Live test | On a site the owner gives |

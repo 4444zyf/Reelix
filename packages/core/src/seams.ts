@@ -75,7 +75,7 @@ function checkTransfer(t: any): string | undefined {
 	if (typeof t.folder !== "string" || (t.contentPath !== undefined && typeof t.contentPath !== "string")) return `${at}: folder and contentPath must be paths`;
 	if (!list(t.marks, (m) => typeof m === "string")) return `${at}: marks must be a list`;
 	if (!isoTime(t.addedAt) || (t.completedAt !== undefined && !isoTime(t.completedAt))) return `${at}: times must be ISO 8601`;
-	if (![t.downSpeed, t.upSpeed, t.etaSeconds, t.peersSending, t.ratio, t.seedingSeconds].every(optionalNumber)) return `${at}: speeds, eta, peers, ratio and seeding time must be finite numbers`;
+	if (![t.downSpeed, t.upSpeed, t.etaSeconds, t.peersSending, t.ratio, t.seedingSeconds, t.uploaded].every(optionalNumber)) return `${at}: speeds, eta, peers, ratio, seeding time and bytes uploaded must be finite numbers`;
 	return bad(t.problem === undefined || ((t.problem.kind === "tracker" || t.problem.kind === "local") && typeof t.problem.message === "string"), `${at}: problem must be { kind: tracker | local, message }`);
 }
 
@@ -126,6 +126,11 @@ function checkTrendHit(h: any): string | undefined {
 
 const checkServerItem = (i: any) =>
 	!str(i?.id) || (i.kind !== "movie" && i.kind !== "show") || typeof i.name !== "string" ? "an item needs id, kind (movie or show) and name" : (idsProblem(i.ids) ?? bad([i.plays, i.episodesPlayed].every(optionalNumber) && optional(i.year, "number") && optional(i.favourite, "boolean") && (i.lastPlayedAt === undefined || isoTime(i.lastPlayedAt)), `item ${i.id}: plays, year, favourite or lastPlayedAt has the wrong type`));
+const checkServerPlaying = (x: any) =>
+	bad(
+		str(x?.sessionId) && str(x.userId) && str(x.itemId) && (x.kind === "movie" || x.kind === "episode") && typeof x.paused === "boolean" && optionalNumber(x.positionS) && x.positionS !== undefined && optionalNumber(x.durationS) && optional(x.showId, "string") && optional(x.path, "string") && [x.season, x.episode].every((n) => n === undefined || Number.isInteger(n)) && (x.reportedAt === undefined || isoTime(x.reportedAt)),
+		"a session needs sessionId, userId, itemId, kind (movie or episode), positionS and paused; durationS, season, episode, showId, path and reportedAt have their types",
+	);
 const checkServerEpisode = (e: any) => bad(str(e?.id) && str(e.showId) && Number.isInteger(e.season) && Number.isInteger(e.episode), "an episode needs id, showId, season and episode");
 
 /** Schemes a player link may not use: they would run or read something in the page instead of opening an app. */
@@ -202,6 +207,7 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 			stop: { outcomes: false, check: nothing },
 			remove: { outcomes: false, check: nothing },
 			addMark: { outcomes: false, check: nothing },
+			setUploadLimit: { outcomes: false, optional: true, check: (r) => bad(list(r, (n) => typeof n === "number" && Number.isInteger(n) && n >= 0), "setUploadLimit must return one cap in bytes per second per id") },
 			freeSpace: { outcomes: false, limitMs: 30_000, check: (r) => bad(optionalNumber(r), "freeSpace must return a byte count or nothing") },
 			defaultFolder: { outcomes: false, limitMs: 30_000, check: (r) => bad(typeof r === "string" && r.length > 0, "defaultFolder must return a path") },
 		},
@@ -218,6 +224,7 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 			items: { outcomes: false, limitMs: 30_000, check: (r) => (Array.isArray(r) ? firstProblem(r, checkServerItem) : "items must return a list") },
 			episodes: { outcomes: false, limitMs: 30_000, check: (r) => (Array.isArray(r) ? firstProblem(r, checkServerEpisode) : "episodes must return a list") },
 			nextUp: { outcomes: false, limitMs: 30_000, check: (r) => (Array.isArray(r) ? firstProblem(r, checkServerEpisode) : "nextUp must return a list") },
+			playing: { outcomes: false, optional: true, limitMs: 15_000, check: (r) => (Array.isArray(r) ? firstProblem(r, checkServerPlaying) : "playing must return a list") },
 		},
 	},
 	"reelix:player@1": {
@@ -245,6 +252,12 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 		data: () => undefined,
 		// A model may think for minutes, and a provider may try several (translation.call_timeout_s each).
 		methods: { translate: { outcomes: true, limitMs: 20 * 60_000, check: checkTranslated } },
+	},
+	"reelix:speech@1": {
+		kind: "one",
+		data: () => undefined,
+		// A minute of audio takes a speech service seconds; a home server on a small CPU may take longer.
+		methods: { listen: { outcomes: true, limitMs: 90_000, check: (r) => bad(typeof r?.text === "string", "listen must return { text }") } },
 	},
 	"reelix:browser@1": {
 		kind: "one",

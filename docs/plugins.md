@@ -32,7 +32,7 @@ Principles:
 | --- | --- |
 | Operation | A named action of Reelix with a typed input, such as `download.add`. Runs from the agent, the CLI, the web UI or a plugin. |
 | Ledger | The record of every operation that changed something: who ran it, with what, and how it ended. Shown in Activity. |
-| Actor | Who ran an operation: `owner:web`, `agent:<thread>`, `job:<run>`, `plugin:<id>`. |
+| Actor | Who ran an operation: `owner:web`, `agent:<thread>`, `job:<run>`, `plugin:<id>`; another agent's `mcp:<client>` (docs/mcp-server.md). |
 | Seam | A named contract for one kind of outside service (an indexer, a downloader). Code that fulfils it is a *provider*. |
 | Hook | A named step where plugins take part in a decision before it is made. |
 | Event | A notice that something has happened. Cannot change anything. |
@@ -84,6 +84,7 @@ Built-in plugins (in `plugins/` of this repository, shipped in the Docker image,
 | `model-translator` | the chunk step in `subtitles/translate.ts` | `translator` | none | 6 |
 | `players` | link builders in `playback.ts` | `player` (Infuse, Swiftfin, Jellyfin web) | none | 6 |
 | `browser` | `server/browser.ts` | The agent's browser tools and live view; since phase 9 `reelix:browser@1` | none (its tools go through the raw pi extension) | 6 |
+| `speech-api` | new (docs/voice.md) | `speech`: listening through OpenAI's transcription API, at a provider or a server at home | `speech-api.test`, `speech-api.status` | voice |
 
 What changes relative to Q6 (§18, change C5):
 
@@ -229,6 +230,7 @@ What a plugin **calls**:
 | `ctx.signal` | A signal aborted when the plugin stops | 2 |
 | `ctx.secret.get(name)`, `ctx.secret.set(name, value)` | Its declared secrets. `set` is for values the plugin obtains itself: a rotating login cookie, a generated key. | 2 |
 | `ctx.http.fetch(url, init)` | Reelix's fetch (§11.4) | 2 |
+| `ctx.http.home(url)` | Whether an address the plugin may reach is on the home network, as its name resolves in Reelix (docs/voice.md §4.2) | voice |
 | `ctx.agent.run({ prompt, title })` | Inside a job: one background agent turn (§10.5) | 2 |
 | `ctx.model.complete({ role, system, user })` | The owner's model, metered (§10.2) | 6 |
 | `ctx.inbox.add(item)` | Put a notice or a question in the Inbox; the dispatcher (§7.3) sends it on | 2 |
@@ -299,6 +301,7 @@ Fakes of particular services (the fake Jackett, the fake qBittorrent) belong to 
 | `metadata.source` | many | `bangumi`, `douban` | Fields merged; TMDB wins on conflict | 6 |
 | `translator` | one of several | `model-translator` | — | 6 |
 | `browser` | one of several | `browser` | — | 9 |
+| `speech` | one of several | `speech-api` | — | voice (docs/voice.md) |
 | `player` | many | `players` | Links in the order of the owner's player list | 6 |
 | `trends.source` | many | `bangumi` | Added to core's TMDB lists; duplicates removed by title id | 6 |
 
@@ -427,7 +430,7 @@ type Notice = {
 
 Today Telegram and Web Push each listen to the Inbox on their own and each decide what to send. They are replaced by one **dispatcher** in core:
 
-- It applies today's rule once: a notice is sent when the owner must act or it is marked urgent.
+- It applies today's rule once: a notice is sent when the owner must act or it is marked urgent; a summary only when it is urgent or the weekly programme ([weekly-programme.md](weekly-programme.md) §5), whose notice is its digest with no reply and the path of its page (§6.3).
 - It runs the `notify.before` hook, calls every provider, and retries a failed send once after 30 seconds (the retry moves out of `push.ts`).
 - It records each delivery per provider in a table that replaces `inbox.telegram_message_id`.
 - A provider without `can.answers` receives the notice with `answer.kind` "none". `push` turns `urgent` into the Web Push urgency.
@@ -455,10 +458,11 @@ type ChatOut =
 	| { type: "working" };
 ```
 
-- The plugin calls `ctx.chat.receive({ channel, sender, text?, images?, answerTo?, optionId? })` for each incoming message. `answerTo` is the id of a question or the `ref` of a notice; `optionId` is the button pressed. Core keeps one standing conversation per channel and calls `say` with what the agent produces. `ctx.owner.of(channel)` tells the plugin whom to send to.
+- The plugin calls `ctx.chat.receive({ channel, sender, text?, images?, audio?, answerTo?, optionId? })` for each incoming message. `answerTo` is the id of a question or the `ref` of a notice; `optionId` is the button pressed. Core keeps one standing conversation per channel and calls `say` with what the agent produces. `ctx.owner.of(channel)` tells the plugin whom to send to.
 - **Pairing lives in core.** `ctx.owner.pair()` returns a one-time code shown in Settings; the first sender who types it becomes that channel's owner. Messages from anyone else never reach the agent. This is today's Telegram link flow, moved.
 - The plugin tells Reelix who sent a message, and Reelix cannot check that. A chat plugin is therefore trusted to identify the sender, which is one more reason answers from a channel do not count as approval unless the owner switches that on (§11.2).
 - A question that asks for a secret is never sent to a chat app; the channel receives "answer this in the web app".
+- **Voice messages** (docs/voice.md §7). `audio` is a voice message of at most 60 seconds, fetched only for the paired owner. Core skips both answer branches for it (a voice message never answers a question or a notice), converts it to 16 kHz mono WAV with ffmpeg through pipes, hears it with the active `speech` provider and says the words back as an `ask` with the options `send` and `discard` ("Heard: …"). The words wait five minutes in memory under a random id; Send hands them to the agent as the owner's message, and is refused while the channel's conversation has a question waiting. The receipt says what happened: `heard`, `sent`, `discarded`, `answer_first` (a question waits) or `closed` (gone). A channel without buttons shows the words, but cannot send them.
 
 ### 7.5 `reelix:downloader@1` (phase 6)
 
@@ -476,6 +480,8 @@ type Downloader = {
 	stop(ids: string[], call: Call): Promise<void>;
 	remove(ids: string[], o: { deleteFiles: boolean }, call: Call): Promise<void>;
 	addMark(ids: string[], mark: string, call: Call): Promise<void>;
+	// Optional. Cap each transfer's upload (0: none), then read the caps back: one per id, in order, as in force.
+	setUploadLimit?(ids: string[], bytesPerSecond: number, call: Call): Promise<number[]>;
 	freeSpace(call: Call): Promise<number | undefined>;   // at defaultFolder; undefined when unknown
 	defaultFolder(call: Call): Promise<string>;           // as the client names it
 };
@@ -507,6 +513,7 @@ type Transfer = {
 	peersSending?: number;
 	ratio?: number;             // absent when undefined or infinite
 	seedingSeconds?: number;
+	uploaded?: number;          // bytes uploaded over its life, as the client counts them
 	problem?: { kind: "tracker" | "local"; message: string };
 };
 type TransferFile = { index: number; path: string; size: number; progress: number; wanted: boolean };
@@ -523,6 +530,7 @@ Rules every provider follows, checked by the conformance suite:
 - **`files`:** returns `[]` before metadata. `index` is the file's position in the torrent. `path` is relative to `folder`, with `/`. `setWanted` needs `hasMetadata`.
 - **`addMark`:** keeps existing marks. It may read and rewrite the list per transfer.
 - **`remove`:** may return before the files are gone.
+- **`setUploadLimit`:** answers the caps now in force, read back from the service, not the one asked for; an empty list sends nothing. The tracker strategy ([tracker-strategy.md](tracker-strategy.md) §4) holds torrents only through a provider that has it while an upload limit is set. qBittorrent: `torrents/setUploadLimit`, read back with `torrents/uploadLimit`; `uploaded` is its `uploaded` field.
 - **`changes`:** an undefined or unusable cursor gives `full: true`. Only a full answer or `removed` proves a transfer is gone. Without `changes`, core polls `list({ ids })`, and an id absent from a successful answer is gone.
 - Times are ISO 8601. All paths are as the client names them; the path map is stored per provider id.
 
@@ -565,6 +573,7 @@ type MediaServer = {
 	items(o: ItemsQuery, call: Call): Promise<ServerItem[]>;
 	episodes(o: { userId: string; showId: string }, call: Call): Promise<ServerEpisode[]>;
 	nextUp(userId: string, call: Call): Promise<ServerEpisode[]>;
+	playing?(call: Call): Promise<ServerPlaying[]>;   // what every user plays now, read when asked (docs/watch-along.md §3.2)
 };
 type ItemsQuery = {
 	userId: string;
@@ -572,6 +581,7 @@ type ItemsQuery = {
 	filter?: "played" | "favourite";   // played: a film played, or a show with at least one played episode
 	sort?: "lastPlayed";
 	limit?: number;
+	whole?: boolean;   // the answer must be every match: throw when the server has more than you return, or cannot say (docs/collection-curator.md §3.3)
 };
 type ServerItem = {
 	id: string; kind: "movie" | "show"; name: string; year?: number; ids: Ids;
@@ -579,6 +589,13 @@ type ServerItem = {
 	path?: string;   // a film's file or a show's folder, as the server names it (registering library folders, docs/library-register.md)
 };
 type ServerEpisode = { id: string; showId: string; season: number; episode: number };
+// A session with nothing playing is left out; device, client and network address never cross the seam.
+type ServerPlaying = {
+	sessionId: string; userId: string; itemId: string; kind: "movie" | "episode";
+	showId?: string; season?: number; episode?: number;
+	path?: string;          // the file of the version being played, as the server names it, when it can be told
+	positionS: number; reportedAt?: string; durationS?: number; paused: boolean;
+};
 ```
 
 ### 7.8 `reelix:translator@1` (phase 6)
@@ -673,6 +690,22 @@ type BrowserResult = { url: string; title: string; snapshot?: { text: string; el
 - **One of several**, with one provider today; while there is only one, it is the active one. A choice in Settings comes with a second.
 - Methods have two minutes (`wait` up to 120 seconds); a page left open does not let the provider close its browser.
 
+### 7.13 `reelix:speech@1` (docs/voice.md)
+
+```ts
+type Speech = {
+	id: string;
+	label: string;
+	/** 16 kHz mono 16-bit WAV in, the words heard out. `language`: the owner's, as a hint, never a restriction. */
+	listen(audio: Uint8Array, o: { language?: string }, call: Call): Promise<{ text: string } | Outcome>;
+};
+```
+
+- **One of several**, chosen by the owner's setting `speech` (empty by default: no voice), in Settings → Models, which lists the running providers (`voice.providers`). Reelix never switches by itself.
+- Listening only; speaking uses the device's own voice and needs no seam. `listen` has 90 seconds.
+- Core hands over at most 60 seconds (2.5 MB) and holds the audio only for the call: no file, no ledger row, no conversation. `wavInfo` and `pcmWav` in `@reelix/plugin` read and write the WAV.
+- The built-in provider is `speech-api` (`plugins/speech-api`): `POST {url}/audio/transcriptions`. Outside the home network the address must be `https`; requests are made with `redirect: "manual"` and a redirect is a failure; for a home address a proxy set for `speech-api` is refused; both rules are enforced again at the connection (`confidential: true`, §11.4). Its key is declared `{ name: "api_key", origin: "url" }`, so another origin clears it. It counts the minutes listened per day (`daily_minutes`, 0 = no limit). `speech-api.test` sends one second of silence; `speech-api.status` says where the audio goes and today's minutes.
+
 ## 8. Hooks
 
 A hook is a named step where plugins take part in a decision before it is made. Each hook has exactly one mode:
@@ -761,7 +794,7 @@ Reserved, with no code until a listener exists: `inbox.answered`, `download.adde
 - A new proposal with the same `key` replaces the old one. A proposal expires. The plugin learns the result from the return value: approved, declined, expired, or replaced by a newer proposal with the same key, with a result per step. A refusal rejects the same promise at once.
 - Notifications about a proposal carry Reelix's summary, never only the plugin's title.
 
-Reserved: standing approvals ("remove torrents seeded for 14 days, at most 20 a day"), which need their own design.
+**[built 2026-12-08, [standing-approvals.md](standing-approvals.md)]** Standing approvals: the owner's yes in advance to one plugin's `download.remove` steps whose facts match a rule ("remove torrents seeded for 14 days, at most 20 a day"). A covered step runs at once under the plugin's name, before the proposal is stored; the rest becomes the card. Only the plugin's own proposals are covered, never one the agent, a job, a channel or an outside agent set off, and a plugin can never see or change the rules (`standing.*` is refused in `uses.runs`).
 
 ### 10.4 Raw pi extensions
 
@@ -810,7 +843,11 @@ Four effects:
 | `destructive` | remove a download with its files, remove a title | owner; agent as today; **a plugin only with an approval record** |
 | `admin` | change settings, set a secret, manage plugins, change downloader preferences | **owner; never a plugin.** The agent only for operations marked `agentMay` (§ below) |
 
+Another agent connected through Reelix's MCP server (`mcp:<client>`, `mcp:<client>:<run>`, docs/mcp-server.md) is not in this table: it runs only the operations on that document's list, never `admin`, and a `destructive` one only with an approval record bound to the preview's target.
+
 `agentMay` is on `config.set` and `qbittorrent.set_prefs` (a plugin's operation may carry it; plugins still never run it), because setting Reelix up in conversation is how the agent helps the owner (`skills/setup-and-doctor`). `secret.set`, all plugin management and pairing a chat channel (`telegram.link`) do not have it.
+
+A plugin's step of `download.remove` in a proposal can also run under the owner's standing approval for that plugin, within its limits ([standing-approvals.md](standing-approvals.md)); no other operation and no other actor can.
 
 For a plugin’s destructive operation, the `reelix` tool asks for approval. Reelix binds the approval to the preview’s target when the plugin supplies one, and checks it again before running the operation.
 
@@ -864,7 +901,7 @@ The hash of an installed plugin (§13.3) is checked when its code is loaded (at 
 
 ### 11.4 Network
 
-`ctx.http.fetch` is Reelix's fetch: proxy settings, time limits, redaction, the hosts in `uses.network`. It resolves the host, checks the address, then connects to that address, and checks again at every redirect; a redirect to a host that is not declared is refused. The entry `*` means any public host, and the install screen shows it as "any site on the internet". First user: `jackett`, because a download link from Jackett may redirect to the tracker's own address. Addresses on the home network are refused, except a host the owner typed into a `config:<field>` setting, which is how `jackett` reaches a server on the NAS. Reelix's own ports are always refused. Home addresses include the forms that lead back to one: `::/96`, `64:ff9b::/96`, `2002::/16`, `fec0::/10` and `192.0.0.0/24`. `198.18.0.0/15` is not included, because proxies with fake-IP DNS resolve public names into it. Responses give manual redirects, all cookies and bytes, which today's subtitle sites need.
+`ctx.http.fetch` is Reelix's fetch: proxy settings, time limits, redaction, the hosts in `uses.network`. It resolves the host, checks the address, then connects to that address, and checks again at every redirect; a redirect to a host that is not declared is refused. The entry `*` means any public host, and the install screen shows it as "any site on the internet". First user: `jackett`, because a download link from Jackett may redirect to the tracker's own address. Addresses on the home network are refused, except a host the owner typed into a `config:<field>` setting, which is how `jackett` reaches a server on the NAS. Reelix's app and Film Night guest ports are always refused. Home addresses include the forms that lead back to one: `::/96`, `64:ff9b::/96`, `2002::/16`, `fec0::/10` and `192.0.0.0/24`. `198.18.0.0/15` is not included, because proxies with fake-IP DNS resolve public names into it. Responses give manual redirects, all cookies and bytes, which today's subtitle sites need. An answer is read up to 64 MB; `maxBytes` lowers that for one request, and a larger answer is refused (`network_too_large`). `confidential: true` is for what must not be readable on its way (a recording): the request is made only over `https` to an address outside the home network, or without a proxy to one inside it, judged at the address the connection really goes to and the proxy it really uses, whatever `ctx.http.home` said a moment before; otherwise it is refused (`network_refused`) and nothing is sent. First user: `speech-api`.
 
 A followed redirect to another origin (scheme, host or port) carries none of the headers the plugin set and no body, and goes on as `GET`; what was dropped stays dropped for the later hops. A response is limited to 64 MB, room for a subtitle archive or a `.torrent`; a larger one is an error. With a proxy, the proxy resolves the name when it connects: Reelix checks what the name means here, but cannot pin the address the proxy ends up using.
 
@@ -933,6 +970,7 @@ One list for built-in and third-party plugins, grouped by the manifest's `catego
   - `managed`: the plugin makes and renews it itself (push's signing key, the OpenSubtitles login token). Settings shows it as a state, never as a field; `plugin.configure` and the agent's `ask kind=secret` refuse it.
   - `required`: the plugin cannot work without it.
   - `per: "<list setting>"`: one secret for each entry of that list, stored as `plugins.<id>.<list>.<n>.<name>` and asked for with that name (`servers.0.api_key`). First user: Jackett's key per server.
+  - `origin: "<setting>"`: the setting holding the address the secret is sent to. When a save gives that address another origin (scheme, host and port), the secret is cleared, unless a new value comes in the same save; a secret saved before any address is bound to the first one. Reelix remembers the origin the secret was saved for and checks it at every `ctx.secret.get`: when the address got another origin by any other way (an edited `config.yaml`, then a reload or a restart), the secret is not given, and is removed. The remembered origin is dropped only after that removal is written; when `secrets.yaml` cannot be written then, the secret stays bound to its origin and is refused elsewhere until it can be removed. A save that types no new value never moves a binding to another origin. Not with `per` or `managed`. First user: `speech-api`'s key.
 - **The form and its secrets are saved together.** `plugin.configure { id, settings?, secrets?, origins?, revision? }` stores the settings and the secrets typed into the form (by name, a value or null to remove) in one change, so the plugin starts again once. `origins` says, for a list with a secret per entry, where each entry was before the change, so a key follows its server when one above it is removed, and a removed server's key goes. For a remap, send the revision returned by `plugin.settings`. Reload the form if that revision has changed. Only the owner passes `secrets`; the agent asks with the secret field.
 - **What a plugin needs, without running it.** The annotation `SETTINGS.required` (`x-reelix-required`) marks a setting it cannot work without (a list: without an entry); with the required secrets this gives `needsSetup` in `plugin.list`, which Settings shows as "needs setup" with the missing fields named. A manifest's `optional: true` (Telegram, Jellyfin) says Reelix works fully without the plugin: until any of its required setup is filled in it is `unused` ("optional, not connected"), not something to fix. `SETTINGS.advanced` (`x-reelix-advanced`) puts a rarely needed field (another address for a site, a program's path) under Advanced.
 - **Where settings live.** A plugin's settings are under `plugins.<id>` in `config.yaml`. When a built-in moves, its keys move once (`jackett.url` becomes `plugins.jackett.servers[0].url`, and in `secrets.yaml` `jackett.api_key` becomes `plugins.jackett.servers.0.api_key`, one key per server) through the existing one-time migration at start, and the old keys are removed.
@@ -1095,7 +1133,7 @@ The owner reviews the API on real code. Before the gate, the `downloader` contra
 
 - Generated settings forms (the hand-written fields of moved plugins are deleted); secrets on the plugin page; hook order; trial mode.
 - Cards, proposals and typed plugin tools (first user of all three: reference plugin `finished-cleanup`); `plugin_inspect`.
-- Prepares: more card layouts; standing approvals.
+- Prepares: more card layouts; standing approvals (built 2026-12-08, [standing-approvals.md](standing-approvals.md)).
 
 ### Phase 4: Distribution
 
@@ -1140,7 +1178,7 @@ These complete Q6 and are **not optional**: without them Reelix's own downloader
 
 Phases 1 to 5 are the first release others can build on. Phase 6 must follow. Phases 7 and 8 can be reordered by demand.
 
-**Reserved names with no code until their phase** (§2): `ctx.supports`; settings versions and migration by a plugin; `runtime` values other than `in-process` and `process` (`mcp`); the events listed as reserved in §9; card layouts beyond `list` and `text`; standing approvals; declarative providers; the index reader; `ctx.webhook` and `uses.webhooks`; the `daily` option of `ctx.job`; a "required" mark for plugins that cannot be switched off (no plugin needs it now that TMDB stays in core).
+**Reserved names with no code until their phase** (§2): `ctx.supports`; settings versions and migration by a plugin; `runtime` values other than `in-process` and `process` (`mcp`); the events listed as reserved in §9; card layouts beyond `list` and `text`; declarative providers; the index reader; `ctx.webhook` and `uses.webhooks`; the `daily` option of `ctx.job`; a "required" mark for plugins that cannot be switched off (no plugin needs it now that TMDB stays in core).
 
 ## 17. Kept out, on purpose
 
@@ -1270,7 +1308,8 @@ The owner asked on 2026-11-19 to implement this design. Until the owner says oth
 | Review of phases 3-8 (2026-11-20) | An independent review proved four ways out of a plugin's process and found two major and seven minor problems; each was reproduced with a hostile plugin through the real `startProcess` and child before it was fixed (`server/test/plugin-hostile.test.ts`, `plugin-review-8.test.ts`, three tests in `plugin-install.test.ts`). **Module hooks**: a plugin registered its own `module.registerHooks` resolver in front of Reelix's and got `node:net`, and through a re-export `node:sqlite`, which wrote Reelix's database (it ignores `--permission`); the child now takes `ALLOWED_MODULES`, an allow-list, in place of a list of refused modules, checks the resolved URL (so `node:net?x`, `#x` and `data:` re-exports are caught), and makes `registerHooks` and `register` throw (`syncBuiltinESMExports`). **Internal modules**: `_http_client` and the rest opened sockets, also to Reelix's socket; the allow-list refuses them, and `tty`, `v8`, `vm`, `os`, `module`, `async_hooks` and `diagnostics_channel` with them. **SIGUSR1**: a plugin's signal opened Reelix's debugger on 127.0.0.1:9229; every start passes `--disable-sigusr1` (Dockerfile, `bin/reelix`, `npm run reelix` and `server`, `scripts/demo.ts`, the README), `startServer` ignores the signal for a start by hand, the child has the flag too, and signals from the child go only to itself. **Reading through a link**: `--allow-fs-read=<repo>/node_modules` let `node_modules/@reelix/core/../../X` read the repository; grants are now the real paths of exactly what the child needs, and a granted folder holding a link out stops the child from starting; `.git` is in `.dockerignore`. Also found while closing these and closed: `process.stdout` and `process.stderr` were network sockets whose class opens any socket (now plain writers), `process._getActiveHandles()` listed the IPC pipe and those sockets (removed), `process.kill(0)` and `-1` reached Reelix's process group and every process of the user, and the checks used built-ins the plugin could replace. The channel no longer uses Node's IPC, whose reader buffered a message of any size (a 90 MB one ran the test's heap out): framed messages on the child's fourth stream, at most 80 MB, checked from the length before reading; output lines are cut at 16 KB; the child's working folder is `/`. **Major**: concurrent `ctx.model.complete` calls all passed the budget check before any recorded its spend (six calls reached a model with a budget for two); one call of a plugin runs at a time now. A screen's frame that navigated to another site kept the bridge (the page answered any message from that frame); the page now hands a `MessagePort` to the frame's first document only and closes it when the frame loads again. **Minor**: a screen and the settings schema file are read only after the hash is checked again; screen files are checked for size and kind before they are read; an update that leaves the owner's choice of a process says so in its difference and stays off until the owner chooses again; a broken %-escape in a route path is 400; `download.*` hashes need at least 6 hex characters and match one download. Not changed, now documented: an approved update loads before the restart when something starts the plugin again (§13.3); code read lazily after the hash check (§11.3); `via` already named only a call still waiting on that channel, but nothing can tell which of them the plugin serves, so trial and "inside a job" are not limits on a hostile plugin. §11.7, this table's phase 8, the guide (§2, §5.26, §5.27), the reference, the approval screens and the runtime switch's help now say what Node enforces, what only Reelix's code in the process does, and that the real boundary is a second system user and namespace. Verified by `npm run typecheck`, `npm test` twice (365 tests each), the web check and build, the reference check, the old code failing the new tests (35 ways out open; six model calls in flight; a 500 for a bad escape; a 90 MB message ran the test's heap out), `plugin-screen.e2e.ts` in headless Chromium against a demo in its own folder (27 of 27; with the old page and bridge the navigated site received the context and the results of five runs), and that demo with `jackett` in its process: working folder `/`, environment `LANG` only, release search and `download add` of a `.torrent` through it, and `kill -USR1` to the server opened no debugger. |
 | D2. The agent's shell and plugins' processes as other users | done (2026-11-20), §11.3. **Built:** three users in the image (`PUID:PGID` in group `reelix`, `reelix-agent`, `reelix-plugin`); `docker/entrypoint.sh` starts as root, gives `/data` to `PUID` and group `reelix` where needed, and starts Reelix with `setpriv` (umask 002, capabilities `setuid`, `setgid`, `kill` only, bounding set the same, `no_new_privs`); `server/src/isolation.ts` (`isolateData` at start, `pluginFolderAccess`, `runAs`); pi's shell through `shellAs(agentCommand)`; plugins' processes through `pluginCommand`; `agent.sock` with `agentSocketApp` (a session's token required, the owner's refused), used by the CLI whenever `REELIX_TOKEN` is set; pi's file tools limited by `fileToolRefusal` in every setup; `config.yaml` written 0600; `user:` removed from the compose files (`PUID`/`PGID` variables instead). **Tested without Docker** (`server/test/isolation.test.ts`): the switch, the `setpriv` command, the data folder's modes with this user's own group in place of the two users, `shellAs` (quotes, exit code), the file-tool limits (links, links to nothing yet, /proc, searches over the data folder), the agent's socket and the CLI on it. **Tested in a real container** (`reelix:d2-test`, built from this Dockerfile for the first time; fresh data folder and media folder): a real chat turn through the web API with a scripted model, whose `bash` calls ran in the agent's shell as `reelix-agent` with no capabilities and `no_new_privs`; from there reading `secrets.yaml`, `owner.token`, `reelix.db` (and its WAL), `config.yaml`, `pi/`, `sessions/`, listing `/data` and `plugin-data/`, writing `plugins/`, `plugins/.installs/`, `/app/plugins/jackett`, another plugin's folder, connecting to the owner's socket, signalling Reelix, reading its environment, and `setpriv`/`su` to root were all refused by the system; `reelix config get/set` worked with the session's token, `secret set` was refused as the agent, and `reelix` without a token or with a made-up one was refused, as was a raw request to `agent.sock` without a token (401); the agent wrote into the media folder, its workspace and notes; a timed-out command was killed (no `sleep` left); pi's `read` of `secrets.yaml` and `write` into `plugins/` were refused by `fileToolRefusal`; plain `node -e` probes as `reelix-plugin` and `reelix-agent` (no permission model, no `child.ts`) got `EACCES`/`EPERM` for the secrets, database, token, settings, other plugins' folders, `plugins/`, the owner's socket and signals to Reelix; `jackett` ran as `reelix-plugin` with no capabilities (`/proc/<pid>/status`), stopped and started again when the owner switched it off and on through the web API; Reelix had exactly `setuid`, `setgid`, `kill` and `no_new_privs`; web UI 200 and the health check healthy; `reelix doctor` by `docker exec -u PUID:PGID`; starts with `--user` or `PUID=0` refused. **Upgrade** tested on a data folder made by the same image started the old way (as `PUID`, no entrypoint: everything ran as one user, as before) plus files left by root: after one start every file belonged to `PUID`, the modes and groups were as in §11.3, and the agent could append to its old notes and workspace files and `jackett`'s user to its old state file. Not done: a network namespace for plugins' processes; one user per plugin |
 | 9. Tracker accounts | done (2026-11-27), docs/sites.md: `reelix:browser@1` (one of several, provided by `browser`; open, act, close; a profile per plugin and name; the origin lock on a filled value; an external browser over CDP, setting `cdp`) and `ctx.browser` (`uses.browser`, a plugin's own pages only, closed when it stops, a `fill` from its own secret); `ctx.inbox.add` with `ask`, `options`, `image`, `urgent` and the returned `id` (answered by the owner only, a question replacing the open one of its key); `ctx.agent.run` with `browser` (the grant reaches the session as `session.browser()`); the agent's browser tools `browser_key`, `browser_mouse`, `browser_upload`, `browser_tabs`, positions in snapshots and `browser_type` by secret; the plugin `sites`; the browser conformance suite in `@reelix/plugin-testing`. Verified as docs/sites.md says, with a live check on a real tracker site (BTSchool) on 2026-11-28 |
+| Standing approvals | done (2026-12-08), [standing-approvals.md](standing-approvals.md): `standing_approvals` and `standing_uses` (migration 16); `standing.draft` (tool `standing_draft`), `standing.show`, `standing.list` (tool `standing_list`), `standing.pause` (owner and agent), `standing.approve`, `standing.resume`, `standing.revoke` (owner only); a plugin can run none. A step of `download.remove` in a plugin's own proposal runs at once when an active rule of that plugin matches its facts (read from the downloader and the disk under one lock) and the day's count and bytes allow; the use is charged before the downloader is called. `callerChain` in the registry tells who set a proposal off; only the plugin itself or the owner count. Settings → Standing approvals, the chat card, the rule's name in Activity and on the proposal card, notices and the morning line, in four languages. First user: `examples/finished-cleanup`, end to end in both runtimes. |
 
-**Built: phases 1 to 8.** Remaining, reserved or waiting for the owner: the review gate and declaring `api` 1; a network namespace for plugins' processes (§11.7); publishing the packages and the repository, and the index (with its trust signals); `runtime: "mcp"`; declarative providers; standing approvals; second real providers for the provisional seams (§21, phase 6b).
+**Built: phases 1 to 8.** Remaining, reserved or waiting for the owner: the review gate and declaring `api` 1; a network namespace for plugins' processes (§11.7); publishing the packages and the repository, and the index (with its trust signals); `runtime: "mcp"`; declarative providers; second real providers for the provisional seams (§21, phase 6b).
 
 **Review gate: the owner chose on 2026-11-20 to review the built API before declaring `api: 1`; until then `api` stays 0 and contracts may still change.**

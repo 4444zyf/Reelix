@@ -95,7 +95,10 @@
 			"planEdit": "À propos du plan ci-dessus, modifiez ceci : ",
 			"subtitle": "Utilisez le sous-titre {{ref}}.",
 			"subtitleTitled": "Utilisez le sous-titre {{ref}} (« {{title}} »).",
-			"pressed": "J’ai appuyé sur « {{label}} » sur la carte de {{plugin}} : {{text}}"
+			"pressed": "J’ai appuyé sur « {{label}} » sur la carte de {{plugin}} : {{text}}",
+			"standingApproved": "J’ai approuvé l’autorisation permanente {{id}}.",
+			"standingDeclined": "J’ai refusé le brouillon d’autorisation permanente {{id}}.",
+			"filmNightSwap": "Remplace le film {{position}}, {{name}}, de la soirée film {{id}} par un autre film des candidats."
 		},
 		"subtitles": {
 			"title": "Sous-titres",
@@ -159,6 +162,93 @@
 			"more_one": "et {{count}} autre",
 			"more_many": "et {{count}} d’autres",
 			"more_other": "et {{count}} autres"
+		},
+		"standing": {
+			"title": "Autorisation permanente"
 		}
+	},
+	"watch": {
+		"line": "En cours : {{what}} · {{position}}",
+		"open": "Ouvrir le panneau de visionnage",
+		"title": "En cours de visionnage",
+		"titleManual": "Demander pendant le visionnage",
+		"notFiled": "En lecture, mais pas un titre classé par Reelix",
+		"nothing": "Rien n'est en lecture.",
+		"choose": "Ce qui est en lecture",
+		"playing": "En lecture",
+		"paused": "En pause",
+		"position": "Où vous en êtes (h:mm:ss)",
+		"positionHint": "1:02:30",
+		"earlier": "Plus tôt",
+		"stale": "Le lecteur a indiqué {{position}} il y a {{minutes}} min. Toujours là ?",
+		"staleNever": "Le lecteur n'a indiqué aucune position. Dites où vous en êtes.",
+		"stillThere": "Oui, toujours là",
+		"manualHint": "Dites où vous en êtes ; les réponses n'utilisent que ce qui a été dit avant.",
+		"season": "Saison",
+		"episode": "Épisode",
+		"quick": {
+			"who": "Qui est dans cette scène ?",
+			"missed": "Qu'est-ce que j'ai manqué ?",
+			"sofar": "L'histoire jusqu'ici"
+		},
+		"question": {
+			"who": "Qui est dans cette scène ?",
+			"missed": "Qu'est-ce que j'ai manqué ces dix dernières minutes ?",
+			"sofar": "Raconte-moi l'histoire jusqu'ici."
+		},
+		"placeholder": "Posez une question sur ce que vous avez vu",
+		"ask": "Demander",
+		"cut": "Réponse tirée de ce qui a été dit jusqu'à {{position}}",
+		"noDialogue": "Aucun dialogue n'a pu être lu ({{why}}) : cela vient des épisodes précédents seulement.",
+		"nothingToAnswer": "Il n'y a rien pour répondre : {{why}}.",
+		"findSubtitle": "Demander à l'agent de trouver des sous-titres",
+		"findSubtitlePrompt": "Trouve des sous-titres texte pour {{name}}, pour que je puisse poser des questions en regardant.",
+		"missing_one": "{{count}} épisode précédent n'est pas encore résumé (environ {{tokens}} jetons).",
+		"missing_many": "{{count}} épisodes précédents ne sont pas encore résumés (environ {{tokens}} jetons).",
+		"missing_other": "{{count}} épisodes précédents ne sont pas encore résumés (environ {{tokens}} jetons).",
+		"summarise": "Les résumer",
+		"summarising": "Les résumés se font en arrière-plan. Redemandez dans quelques minutes.",
+		"uncovered": "Non couverts : {{list}}",
+		"why": {
+			"not_in_library": "pas dans la bibliothèque",
+			"several_episodes": "dans un fichier avec d’autres épisodes",
+			"no_subtitle": "pas de sous-titres texte",
+			"not_summarised": "pas encore résumé"
+		},
+		"fullCast": "Afficher toute la distribution (peut révéler des choses)",
+		"hideCast": "Masquer la distribution",
+		"noCast": "TMDB n'indique aucune distribution.",
+		"as": "{{actor}} dans le rôle de {{character}}",
+		"speak": "Lire à voix haute",
+		"noVoice": "Cet appareil n'a pas de voix pour la langue « {{language}} ».",
+		"recap": "Précédemment",
+		"recapHint": "L'histoire avant cet épisode, tirée des sous-titres des épisodes précédents.",
+		"noSummaries": "Aucun épisode précédent n'a encore de résumé."
+	},
+	"voice": {
+		"hold": "Maintenir pour parler",
+		"slideOff": "Glisser hors du bouton pour annuler",
+		"hearing": "Écoute…",
+		"left": "Encore {{seconds}} s",
+		"short": "Maintenez le bouton pendant que vous parlez, puis relâchez.",
+		"primed": "Le micro est autorisé. Maintenez de nouveau le bouton et parlez. (Une app sur l’écran d’accueil peut redemander à chaque lancement.)",
+		"denied": "Le micro est bloqué",
+		"allow": {
+			"ios": "Sur iPhone et iPad : Réglages → Apps → Safari → Micro → Demander ou Autoriser. Dans l’app sur l’écran d’accueil, répondez Autoriser quand elle le demande.",
+			"android": "Sur Android : touchez l’icône à gauche de l’adresse (ou maintenez l’icône de l’app → Infos sur l’app → Autorisations) et autorisez le micro.",
+			"safari": "Dans Safari : Safari → Réglages pour ce site web → Micro → Autoriser.",
+			"other": "Cliquez sur l’icône à gauche de l’adresse et autorisez le micro pour ce site, puis maintenez de nouveau le bouton."
+		},
+		"answerFirst": "Une question attend : répondez-y d’un geste. La voix ne répond jamais à une question.",
+		"noService": "Aucun service vocal n’est configuré : Réglages → Plugins → speech-api.",
+		"nothingHeard": "Aucun mot n’a été entendu. Réessayez, ou tapez.",
+		"tooLong": "Trop long : {{seconds}} secondes au plus.",
+		"busy": "Le dernier enregistrement est encore en cours d’écoute.",
+		"badAudio": "L’enregistrement n’a pas pu être lu. Maintenez le bouton et répétez.",
+		"needsAuth": "Le service vocal a refusé la clé : vérifiez-la dans Réglages → Plugins → speech-api.",
+		"rateLimited": "Le service vocal demande d’attendre : trop de demandes pour l’instant. Écrivez plutôt, ou réessayez plus tard.",
+		"failed": "Impossible d’entendre",
+		"speak": "Lire à voix haute",
+		"noVoice": "Aucune voix {{language}} sur cet appareil : rien n’est lu à voix haute."
 	}
 }

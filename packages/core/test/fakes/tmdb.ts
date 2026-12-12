@@ -23,6 +23,8 @@ type Canned = {
 	popularity: number;
 	seasons?: { season_number: number; episode_count: number; air_date: string }[];
 	status?: string;
+	/** Overviews by language (en, zh, fr, ru); a language not listed has none. */
+	overviews?: Record<string, string>;
 };
 
 const ANIMATION = { id: 16, en: "Animation", zh: "动画" };
@@ -105,6 +107,60 @@ export const CANNED: Canned[] = [
 	},
 ];
 
+/**
+ * The collection curator's world (docs/collection-curator.md), made up for tests: a collection of three released
+ * films and one to come, and a director with four released films and one to come. Sintel is in the collection.
+ */
+type CuratorFilm = { id: number; title: string; zh: string; date: string; collection?: number; directors: number[] };
+const COLLECTIONS: Record<number, { en: string; zh: string }> = { 9001: { en: "Open Movies Collection", zh: "开放电影系列" } };
+const PEOPLE: Record<number, string> = { 7001: "Ada Director", 7002: "Colin Levy", 7003: "Sacha Goedegebure", 7004: "Ian Hubert" };
+export const CURATOR_FILMS: CuratorFilm[] = [
+	{ id: 45745, title: "Sintel", zh: "辛特尔", date: "2010-09-27", collection: 9001, directors: [7002] },
+	{ id: 10378, title: "Big Buck Bunny", zh: "大雄兔", date: "2008-05-30", collection: 9001, directors: [7003] },
+	{ id: 133701, title: "Tears of Steel", zh: "钢之泪", date: "2012-09-26", collection: 9001, directors: [7004] },
+	{ id: 990001, title: "Spring Again", zh: "又是春天", date: "2099-01-01", collection: 9001, directors: [7004] },
+	{ id: 800001, title: "Ada Film One", zh: "阿达一", date: "2001-01-01", directors: [7001] },
+	{ id: 800002, title: "Ada Film Two", zh: "阿达二", date: "2003-01-01", directors: [7001] },
+	{ id: 800003, title: "Ada Film Three", zh: "阿达三", date: "2005-01-01", directors: [7001] },
+	{ id: 800004, title: "Ada Film Four", zh: "阿达四", date: "2007-01-01", directors: [7001] },
+	{ id: 800005, title: "Ada Film Five", zh: "阿达五", date: "2099-06-01", directors: [7001] },
+];
+
+/**
+ * Film night's world (docs/film-night.md §4), made up for tests: films with running times and genres that the exact
+ * limits keep or drop. Overviews follow the language asked for where one is given; the Russian one is missing on purpose.
+ */
+const COMEDY = { id: 35, en: "Comedy", zh: "喜剧" };
+const HORROR = { id: 27, en: "Horror", zh: "恐怖" };
+const FAMILY = { id: 10751, en: "Family", zh: "家庭" };
+const nightFilm = (id: number, title: string, runtime: number | undefined, genres: Canned["genres"], popularity: number): Canned => ({
+	kind: "movie",
+	id,
+	title,
+	zh: `${title}（中）`,
+	original: title,
+	original_language: "en",
+	origin_country: ["GB"],
+	date: "2019-03-01",
+	runtime,
+	genres,
+	imdb: `tt9${id}`,
+	alt: [],
+	overview: `A made-up overview of ${title}.`,
+	overviews: { en: `A made-up overview of ${title}.`, zh: `${title} 的虚构简介。`, fr: `Un résumé inventé de ${title}.` },
+	popularity,
+});
+export const FILM_NIGHT_FILMS: Canned[] = [
+	nightFilm(700001, "Paddle Bear", 104, [FAMILY, COMEDY], 90),
+	nightFilm(700002, "The Grey House", 127, [HORROR, MYSTERY], 85),
+	nightFilm(700003, "Hotel Budapesto", 100, [COMEDY, DRAMA], 80),
+	nightFilm(700004, "Knives Within", 130, [COMEDY, MYSTERY], 75),
+	nightFilm(700005, "Get Away", 104, [HORROR], 70),
+	nightFilm(700006, "Signals", 116, [DRAMA, FANTASY], 65),
+	nightFilm(700007, "Amelie Street", 118, [COMEDY], 60),
+	nightFilm(700008, "No Clock", undefined, [DRAMA], 55),
+];
+
 export type FakeTmdb = { url: string; apiKey: string; requests: string[]; close(): Promise<void> };
 
 const nm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -151,6 +207,8 @@ export async function startFakeTmdb(opts: { apiKey?: string } = {}): Promise<Fak
 			const hits = CANNED.filter((c) => (!kind || c.kind === kind) && matches(c, query) && (!year || c.date.startsWith(String(year))));
 			return page(hits.map((c) => (kind ? searchItem(c, lang) : { ...searchItem(c, lang), media_type: c.kind })));
 		}
+		// Film night's discover (docs/film-night.md §4.2): every film, whatever the limits asked, so the code's own check is tested.
+		if (p === "/discover/movie") return page(FILM_NIGHT_FILMS.map((c) => searchItem(c, lang)));
 		if ((m = /^\/trending\/(all|movie|tv)\/(day|week)$/.exec(p))) {
 			const hits = CANNED.filter((c) => m![1] === "all" || c.kind === m![1]).sort((a, b) => (m![2] === "day" ? a.popularity - b.popularity : b.popularity - a.popularity));
 			return page(hits.map((c) => (m![1] === "all" ? { ...searchItem(c, lang), media_type: c.kind } : searchItem(c, lang))));
@@ -171,6 +229,38 @@ export async function startFakeTmdb(opts: { apiKey?: string } = {}): Promise<Fak
 				tv_episode_results: [],
 				tv_season_results: [],
 			});
+		}
+		// Credits (docs/watch-along.md §4.2): a film's cast, and one episode's cast and guests. Made up for tests.
+		if ((m = /^\/movie\/(\d+)\/credits$/.exec(p))) {
+			if (!CANNED.some((x) => x.kind === "movie" && x.id === Number(m![1]))) return notFound();
+			return sendJson(res, 200, {
+				id: Number(m[1]),
+				cast: [
+					{ name: "Halina Reijn", character: "Sintel (voice)", profile_path: "/halina.jpg", order: 0 },
+					{ name: "Thom Hoffman", character: "Shaman", profile_path: null, order: 1 },
+					{ name: "Surprise Guest", character: "Dragon Mother", profile_path: "/guest.jpg", order: 2 },
+					{ name: "Extra", character: "Al", order: 3 },
+				],
+				crew: [],
+			});
+		}
+		if ((m = /^\/collection\/(\d+)$/.exec(p))) {
+			const c = COLLECTIONS[Number(m[1])];
+			if (!c) return notFound();
+			const parts = CURATOR_FILMS.filter((f) => f.collection === Number(m![1])).map((f) => ({ id: f.id, title: lang.startsWith("zh") ? f.zh : f.title, release_date: f.date, poster_path: `/${f.id}.jpg` }));
+			return sendJson(res, 200, { id: Number(m[1]), name: lang.startsWith("zh") ? c.zh : c.en, parts });
+		}
+		if ((m = /^\/person\/(\d+)\/movie_credits$/.exec(p))) {
+			const id = Number(m[1]);
+			if (!PEOPLE[id]) return notFound();
+			const crew = CURATOR_FILMS.filter((f) => f.directors.includes(id)).map((f) => ({ id: f.id, title: lang.startsWith("zh") ? f.zh : f.title, release_date: f.date, poster_path: `/${f.id}.jpg`, job: "Director", department: "Directing" }));
+			return sendJson(res, 200, { id, cast: [], crew: [...crew, ...crew.slice(0, 1).map((f) => ({ ...f, job: "Writer", department: "Writing" }))] });
+		}
+		if ((m = /^\/tv\/(\d+)\/season\/(\d+)\/episode\/(\d+)\/credits$/.exec(p))) {
+			if (!CANNED.some((x) => x.kind === "tv" && x.id === Number(m![1]))) return notFound();
+			const e = Number(m[3]);
+			const guest = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett"][(e - 1) % 10];
+			return sendJson(res, 200, { id: e, cast: [{ name: "Adam Scott", character: "Mark Scout", profile_path: "/adam.jpg", order: 0 }], guest_stars: [{ name: `Guest ${e}`, character: `${guest} Visitor`, profile_path: null, order: 1 }], crew: [] });
 		}
 		if ((m = /^\/tv\/(\d+)\/season\/(\d+)$/.exec(p))) {
 			const c = CANNED.find((x) => x.kind === "tv" && x.id === Number(m![1]));
@@ -196,19 +286,26 @@ export async function startFakeTmdb(opts: { apiKey?: string } = {}): Promise<Fak
 			});
 		}
 		if ((m = /^\/(movie|tv)\/(\d+)$/.exec(p))) {
-			const c = CANNED.find((x) => x.kind === m![1] && x.id === Number(m![2]));
-			if (!c) return notFound();
+			const c = [...CANNED, ...FILM_NIGHT_FILMS].find((x) => x.kind === m![1] && x.id === Number(m![2]));
 			const append = new Set((sp.get("append_to_response") ?? "").split(",").filter(Boolean));
+			const film = m[1] === "movie" ? CURATOR_FILMS.find((f) => f.id === Number(m![2])) : undefined;
+			const makers = film && {
+				belongs_to_collection: film.collection ? { id: film.collection, name: lang.startsWith("zh") ? COLLECTIONS[film.collection]!.zh : COLLECTIONS[film.collection]!.en, poster_path: null } : null,
+				...(append.has("credits") ? { credits: { cast: [], crew: film.directors.flatMap((d) => [{ id: d, name: PEOPLE[d], job: "Director", department: "Directing" }, { id: d, name: PEOPLE[d], job: "Writer", department: "Writing" }]) } } : {}),
+			};
+			if (!c && film) return sendJson(res, 200, { id: film.id, title: lang.startsWith("zh") ? film.zh : film.title, original_title: film.title, release_date: film.date, poster_path: `/${film.id}.jpg`, genres: [], ...makers });
+			if (!c) return notFound();
 			const zh = lang.startsWith("zh");
 			const body: Record<string, unknown> = {
 				id: c.id,
-				overview: c.overview,
+				overview: c.overviews ? (c.overviews[lang.slice(0, 2)] ?? "") : c.overview,
 				poster_path: `/${c.id}.jpg`,
 				vote_average: 7.5,
 				original_language: c.original_language,
 				origin_country: c.origin_country,
 				genres: c.genres.map((g) => ({ id: g.id, name: zh ? g.zh : g.en })),
 				status: c.status ?? "Released",
+				...makers,
 			};
 			if (c.kind === "movie") Object.assign(body, { title: localTitle(c, lang), original_title: c.original, release_date: c.date, runtime: c.runtime, imdb_id: c.imdb });
 			else

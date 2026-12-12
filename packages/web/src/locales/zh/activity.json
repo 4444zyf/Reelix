@@ -30,9 +30,18 @@
 			"agent": "助手",
 			"job": "后台任务",
 			"plugin": "插件 {{name}}",
-			"system": "Reelix"
+			"system": "Reelix",
+			"mcp": "{{name}}（其他智能体）"
 		},
 		"ops": {
+			"film_night_plan": "计划电影之夜",
+			"film_night_propose": "选择投票影片",
+			"film_night_open": "开启电影之夜投票",
+			"film_night_vote": "提交主人的选票",
+			"film_night_close": "结束电影之夜投票",
+			"film_night_cancel": "取消电影之夜",
+			"film_night_remove_ballot": "清除选票",
+			"film_night_fetch": "下载电影之夜所选影片",
 			"adopt_apply": "收编已有下载",
 			"adopt_scan": "扫描已有下载",
 			"adopt_set": "修正收编匹配",
@@ -88,6 +97,11 @@
 			"secret_set": "保存密码或密钥",
 			"server_restart": "重启 Reelix",
 			"skills_delete": "删除助手技能",
+			"standing_approve": "批准常设批准",
+			"standing_draft": "起草常设批准",
+			"standing_pause": "暂停常设批准",
+			"standing_resume": "恢复常设批准",
+			"standing_revoke": "撤销常设批准",
 			"subtitle_fetch": "下载字幕",
 			"subtitle_glossary_set": "修正翻译术语表",
 			"subtitle_place": "放置字幕文件",
@@ -100,8 +114,18 @@
 			"title_local": "创建本地条目",
 			"title_note": "添加备注",
 			"title_refresh_metadata": "刷新条目信息",
-			"title_set": "修正条目"
-		}
+			"title_set": "修正条目",
+			"strategy_offer": "提出站点账号的计划",
+			"strategy_decide": "决定站点策略计划",
+			"strategy_take": "开始一个策略种子",
+			"strategy_record": "记录站点显示的内容",
+			"strategy_site": "切换站点的策略",
+			"strategy_remove": "删除策略种子",
+			"strategy_stop": "停止站点策略",
+			"strategy_resume": "恢复站点策略"
+		},
+		"standing": "由你的常设批准“{{words}}”允许",
+		"standingOnly": "常设批准：{{words}}"
 	},
 	"jobs": {
 		"scheduled": "计划任务",
@@ -119,10 +143,12 @@
 		"translationStopped": "翻译已停止；已完成的剧集会保留",
 		"notStopped": "未能停止",
 		"daily": "每天 {{time}}",
+		"weekly": "每{{day}} {{time}}",
 		"everyMinutes_other": "每 {{count}} 分钟",
 		"everyHours_other": "每 {{count}} 小时",
 		"pluginJob": "{{plugin}}：{{name}}",
 		"kinds": {
+			"film_night_tick": "检查电影之夜",
 			"agent": "助手任务",
 			"nightly": "夜间整理",
 			"file_download": "归档已完成的下载",
@@ -130,7 +156,9 @@
 			"translate": "翻译字幕",
 			"translation_sweep": "检查字幕翻译",
 			"follow_tick": "检查追剧",
-			"follow_refresh": "刷新追剧的剧集列表"
+			"follow_refresh": "刷新追剧的剧集列表",
+			"programme": "每周节目单",
+			"curator": "收藏整理"
 		}
 	},
 	"inbox": {
@@ -237,6 +265,43 @@
 			"declined": "已拒绝。什么也没有执行。",
 			"expired": "在决定之前已过期。什么也没有执行。",
 			"replaced": "已被同一插件的新提议取代。"
+		},
+		"standing": "已按你的常设批准“{{words}}”完成"
+	},
+	"strategyPlan": {
+		"approved": "计划已批准",
+		"declined": "计划已拒绝",
+		"goal": "目标",
+		"goalRatio": "分享率 {{target}}；目前 {{now}}",
+		"goalUpload": "再上传 {{target}} GB",
+		"gain": "预期收益（估计）",
+		"gainRange": "上传 {{low}} 到 {{high}}",
+		"stepLine": "{{size}} · 免费至 {{until}} · {{days}} 天内做种 {{hours}} 小时",
+		"releaseLine": "{{size}} · 已做满 {{hours}} 小时",
+		"step": {
+			"offered": "待选",
+			"approved": "已批准",
+			"unticked": "未勾选",
+			"declined": "已拒绝",
+			"used": "已使用",
+			"cancelled": "已取消",
+			"expired": "已过期",
+			"withdrawn": "已撤回",
+			"taking": "使用中"
+		},
+		"space": "这些占用预算剩余 {{room}} 中的 {{size}}。",
+		"releaseSpace": "删除这些可腾出 {{size}}。文件会立即删除：它们从来不是你的媒体。",
+		"end": "每个种子在自己的文件夹中逐个下载，若可能不再免费就会停止。目标达成且每个种子都满足站点做种规则后，Reelix 会提议删除它们。",
+		"releaseEnd": "只列出已做满做种时间的种子。",
+		"approve": "批准（{{n}}）",
+		"remove": "删除（{{n}}）",
+		"decline": "拒绝",
+		"state": {
+			"open": "待决定",
+			"approved": "已批准。每一步的结果显示在上方。",
+			"declined": "已拒绝。没有下载任何东西。",
+			"withdrawn": "已撤回：策略已停止。",
+			"expired": "决定前已过期。"
 		}
 	}
 }

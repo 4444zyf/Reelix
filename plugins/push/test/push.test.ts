@@ -1,3 +1,4 @@
+import { dropRecentTables } from "../../../packages/core/test/helpers.ts";
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -66,7 +67,7 @@ test("a choice or an urgent notice goes out with high priority, anything else wi
 		};
 		assert.equal(await urgency({ kind: "question", title: "Which?", options: ["a", "b"] }), "high");
 		assert.equal(await urgency({ kind: "notice", title: "Disk full", payload: { urgent: true } }), "high");
-		assert.equal(await urgency({ kind: "summary", title: "Last night" }), "normal");
+		assert.equal(await urgency({ kind: "summary", title: "Your programme", payload: { programme: "2026-12-06" } }), "normal");
 	} finally {
 		await t.close();
 	}
@@ -270,7 +271,8 @@ test("an old data folder: the devices and the signing key carry over", async () 
 		const first = new Reelix(root);
 		first.close();
 		const db = new DatabaseSync(join(root, "reelix.db"));
-		db.exec("ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 6;");
+		dropRecentTables(db);
+		db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 6;");
 		const b = browser();
 		const device = { id: "dev_old", endpoint: APPLE, p256dh: b.p256dh, auth: b.auth, origin: ORIGIN, label: "Old phone", created_at: "2026-11-01T00:00:00Z" };
 		db.prepare("INSERT INTO kv (k, v) VALUES ('push.devices', ?)").run(JSON.stringify([device]));

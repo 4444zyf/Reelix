@@ -32,5 +32,11 @@
 		"unreachable": "Telegram ne répond pas",
 		"unreachable_impact": "Les avis n'arrivent pas dans Telegram ; ils restent dans la boîte de réception.",
 		"ok": "Bot @{{bot}}, votre compte est lié"
+	},
+	"voiceTooLong": "Le message vocal est trop long : {{seconds}} secondes au plus. Dites-le en plusieurs fois, ou tapez-le.",
+	"voice": {
+		"sent": "Envoyé",
+		"discarded": "Annulé",
+		"answer_first": "Une question attend : répondez-y d’abord avec ses boutons, puis envoyez ceci."
 	}
 }

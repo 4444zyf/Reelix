@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Reelix, getTitle, runOperation, titleSummary } from "@reelix/core";
 import { startPlugins } from "@reelix/plugin-testing";
 import { startFakeTmdb } from "../../../packages/core/test/fakes/tmdb.ts";
-import { tempApp } from "../../../packages/core/test/helpers.ts";
+import { dropRecentTables, tempApp } from "../../../packages/core/test/helpers.ts";
 import { PAGE } from "./check.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -68,7 +68,8 @@ test("douban.rating: the plugin's operation records the rating through title.enr
 test("an old database's Douban rating becomes the title's rating from the source douban", () => {
 	const w = tempApp();
 	const data = w.app.paths.root;
-	w.app.db.exec("ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 10;");
+	dropRecentTables(w.app.db);
+	w.app.db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 10;");
 	w.app.db.prepare("INSERT INTO titles (id, kind, tmdb_id, media_class, name, douban_id, douban_rating, updated_at) VALUES ('movie:872585', 'movie', 872585, 'movie', 'Oppenheimer', '35593344', 8.8, '2026-11-01T00:00:00Z'), ('movie:45745', 'movie', 45745, 'movie', 'Sintel', NULL, NULL, '2026-11-01T00:00:00Z')").run();
 	w.app.close();
 	const app = new Reelix(data);

@@ -32,5 +32,11 @@
 		"unreachable": "Telegram 没有响应",
 		"unreachable_impact": "通知无法发到 Telegram；收件箱里仍然有。",
 		"ok": "机器人 @{{bot}}，账号已绑定"
+	},
+	"voiceTooLong": "语音消息太长：最多 {{seconds}} 秒。请分段说，或直接输入。",
+	"voice": {
+		"sent": "已发送",
+		"discarded": "已丢弃",
+		"answer_first": "有一个问题在等待：请先用它的按钮回答，再发送这条。"
 	}
 }

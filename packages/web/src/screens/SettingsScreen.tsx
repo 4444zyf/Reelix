@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bell, Bot, CheckCircle2, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Puzzle, Search, Send, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
+import { AlertTriangle, Bell, Bot, CheckCircle2, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Popcorn, Puzzle, Search, Send, ShieldCheck, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router";
@@ -14,6 +14,7 @@ import { FolderPicker } from "../components/settings/FolderPicker";
 import { type Folder, LibraryFolders, tidyFolders } from "../components/settings/LibraryFolders";
 import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
+import { StandingApprovals } from "../components/settings/StandingApprovals";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
 import { ModelSetup } from "../components/settings/ModelSetup";
 import { Providers } from "../components/settings/Providers";
@@ -29,8 +30,9 @@ import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
 import { intlLocale } from "../lib/i18n";
-import { cn, formatNumber, timeAgo } from "../lib/utils";
+import { cn, formatNumber, timeAgo, weekdayName, weekdays } from "../lib/utils";
 import { modelLabel } from "../lib/models";
+import { readsAloud, setReadsAloud } from "../lib/speak";
 
 /** A dollar amount in the UI language's format (magpie limits are in USD). */
 const usd = (x: number) => new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", maximumFractionDigits: x > 0 && x < 0.01 ? 4 : 2 }).format(x);
@@ -174,8 +176,9 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
 	const translators = useQuery({ queryKey: ["translators", config.translator], queryFn: () => op<ProviderChoice>("subtitle.translators") });
+	const listeners = useQuery({ queryKey: ["speech", config.speech], queryFn: () => op<ProviderChoice>("voice.providers") });
 	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
-	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "models.thinking", "translator"]);
+	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "models.thinking", "translator", "speech"]);
 	const [editing, setEditing] = useState<Role>();
 	const [testing, setTesting] = useState(false);
 	const available = status?.models ?? [];
@@ -230,6 +233,15 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 						<Spinner />
 					)}
 					{translators.data && !translators.data.running && <p className="mt-1 text-xs text-warning">{t("models.translatorNotRunning", { id: translators.data.active })}</p>}
+				</Row>
+				<Row width="medium" label={t("voice.speech")} htmlFor="speech" help={t("voice.speechHelp")} technical="speech" error={draft.errors.speech}>
+					{listeners.data ? (
+						<Select id="speech" value={(draft.get("speech") as string | undefined) ?? listeners.data.active} onValueChange={(v) => draft.set("speech", v)} options={[{ value: "", label: t("voice.speechNone") }, ...listeners.data.providers.map((p) => ({ value: p.id, label: p.label }))]} />
+					) : (
+						<Spinner />
+					)}
+					{listeners.data && !listeners.data.providers.length && <p className="mt-1 text-xs text-muted-foreground">{t("voice.speechSetUp")}</p>}
+					{listeners.data?.active && !listeners.data.running && <p className="mt-1 text-xs text-warning">{t("voice.speechNotRunning", { id: listeners.data.active })}</p>}
 				</Row>
 			</DraftForm>
 			<RoleSheet role={editing} draft={draft} models={available} onClose={() => setEditing(undefined)} />
@@ -488,9 +500,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 function LimitsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
-	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone"], {}, {
+	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone", "schedule.programme_day", "schedule.programme_at"], {}, {
 		// As the job scheduler reads it ("daily H:MM"), and a zone the runtime knows.
 		"schedule.nightly_at": (v) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? undefined : t("limits.badTime")),
+		"schedule.programme_at": (v) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? undefined : t("limits.badTime")),
 		"schedule.timezone": (v) => (isTimeZone(String(v)) ? undefined : t("limits.badTimezone")),
 	});
 	return (
@@ -508,6 +521,15 @@ function LimitsSection({ config }: { config: Record<string, unknown> }) {
 				<NumberRow draft={draft} path="limits.stalled_after_h" min={1} label={t("limits.stalledAfter")} help={t("limits.stalledHelp")} />
 				<NumberRow draft={draft} path="limits.trash_days" integer label={t("limits.trashDays")} help={t("limits.trashHelp")} />
 				<TextField draft={draft} path="schedule.nightly_at" label={t("limits.nightlyAt")} placeholder="03:30" help={t("limits.nightlyHelp")} width="short" />
+				<Row label={t("limits.programmeDay")} htmlFor="schedule.programme_day" help={t("limits.programmeHelp")} technical="schedule.programme_day" width="short">
+					<Select
+						id="schedule.programme_day"
+						value={String(draft.get("schedule.programme_day") ?? "sun")}
+						onValueChange={(v) => draft.set("schedule.programme_day", v)}
+						options={[...weekdays().map((d) => ({ value: d, label: weekdayName(d) })), { value: "off", label: t("limits.programmeOff") }]}
+					/>
+				</Row>
+				{draft.get("schedule.programme_day") !== "off" && <TextField draft={draft} path="schedule.programme_at" label={t("limits.programmeAt")} placeholder="09:00" width="short" />}
 				<TextField draft={draft} path="schedule.timezone" label={t("limits.timezone")} placeholder="Asia/Shanghai" width="medium" />
 			</DraftForm>
 		</Section>
@@ -522,6 +544,30 @@ function isTimeZone(v: string) {
 	} catch {
 		return false;
 	}
+}
+
+/** The film night guests' own port and the address invitations carry (docs/film-night.md §5.3). */
+function FilmNightSection({ config }: { config: Record<string, unknown> }) {
+	const { t } = useTranslation("settings");
+	const draft = useConfigDraft(config, ["web.guest_port", "web.guest_url"], {}, {
+		"web.guest_url": (v) => {
+			if (v === undefined || v === "") return undefined;
+			try {
+				const u = new URL(String(v));
+				return (u.protocol === "http:" || u.protocol === "https:") && u.href === `${u.origin}/` ? undefined : t("filmNight.badUrl");
+			} catch {
+				return t("filmNight.badUrl");
+			}
+		},
+	});
+	return (
+		<Section id="film-night" icon={<Popcorn />} title={t("filmNight.title")} description={t("filmNight.description")}>
+			<DraftForm draft={draft}>
+				<NumberRow draft={draft} path="web.guest_port" min={1} max={65535} integer label={t("filmNight.port")} help={t("filmNight.portHelp")} />
+				<TextField draft={draft} path="web.guest_url" label={t("filmNight.url")} placeholder="https://vote.example.com" help={t("filmNight.urlHelp")} width="medium" />
+			</DraftForm>
+		</Section>
+	);
 }
 
 function AdvancedSection({ config, summary }: { config: Record<string, unknown>; summary?: string }) {
@@ -618,6 +664,37 @@ function Notifications() {
 						))}
 					</div>
 				)}
+			</div>
+		</Row>
+	);
+}
+
+/** Voice on this device (docs/voice.md): reading answers to spoken questions aloud, and what the microphone needs. */
+function VoiceSetting() {
+	const { t } = useTranslation("settings");
+	const { data: status } = useStatus();
+	const [on, setOn] = useState(readsAloud);
+	const https = typeof window !== "undefined" && window.isSecureContext;
+	return (
+		<Row label={t("voice.title")} search={[t("voice.readAloud"), t("voice.readAloudHelp")]}>
+			<div className="space-y-2">
+				<div className="flex items-start gap-3">
+					<Switch
+						id="voice-read-aloud"
+						aria-label={t("voice.readAloud")}
+						checked={on}
+						onCheckedChange={(v) => {
+							setReadsAloud(v);
+							setOn(v);
+						}}
+					/>
+					<label htmlFor="voice-read-aloud" className="min-w-0 text-sm">
+						<span className="font-medium">{t("voice.readAloud")}</span>
+						<span className="block text-xs text-muted-foreground">{t("voice.readAloudHelp")}</span>
+					</label>
+				</div>
+				{!https && <p className="text-sm text-muted-foreground">{t("voice.needsHttps")}</p>}
+				{https && status && !status.voice && <p className="text-sm text-muted-foreground">{t("voice.noService")}</p>}
 			</div>
 		</Row>
 	);
@@ -1038,6 +1115,7 @@ export function SettingsScreen() {
 				<ProxySection config={c} />
 				<Section id="notifications" icon={<Bell />} title={t("notifications.title")} description={t("notifications.description")}>
 					<Notifications />
+					<VoiceSetting />
 					<Channels />
 				</Section>
 			</>
@@ -1050,10 +1128,15 @@ export function SettingsScreen() {
 			</>
 		),
 		plugins: (
-			<Section id="plugins" icon={<Puzzle />} title={t("plugins.title")} description={t("plugins.description")}>
-				<Plugins />
-				<HookOrder />
-			</Section>
+			<>
+				<Section id="plugins" icon={<Puzzle />} title={t("plugins.title")} description={t("plugins.description")}>
+					<Plugins />
+					<HookOrder />
+				</Section>
+				<Section id="standing" icon={<ShieldCheck />} title={t("standing.title")} description={t("standing.description")}>
+					<StandingApprovals />
+				</Section>
+			</>
 		),
 		system: (
 			<>
@@ -1065,6 +1148,7 @@ export function SettingsScreen() {
 				<Section id="account" icon={<Lock />} title={t("account.title")} description={t("account.description")}>
 					<PasswordForm />
 				</Section>
+				<FilmNightSection config={c} />
 				<AdvancedSection config={c} summary={config.data?.summary} />
 			</>
 		),

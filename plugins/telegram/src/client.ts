@@ -8,6 +8,8 @@ export type TgMessage = {
 	text?: string;
 	caption?: string;
 	photo?: { file_id: string; width: number; height: number }[];
+	/** A voice message: OGG with Opus. `duration` in seconds. */
+	voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
 	reply_to_message?: TgMessage;
 };
 export type TgCallback = { id: string; from: { id: number }; message?: TgMessage; data?: string };
@@ -96,9 +98,11 @@ export function telegramClient(ctx: PluginContext, apiUrl: string, token: string
 		answerCallback: (id: string, text?: string) => call<boolean>("answerCallbackQuery", { json: { callback_query_id: id, text } }),
 		editText: (chatId: string | number, messageId: number, text: string, signal?: AbortSignal) => call<unknown>("editMessageText", { json: { chat_id: chatId, message_id: messageId, text: text.slice(0, TEXT_LIMIT) }, signal }),
 		editCaption: (chatId: string | number, messageId: number, caption: string, signal?: AbortSignal) => call<unknown>("editMessageCaption", { json: { chat_id: chatId, message_id: messageId, caption: caption.slice(0, CAPTION_LIMIT) }, signal }),
-		async downloadFile(fileId: string): Promise<Uint8Array> {
-			const f = await call<{ file_path: string }>("getFile", { json: { file_id: fileId } });
-			const res = await ctx.http.fetch(`${api}/file/bot${token}/${f.file_path}`, { timeoutMs: 60_000, signal: ctx.signal });
+		/** `maxBytes`: refused when Telegram says the file is larger, and the download stops there whatever it said. */
+		async downloadFile(fileId: string, maxBytes?: number): Promise<Uint8Array> {
+			const f = await call<{ file_path: string; file_size?: number }>("getFile", { json: { file_id: fileId } });
+			if (maxBytes !== undefined && (f.file_size ?? 0) > maxBytes) throw new TelegramError(`Telegram file: ${f.file_size} bytes, more than ${maxBytes}`, 413);
+			const res = await ctx.http.fetch(`${api}/file/bot${token}/${f.file_path}`, { timeoutMs: 60_000, signal: ctx.signal, maxBytes });
 			if (!res.ok) throw new TelegramError(`Telegram file: answered ${res.status}`, res.status);
 			return res.bytes;
 		},

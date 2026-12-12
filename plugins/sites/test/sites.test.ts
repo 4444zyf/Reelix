@@ -49,6 +49,7 @@ test("the figures of a NexusPHP user bar, M-Team's header and an English bar", (
 		ratio: 2.529,
 		bonus: 726742.5,
 		seeding: 15,
+		downloading: 1,
 		hnr: 0,
 	});
 });

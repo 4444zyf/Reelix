@@ -33,6 +33,7 @@
 		"degraded": "Limité"
 	},
 	"checks": {
+		"film_night": "Soirée cinéma",
 		"config": "Fichier de réglages",
 		"address": "Adresse",
 		"folders": "Dossiers",
@@ -48,6 +49,8 @@
 	"check_failed": "La vérification a échoué",
 	"check_passed": "Vérification réussie",
 	"check_not_run": "Non vérifié",
+	"film_night_ok": "La page des invités répond sur le port {{port}}",
+	"film_night_unreachable": "La page des invités ne répond pas sur le port {{port}}",
 	"config_invalid": "Le fichier de réglages comporte une erreur",
 	"loopback": "{{url}} désigne le conteneur de Reelix lui-même",
 	"folders_not_set": "Le dossier des téléchargements ou un dossier de bibliothèque n'est pas défini",
@@ -103,6 +106,7 @@
 	"identity_ok": "Reelix tourne en tant qu'utilisateur {{uid}}",
 	"plugins_need_server": "Les plugins ne sont vérifiés que lorsque le serveur tourne",
 	"impact": {
+		"film_night_off": "Les invités ne peuvent pas voter sur ce port.",
 		"no_filing": "Les téléchargements terminés ne peuvent pas être classés dans la bibliothèque.",
 		"server_may_not_read": "Le serveur multimédia risque de ne pas pouvoir les lire.",
 		"downloader_off": "Rien ne peut être téléchargé tant que {{name}} ne fonctionne pas.",
@@ -119,6 +123,7 @@
 		"root_files": "Les fichiers écrits par Reelix appartiennent à root : votre client de téléchargement et votre serveur multimédia risquent de ne pas pouvoir les modifier."
 	},
 	"actions": {
+		"open_film_night": "Ouvrir les paramètres de la soirée cinéma",
 		"open_folders": "Ouvrir Dossiers",
 		"set_up": "Le configurer",
 		"open_plugins": "Ouvrir Plugins",
