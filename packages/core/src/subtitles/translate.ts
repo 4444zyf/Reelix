@@ -11,6 +11,7 @@ import { allLibraryFolders } from "../library-folders.ts";
 import { parseReleaseName } from "../parser.ts";
 import { findBinary, probe } from "../probe.ts";
 import { requireTitle } from "../titles.ts";
+import { VIDEO_EXT } from "../torrent.ts";
 import { ReelixError, errorMessage, newId, nowIso, safeName } from "../util.ts";
 import { type Cue, type ParsedSubtitle, parseSubtitle, readableLimit } from "./cues.ts";
 import { type SubLang, family, fileMatches, trackMatches, wantedLanguages } from "./languages.ts";
@@ -75,15 +76,37 @@ export type SourceList = { video: string; usable: (TranslationSource & { ai?: bo
 const TEXT_CODECS = new Set(["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"]);
 const PICTURE_CODECS = new Set(["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub", "dvb_teletext"]);
 /** Files Reelix wrote itself are never a source (a translation of a translation). */
-const isAiFile = (name: string) => /(^|[. ])AI\.[A-Za-z-]+(\.default)?\.ass$/.test(name);
+export const isAiFile = (name: string) => /(^|[. ])AI\.[A-Za-z-]+(\.default)?\.ass$/.test(name);
+
+/** One tag between a video's name and a subtitle's extension: a language ("en", "zh-Hans", "chs&eng", "简体") or a flag. */
+const SIDECAR_TAG = /^(?:[a-z]{2,3}(?:[-_][a-z]{2,4})?|\p{Script=Han}{1,4}|default|forced)(?:[&+](?:[a-z]{2,3}(?:[-_][a-z]{2,4})?|\p{Script=Han}{1,4}))*$/iu;
+
+/**
+ * Whether a file next to a video is that video's subtitle: the video's whole name, then only language and flag tags,
+ * then the extension. A name that merely starts the same ("Show.S01E01-extra-S01E02.en.srt" next to
+ * "Show.S01E01.mkv") is not, and neither is the subtitle of another video in the folder with a longer name. In doubt
+ * it is not this video's: a subtitle of something else would be read as this one's dialogue.
+ */
+export function isSidecarOf(video: string, name: string, folder: string[] = readdirSync(dirname(video))): boolean {
+	const base = basename(video, extname(video));
+	if (!name.startsWith(`${base}.`) || !SUB_FILE.test(name)) return false;
+	const tags = name.slice(base.length + 1).split(".").slice(0, -1);
+	if (!tags.every((t) => SIDECAR_TAG.test(t))) return false;
+	return !folder.some((n) => VIDEO_EXT.test(n) && n !== basename(video) && basename(n, extname(n)).length > base.length && name.startsWith(`${basename(n, extname(n))}.`));
+}
 
 export async function translationSources(video: string): Promise<SourceList> {
 	if (!existsSync(video)) throw new ReelixError("not_found", `No video at ${video}`);
 	const out: SourceList = { video, usable: [], unusable: [] };
 	const base = basename(video, extname(video));
-	for (const n of readdirSync(dirname(video)).filter((n) => n.startsWith(base) && SUB_FILE.test(n))) {
+	const folder = readdirSync(dirname(video));
+	for (const n of folder.filter((n) => n.startsWith(base) && SUB_FILE.test(n))) {
 		const p = join(dirname(video), n);
 		const format = extname(n).slice(1).toLowerCase();
+		if (!isSidecarOf(video, n, folder)) {
+			out.unusable.push({ what: n, why: "its name does not tie it to this video (more than language tags follow the video's name)" });
+			continue;
+		}
 		if (format === "sub" || format === "idx" || format === "sup") {
 			out.unusable.push({ what: n, why: "picture-based subtitle (images of text): cannot be read without text recognition" });
 			continue;
@@ -119,17 +142,23 @@ export function pickSource(list: SourceList, language?: string): TranslationSour
 	return [...list.usable].sort((a, b) => score(b) - score(a))[0];
 }
 
-export async function loadSource(app: Reelix, video: string, src: TranslationSource): Promise<ParsedSubtitle> {
-	if (src.kind === "file") return parseSubtitle(decodeSubtitle(readFileSync(src.path)).text, src.format);
+/** The format an embedded text track is extracted in: ASS stays ASS (signs and songs keep their look), the rest SRT. */
+export const trackFormat = (src: Extract<TranslationSource, { kind: "embedded" }>): "ass" | "srt" => (src.codec === "ass" || src.codec === "ssa" ? "ass" : "srt");
+
+/** Write an embedded text track to `out` with ffmpeg. */
+export async function extractTrack(video: string, src: Extract<TranslationSource, { kind: "embedded" }>, out: string): Promise<void> {
 	const ffmpeg = findBinary("ffmpeg");
 	if (!ffmpeg) throw new ReelixError("missing_tool", "ffmpeg is not installed, so embedded subtitle tracks cannot be read.");
-	const dir = join(app.paths.cache, "translate");
-	mkdirSync(dir, { recursive: true });
-	const ass = src.codec === "ass" || src.codec === "ssa";
-	const out = join(dir, `${newId("x_")}.${ass ? "ass" : "srt"}`);
+	mkdirSync(dirname(out), { recursive: true });
+	await run(ffmpeg, ["-v", "error", "-y", "-i", video, "-map", `0:${src.index}`, "-c:s", trackFormat(src), out], { timeout: 300_000 });
+}
+
+export async function loadSource(app: Reelix, video: string, src: TranslationSource): Promise<ParsedSubtitle> {
+	if (src.kind === "file") return parseSubtitle(decodeSubtitle(readFileSync(src.path)).text, src.format);
+	const out = join(app.paths.cache, "translate", `${newId("x_")}.${trackFormat(src)}`);
 	try {
-		await run(ffmpeg, ["-v", "error", "-y", "-i", video, "-map", `0:${src.index}`, "-c:s", ass ? "ass" : "srt", out], { timeout: 300_000 });
-		return parseSubtitle(readFileSync(out, "utf8"), ass ? "ass" : "srt");
+		await extractTrack(video, src, out);
+		return parseSubtitle(readFileSync(out, "utf8"), trackFormat(src));
 	} finally {
 		rmSync(out, { force: true });
 	}

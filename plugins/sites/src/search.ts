@@ -12,7 +12,7 @@ type SearchProblem = "needs_auth" | "unavailable";
 type SearchResult = { at: string; ok: true } | { at: string; ok: false; problem: SearchProblem };
 type SearchState = { day?: string; count?: number; nextSearch?: number; last?: SearchResult; doctor?: SearchResult };
 
-type Row = {
+export type Row = {
 	id: string;
 	title: string;
 	subtitle?: string;
@@ -169,7 +169,7 @@ async function findPageRows(page: SitePage, engine: SearchEngine, query: string,
 }
 
 /** Read only the visible release fields. Keep page links and account state inside the browser. */
-async function readPageRows(page: SitePage, engine: SearchEngine, unavailable: Unavailable) {
+export async function readPageRows(page: SitePage, engine: SearchEngine, unavailable: Unavailable) {
 	const r = await page.act({
 		do: "eval",
 		expression: `(async () => {
@@ -239,7 +239,7 @@ const count = (text?: string) => {
 	return m ? Number(m[0].replaceAll(",", "")) : undefined;
 };
 
-function release(site: SearchSite, row: Row): ReleaseHit {
+export function release(site: SearchSite, row: Row): ReleaseHit {
 	const marks = row.marks;
 	const uploadFactor = /pro_(?:twoup|twoupfree)|(?:^|\b)2\s*[x×]|double\s*upload|雙倍|双倍/i.test(marks) ? 2 : undefined;
 	const downloadFactor = /pro_(?:free|twoupfree)|\bfree(?:leech)?\b|免費|免费/i.test(marks) ? 0
@@ -299,9 +299,11 @@ async function fetchTorrent(page: SitePage, engine: SearchEngine, id: string, un
 	return unavailable("torrent");
 }
 
-export function trackerSearch<S extends SearchSite>({ ctx, sites, engine, hasLogin, changed }: {
+export function trackerSearch<S extends SearchSite>({ ctx, sites, fetchable, engine, hasLogin, changed }: {
 	ctx: PluginContext;
 	sites: () => S[];
+	/** The sites a .torrent may be fetched from: the searched ones, and those the tracker strategy reads. */
+	fetchable: () => S[];
 	engine: (site: S) => Promise<Engine>;
 	hasLogin: (site: S) => Promise<boolean>;
 	changed: () => Promise<void>;
@@ -405,7 +407,7 @@ export function trackerSearch<S extends SearchSite>({ ctx, sites, engine, hasLog
 				return unavailable("reference");
 			}
 			if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string" || !/^\d+$/.test(pair[1])) return unavailable("reference");
-			const site = sites().find((s) => s.origin === pair[0]);
+			const site = fetchable().find((s) => s.origin === pair[0]);
 			const id: string = pair[1];
 			if (!site) return unavailable("setup");
 			fetching.set(site.origin, (fetching.get(site.origin) ?? 0) + 1);
@@ -420,8 +422,37 @@ export function trackerSearch<S extends SearchSite>({ ctx, sites, engine, hasLog
 			}
 		},
 	};
+	/**
+	 * One page read for the tracker strategy (docs/tracker-strategy.md §9): inside the same pace and daily count as a search,
+	 * waiting out the pace rather than skipping. The answer, or an outcome.
+	 */
+	async function read<T>(site: S, fn: (page: SitePage, signal: AbortSignal) => Promise<T | Outcome>): Promise<T | Outcome> {
+		for (;;) {
+			if (ctx.signal.aborted) return unavailable("timeout");
+			const now = Date.now();
+			const state = await load(site);
+			const day = utcDay(now);
+			const attempts = state.day === day ? state.count ?? 0 : 0;
+			if (attempts >= DAILY_LIMIT) return { outcome: "rate_limited", until: new Date(Date.parse(day) + 86_400_000).toISOString() };
+			if (active.has(site.origin) || (state.nextSearch !== undefined && now < state.nextSearch)) {
+				await delay(Math.max(250, Math.min(INTERVAL, (state.nextSearch ?? now) - now)), undefined, { signal: ctx.signal }).catch(() => undefined);
+				continue;
+			}
+			active.add(site.origin);
+			try {
+				await save(site, { ...state, day, count: attempts + 1, nextSearch: now + INTERVAL });
+				const out = await browse(site, { signal: ctx.signal, deadline: Date.now() + SITE_TIMEOUT + 500 }, fn);
+				const after = await load(site);
+				await save(site, { ...after, nextSearch: Date.now() + INTERVAL });
+				return out as T | Outcome;
+			} finally {
+				active.delete(site.origin);
+			}
+		}
+	}
 	return {
 		provider,
+		read,
 		busy: (site: SearchSite) => active.has(site.origin) || fetching.has(site.origin),
 		last: async (site: SearchSite) => (await load(site)).last,
 		delete: (origin: string) => ctx.kv.delete(key(origin)),

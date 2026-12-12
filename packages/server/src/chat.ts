@@ -1,13 +1,17 @@
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { type ChatIncoming, type ChatOut, type ChatReceipt, isOutcome } from "@reelix/plugin";
-import { CHAT_SEAM, type Reelix, ReelixError, answerApproves, answerInbox, channelActor, channelMayApprove, channelOfThread, channelRow, errorMessage, getInbox, inboxOfDelivery, outcomeText, ownerLanguage, playTargetText, recordChannelResult, setChannelOwner, setChannelThread, tr } from "@reelix/core";
+import { CHAT_SEAM, type Reelix, ReelixError, answerApproves, listen, answerInbox, channelActor, channelMayApprove, channelOfThread, channelRow, errorMessage, getInbox, inboxOfDelivery, outcomeText, ownerLanguage, playTargetText, recordChannelResult, setChannelOwner, setChannelThread, tr } from "@reelix/core";
 import type { AgentHost, UiEvent } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
+import { toWav } from "./voice.ts";
+import { watchCommand } from "./watch.ts";
 
 const PAIRING_MS = 10 * 60_000;
 /** A chat app is told the agent is working at most this often. */
 const WORKING_EVERY_MS = 4_000;
+/** How long words heard in a voice message wait for Send (docs/voice.md §7). */
+const HEARD_MS = 5 * 60_000;
 
 export type ChatHost = Pick<AgentHost, "createThread" | "getThread" | "send" | "answer" | "pendingQuestion" | "globalListeners">;
 
@@ -36,6 +40,8 @@ export class ChatBridge {
 	private fallbacks = new Map<string, { failed: ModelFailure; by: string }>();
 	private queues = new Map<string, Promise<void>>();
 	private lastWorking = new Map<string, number>();
+	/** Words heard in voice messages, waiting for Send or Discard, by a random id. Only in memory. */
+	private heard = new Map<string, { channel: string; text: string; until: number; timer: NodeJS.Timeout }>();
 	/** Reelix is stopping: a send still on its way records nothing (the database may be closed). */
 	private stopped = false;
 
@@ -52,6 +58,8 @@ export class ChatBridge {
 	stop(): void {
 		this.stopped = true;
 		this.host.globalListeners.delete(this.onEvent);
+		for (const h of this.heard.values()) clearTimeout(h.timer);
+		this.heard.clear();
 	}
 
 	private channelsOf(plugin: string) {
@@ -94,6 +102,10 @@ export class ChatBridge {
 
 		const by = channelActor(this.app, m.channel);
 		const threadId = this.threadOf(m.channel, provider.label);
+		// Voice never answers for the owner (docs/voice.md §6.3): a message carrying audio skips both answer branches.
+		if (m.audio) return this.hear(m.channel, m.audio);
+		const heard = m.answerTo ? this.heard.get(m.answerTo) : undefined;
+		if (heard?.channel === m.channel) return this.decide(m.answerTo!, m.optionId, threadId, by);
 		if (m.answerTo) {
 			const pending = this.host.pendingQuestion(threadId);
 			if (pending?.id === m.answerTo && pending.kind !== "secret") {
@@ -109,6 +121,13 @@ export class ChatBridge {
 
 		const images = (m.images ?? []).map((i) => ({ data: Buffer.from(i.data).toString("base64"), mimeType: i.mimeType }));
 		if (!text && !images.length) return { status: "ignored" };
+		// A watch question goes to the watch handler, never to the agent (docs/watch-along.md §5).
+		const watch = /^\/watch(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(text);
+		if (watch) {
+			this.say(m.channel, { type: "working" });
+			this.say(m.channel, { type: "text", text: await watchCommand(this.app, by, watch[1]?.trim() ?? "") });
+			return { status: "sent" };
+		}
 		this.say(m.channel, { type: "working" });
 		try {
 			await this.host.send(threadId, text || tr(this.app, "chat.photo"), { images, from: m.channel, by });
@@ -116,6 +135,70 @@ export class ChatBridge {
 			this.say(m.channel, { type: "text", text: tr(this.app, "chat.error", { message: this.app.redact(errorMessage(e)) }) });
 		}
 		return { status: "sent" };
+	}
+
+	/**
+	 * A voice message: its words are offered back with Send and Discard, and wait in memory for five minutes
+	 * (docs/voice.md §7). Nothing reaches the agent here.
+	 */
+	private async hear(channel: string, audio: { data: Uint8Array; mimeType: string }): Promise<ChatReceipt> {
+		this.say(channel, { type: "working" });
+		let text: string;
+		try {
+			const wav = audio.mimeType === "audio/wav" ? audio.data : await toWav(audio.data).catch((e: unknown) => {
+				throw new ReelixError("bad_audio", tr(this.app, "voice.unreadable", { message: errorMessage(e) }));
+			});
+			text = await listen(this.app, wav);
+		} catch (e) {
+			const code = e instanceof ReelixError ? e.code : "";
+			const said = code === "no_speech" || code === "too_long" || code === "bad_audio" ? errorMessage(e) : tr(this.app, "voice.failed", { message: errorMessage(e) });
+			this.say(channel, { type: "text", text: said });
+			return { status: "heard" };
+		}
+		if (!text) {
+			this.say(channel, { type: "text", text: tr(this.app, "voice.nothingHeard") });
+			return { status: "heard" };
+		}
+		const id = `v${randomBytes(9).toString("hex")}`;
+		const timer = setTimeout(() => this.heard.delete(id), HEARD_MS);
+		timer.unref();
+		this.heard.set(id, { channel, text, until: Date.now() + HEARD_MS, timer });
+		this.say(channel, { type: "ask", id, question: tr(this.app, "voice.heard", { text }), options: [{ id: "send", label: tr(this.app, "voice.send") }, { id: "discard", label: tr(this.app, "voice.discard") }] });
+		return { status: "heard" };
+	}
+
+	/**
+	 * Send or Discard under "Heard: …". Send is refused while a question waits: words heard never answer it (§6.3).
+	 * The host refuses, at the moment it would answer; a look here first could be overtaken by a question.
+	 */
+	private async decide(id: string, choice: string | undefined, threadId: string, by: string): Promise<ChatReceipt> {
+		const h = this.heard.get(id)!;
+		if (choice === "discard") {
+			this.forget(id);
+			return { status: "discarded" };
+		}
+		if (choice !== "send") return { status: "closed" };
+		// Taken out while it is sent, so a second tap finds nothing; its five minutes keep running.
+		this.heard.delete(id);
+		try {
+			await this.host.send(threadId, h.text, { from: h.channel, by, chatOnly: true });
+		} catch (e) {
+			if (e instanceof ReelixError && e.code === "question_waiting") {
+				if (Date.now() < h.until) this.heard.set(id, h);
+				return { status: "answer_first" };
+			}
+			clearTimeout(h.timer);
+			this.say(h.channel, { type: "text", text: tr(this.app, "chat.error", { message: this.app.redact(errorMessage(e)) }) });
+			return { status: "sent" };
+		}
+		clearTimeout(h.timer);
+		this.say(h.channel, { type: "working" });
+		return { status: "sent" };
+	}
+
+	private forget(id: string): void {
+		clearTimeout(this.heard.get(id)?.timer);
+		this.heard.delete(id);
 	}
 
 	/** An answer to an Inbox item, from a button on a notice. */

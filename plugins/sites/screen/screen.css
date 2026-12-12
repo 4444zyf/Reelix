@@ -22,3 +22,8 @@
 .facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, var(--border)); }
 .facts dt { color: var(--muted-fg); }
 .facts dd { margin: 0; text-align: right; }
+
+/* Improving this account (docs/tracker-strategy.md §8). */
+.strategy-line .rx-card-head { flex-wrap: wrap; gap: 8px; }
+.rx-table td.name { overflow-wrap: anywhere; max-width: 28ch; }
+q { color: var(--muted-fg); font-size: 0.8125rem; }

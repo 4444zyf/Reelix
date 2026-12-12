@@ -1,11 +1,36 @@
-import { AlertTriangle, Bot, Image as ImageIcon, Info, Send as SendIcon } from "lucide-react";
+import { AlertTriangle, Bot, Image as ImageIcon, Info, Send as SendIcon, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatItem } from "../../lib/chat";
+import { speak, spokenPart } from "../../lib/speak";
 import { cn } from "../../lib/utils";
 import { ChatCard } from "../cards/ChatCard";
 import { Markdown } from "../common/Markdown";
 import { FailureNote, FallbackNote } from "../common/ModelFailure";
+import { toast } from "../hooks/use-toast";
+import { Button } from "../ui/button";
 import { ToolLines } from "./ToolLine";
+
+/** Reads the first paragraph of an answer with the device's voice; a second tap stops it (docs/voice.md §6.2). */
+function SpeakButton({ text }: { text: string }) {
+	const { t, i18n } = useTranslation("chat");
+	const part = spokenPart(text);
+	if (!part) return null;
+	return (
+		<Button
+			variant="ghost"
+			size="icon"
+			className="-ml-2 h-8 w-8 text-muted-foreground pointer-coarse:size-11"
+			aria-label={t("voice.speak")}
+			title={t("voice.speak")}
+			onClick={() => {
+				const missing = speak(part, i18n.language).missing;
+				if (missing) toast({ title: t("voice.noVoice", { language: missing }) });
+			}}
+		>
+			<Volume2 />
+		</Button>
+	);
+}
 
 export function MessageView({ item, threadId, live }: { item: ChatItem; threadId: string; live: boolean }) {
 	const { t } = useTranslation("chat");
@@ -66,6 +91,7 @@ export function MessageView({ item, threadId, live }: { item: ChatItem; threadId
 							<ChatCard key={key} card={card} threadId={threadId} />
 						))}
 						{item.text && <Markdown text={item.text} />}
+						{item.text && !item.streaming && <SpeakButton text={item.text} />}
 						{item.failure ? (
 							<FailureNote failure={item.failure} className="rounded-md bg-destructive/20 px-2.5 py-1.5 text-destructive-foreground" />
 						) : item.error && (

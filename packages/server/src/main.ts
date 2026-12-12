@@ -7,7 +7,7 @@ import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Type } from "typebox";
-import { Reelix, applyEnvDefaults, errorMessage, pluginsWithZeroBudget, reconcileOnStartup, upgradeDailyLimits } from "@reelix/core";
+import { Reelix, type StrategyTickState, applyEnvDefaults, errorMessage, pluginsWithZeroBudget, reconcileOnStartup, runStrategyTick, upgradeDailyLimits } from "@reelix/core";
 import { acquireLock } from "@reelix/core/lock.ts";
 import { AgentHost, REPO_ROOT } from "./agent/host.ts";
 import { postToInbox } from "./agent/tools.ts";
@@ -15,14 +15,20 @@ import { startFollows } from "./follows.ts";
 import { agentSocketApp, socketApp, webApp } from "./http.ts";
 import { ISOLATION, isolateData } from "./isolation.ts";
 import { JobRunner } from "./jobs.ts";
+import { McpAsks } from "./mcp-ask.ts";
 import { type LoginRuntime, ProviderLogins, providerOperations } from "./model-login.ts";
 import { modelTestOperation } from "./models.ts";
 import { registerNightly } from "./nightly.ts";
+import { registerProgramme } from "./programme.ts";
+import { registerCurator } from "./curator.ts";
+import { registerFilmNight } from "./film-night.ts";
+import { GuestListener } from "./film-night-guest.ts";
 import { Watcher } from "./watcher.ts";
 import { PluginManager } from "./plugins/manager.ts";
 import { PiExtensions } from "./plugins/pi.ts";
 import { PluginRoutes } from "./plugins/routes.ts";
 import { startTranslation } from "./translation.ts";
+import { startWatch } from "./watch.ts";
 
 /**
  * Start Reelix on the data folder of `REELIX_DATA`.
@@ -69,8 +75,22 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	}
 
 	jobs = new JobRunner(app, host);
+	const asks = new McpAsks(app, jobs);
 	const watcher = new Watcher(app, jobs);
-	registerNightly(app, jobs);
+	const rescheduled = [registerNightly(app, jobs), registerProgramme(app, jobs, host)];
+	registerCurator(app, jobs, host);
+	registerFilmNight(app, jobs, host);
+	// A new time or day takes effect at once, not after the old one has passed (docs/weekly-programme.md §4.3).
+	app.pluginEvents.on("config.changed", ({ paths }) => {
+		if (!paths.some((p) => p.startsWith("schedule."))) return;
+		for (const schedule of rescheduled) {
+			try {
+				schedule();
+			} catch (e) {
+				console.warn(`Schedule not changed: ${errorMessage(e)}`);
+			}
+		}
+	});
 
 	// Operations that need the running server.
 	app.operations.add(modelTestOperation(host.router));
@@ -98,6 +118,7 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	});
 	startFollows({ app, host, jobs });
 	startTranslation({ app, host, jobs });
+	startWatch({ app, router: host.router, jobs });
 	const builtInPlugins = join(REPO_ROOT, "plugins");
 	const pluginManager = new PluginManager({ app, jobs, host, dirs: [builtInPlugins], builtInDirs: [builtInPlugins], plugins: o.devPlugin ? [o.devPlugin] : [], install: { dir: app.paths.plugins, npmCache: join(app.paths.cache, "npm") }, model: host.router, routes, pi: extensions });
 	// Restarting is offered only where something starts Reelix again: docker-compose.yml (restart: unless-stopped) says so.
@@ -120,7 +141,7 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	const settled = await reconcileOnStartup(app);
 	if (settled.settled || settled.unknown) console.log(`Ledger: settled ${settled.settled} interrupted actions; ${settled.unknown} remain unknown.`);
 
-	const deps = { app, host, jobs, webDir: process.env.REELIX_WEB_DIR ?? join(REPO_ROOT, "packages/web/dist"), routes, devPlugin: o.devPlugin };
+	const deps = { app, host, jobs, webDir: process.env.REELIX_WEB_DIR ?? join(REPO_ROOT, "packages/web/dist"), routes, devPlugin: o.devPlugin, asks };
 
 	// Local sockets (§3.3): the owner's, private to Reelix's user, and the agent shell's, which needs a session's token.
 	for (const f of [app.paths.socket, app.paths.agentSocket]) if (existsSync(f)) unlinkSync(f);
@@ -137,7 +158,16 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	});
 
 	jobs.start();
+	// The guests' own port, open only while a film night is live (docs/film-night.md §5.2).
+	const guests = new GuestListener(app);
+	void guests.sync();
+	asks.start();
 	watcher.start();
+	// The tracker strategy's tick (docs/tracker-strategy.md §5.2): every 5 minutes, and soon after a start, which is the
+	// restart's comparison of its records with the downloader.
+	const strategyState: StrategyTickState = {};
+	const strategyFirst = setTimeout(() => void runStrategyTick(app, strategyState), 20_000);
+	const strategyTimer = setInterval(() => void runStrategyTick(app, strategyState), 5 * 60_000);
 
 	let stopping = false;
 	/** `code` 75: stopped to be started again (server.restart). */
@@ -146,10 +176,14 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 		stopping = true;
 		console.log("Stopping…");
 		watcher.stop();
+		clearTimeout(strategyFirst);
+		clearInterval(strategyTimer);
 		jobs.stop();
+		asks.stop();
 		// Stopping the plugins closes what they started (the browser's Chromium).
 		await pluginManager.stop();
 		web.close();
+		await guests.close();
 		socketServer.close();
 		agentSocketServer.close();
 		host.dispose();

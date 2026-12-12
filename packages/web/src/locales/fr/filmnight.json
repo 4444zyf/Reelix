@@ -1,0 +1,112 @@
+{
+	"starts": "Début à {{time}}",
+	"recordActivity": "Voir dans Activité",
+	"continuePrompt": "Reprenons la soirée cinéma {{id}}. Aide-moi à trouver un film qui sera prêt à temps.",
+	"title": "Soirée film",
+	"heading": "Soirée film, {{date}}",
+	"open": "Ouvrir la soirée film",
+	"failed": "Cela n'a pas marché",
+	"record": "Ce qui a été fait",
+	"cancelled": "Annulée. {{why}}",
+	"done": "La soirée est passée.",
+	"swapPrompt": "Remplace {{name}} par un autre film pour la soirée film {{id}}.",
+	"trends": {
+		"plan": "Organiser une soirée film",
+		"draft": "Organise une soirée film : vendredi à 20 h, nous serons quatre, moins de deux heures, "
+	},
+	"voting": {
+		"closing": "se termine maintenant",
+		"cast": "{{cast}} bulletins sur {{all}} reçus",
+		"closes": "le vote se termine {{closes}} ({{left}})",
+		"who": "Ont voté :",
+		"guest": "invité {{number}}",
+		"invitation": "Invitation {{number}}",
+		"voted": "a voté",
+		"notVoted": "pas encore",
+		"clear": "Effacer",
+		"clearNamed": "Effacer le bulletin de l'invitation {{number}}",
+		"leftDays_one": "{{count}} jour restant",
+		"leftDays_many": "{{count}} jours restants",
+		"leftDays_other": "{{count}} jours restants",
+		"leftHours_one": "{{count}} heure restante",
+		"leftHours_many": "{{count}} heures restantes",
+		"leftHours_other": "{{count}} heures restantes",
+		"leftMinutes_one": "{{count}} minute restante",
+		"leftMinutes_many": "{{count}} minutes restantes",
+		"leftMinutes_other": "{{count}} minutes restantes"
+	},
+	"film": {
+		"winner": "Film gagnant",
+		"fallback": "Film de remplacement",
+		"owned": "Déjà dans votre bibliothèque",
+		"unknown": "Non vérifié : {{note}}",
+		"breaks": "Dépasse votre limite : {{limit}}",
+		"byOwner": "Votre choix",
+		"minutes_one": "{{count}} min",
+		"minutes_many": "{{count}} min",
+		"minutes_other": "{{count}} min",
+		"ticks_one": "{{count}} coche",
+		"ticks_many": "{{count}} coches",
+		"ticks_other": "{{count}} coches"
+	},
+	"actions": {
+		"swap": "Remplacer",
+		"open": "Ouvrir le vote",
+		"invitations": "Copier les invitations",
+		"close": "Fermer le vote",
+		"page": "Ouvrir la page",
+		"cancel": "Annuler la soirée film",
+		"done": "Terminé"
+	},
+	"ballot": {
+		"saved": "Votre vote est enregistré",
+		"yours": "Votre propre vote",
+		"yoursCast": "Votre propre vote (enregistré)",
+		"favourite": "préféré",
+		"save": "Enregistrer mon vote"
+	},
+	"invitations": {
+		"title": "Invitations",
+		"description": "Un lien par invité : envoyez à chacun le sien. Elles remplacent les invitations faites avant, qui cessent de fonctionner.",
+		"message": "{{heading}} : voici votre invitation à voter, jusqu'à {{closes}}. Un lien chacun.",
+		"line": "{{number}}. {{url}}",
+		"copy": "Tout copier",
+		"copied": "Copié",
+		"copyFailed": "Copie impossible : sélectionnez le texte et copiez-le vous-même."
+	},
+	"decided": {
+		"nobody": "Personne n'a voté ; le premier choix l'emporte."
+	},
+	"attempt": {
+		"choosing": "choix d'une version",
+		"downloading": "téléchargement",
+		"filed": "dans la bibliothèque",
+		"gave_up": "abandonné",
+		"starting": "Début de la récupération de {{name}}…"
+	},
+	"draft": {
+		"choosing": "Les films sont en cours de choix.",
+		"reserves": "Réserves : {{names}}"
+	},
+	"confirm": {
+		"openTitle": "Ouvrir le vote ?",
+		"closeTitle": "Fermer le vote maintenant ?",
+		"closeBody": "Le décompte désigne le film maintenant. Les invités ne peuvent plus changer leur vote.",
+		"cancelTitle": "Annuler la soirée film ?",
+		"cancelBody": "Les invitations cessent de fonctionner et plus rien n'est récupéré. Un téléchargement déjà ajouté est conservé.",
+		"openBody_one": "{{count}} invitation. Elle permet à une personne de voir ces trois films et de voter jusqu'à {{closes}}. Rien d'autre de Reelix n'est accessible par elle.",
+		"openBody_many": "{{count}} invitations. Chacune permet à une personne de voir ces trois films et de voter jusqu'à {{closes}}. Rien d'autre de Reelix n'est accessible par elles.",
+		"openBody_other": "{{count}} invitations. Chacune permet à une personne de voir ces trois films et de voter jusqu'à {{closes}}. Rien d'autre de Reelix n'est accessible par elles."
+	},
+	"state": {
+		"draft": "Brouillon",
+		"voting": "Vote",
+		"decided": "Décidée",
+		"ready": "Prête",
+		"done": "Passée",
+		"cancelled": "Annulée"
+	},
+	"people_one": "{{count}} personne",
+	"people_many": "{{count}} personnes",
+	"people_other": "{{count}} personnes"
+}

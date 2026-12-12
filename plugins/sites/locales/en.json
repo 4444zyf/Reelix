@@ -187,6 +187,82 @@
 			"search_ok": "Last search passed",
 			"needs_auth": "Search needs a new sign-in",
 			"unavailable": "Last search failed"
+		},
+		"strategy": {
+			"title": "Improving this account",
+			"not_verified": "This site is not on the list of sites whose pages Reelix has checked, so it cannot improve this account.",
+			"line": "Improving {{accounts}} accounts · {{torrents}} torrents · {{used}} of {{budget}}",
+			"stopped_line": "Improving accounts is stopped: {{why}}.",
+			"stop": "Stop",
+			"tripped": "The tripwire switched the strategy off for this site: {{kind}}. Only you switch it on again.",
+			"trip": {
+				"downloaded": "the account's downloaded figure grew",
+				"warned": "the account is warned",
+				"hnr": "its H&R count rose"
+			},
+			"stop_why": {
+				"owner": "you stopped it",
+				"assistant": "the assistant stopped it",
+				"disk": "the folder ran low on space",
+				"unreachable": "the downloader did not answer",
+				"missing": "a torrent disappeared from the downloader",
+				"misplaced": "a torrent was moved",
+				"unmarked": "a torrent lost its mark",
+				"downloader_changed": "the downloader changed"
+			},
+			"goal_title": "Goal",
+			"goal_ratio": "Ratio {{target}}; now {{now}}",
+			"goal_upload": "{{target}} GB more upload; gained {{now}}",
+			"no_goal": "No goal yet",
+			"card": {
+				"title_confirmed": "Rule card, version {{version}}, confirmed {{date}}",
+				"title_draft": "Rule card: not confirmed",
+				"none": "Not drafted yet. In Settings → Services → Improving accounts, Reelix reads the site's rules and FAQ and fills the card; you check it beside the quotes and confirm it.",
+				"hours": "Seed {{hours}} hours within {{days}} days of finishing",
+				"applies_all": "Applies to every torrent",
+				"applies_marked": "Applies to marked torrents (treated as every torrent)",
+				"fits_yes": "The rules fit the one shape Reelix understands",
+				"fits_no": "The rules do not fit: no strategy for this site",
+				"automation_allowed": "Automation is allowed",
+				"automation_not_stated": "The rules do not mention automation: you take that risk",
+				"automation_forbidden": "The rules forbid automation: no strategy",
+				"new_draft": "A new reading of the rules waits for you"
+			},
+			"card_problem": {
+				"no_card": "Confirm the rule card before switching on.",
+				"not_fits": "The rules do not fit the one rule shape Reelix understands, so this site gets no strategy.",
+				"forbidden": "The site forbids automation, so it gets no strategy.",
+				"old": "The card is older than 90 days: read the rules again and confirm it.",
+				"stale": "A new reading of the rules differs: check the card and confirm it again."
+			},
+			"on": "Switched on for this site",
+			"off": "Switched off for this site",
+			"plan_now": "Plan now",
+			"open_plan": "A plan waits for your decision in the Inbox.",
+			"to_inbox": "Open the plan",
+			"last_plan": "Last look {{when}}: {{outcome}}",
+			"space": "Space of the budget: {{used}} of {{budget}}.",
+			"risks": "Risks: some sites forbid automation; a download can be charged if a promotion ends between two reads (the tripwire tells you afterwards); expected gain is a guess; removing a torrent early can cause a Hit-and-Run. Each plan is approved by you, in this app.",
+			"no_torrents": "No torrents held for this site.",
+			"col": {
+				"name": "Torrent",
+				"size": "Size",
+				"state": "State",
+				"free_until": "Free until",
+				"hours": "Seeded",
+				"uploaded": "Uploaded"
+			},
+			"hours_of": "{{hours}} of {{required}} h",
+			"stop_pending": "stop pending",
+			"state": {
+				"adding": "Being added",
+				"downloading": "Downloading",
+				"stopped": "Stopped",
+				"seeding": "Seeding",
+				"missing": "Missing",
+				"removed": "Removed"
+			},
+			"owner_hint": "The goal, the rule card and this site's switch are set by you in Settings → Services → Improving accounts."
 		}
 	},
 	"status": {
@@ -218,5 +294,43 @@
 		"download_unsupported": "This tracker software is not supported for download.",
 		"reference": "The tracker release reference is invalid.",
 		"setup": "This tracker is no longer set up for search."
+	},
+	"strategy": {
+		"errors": {
+			"no_site": "No tracker site \"{{site}}\".",
+			"not_verified": "{{site}} is not on Reelix's list of sites whose pages were checked for improving an account, so it gets no strategy.",
+			"read": "Could not read {{site}}: {{why}}.",
+			"model": "The model could not answer: {{why}}.",
+			"card_unreadable": "The model's answer was not a rule card. Try again, or fill the card by hand.",
+			"goal": "Give the goal's kind (ratio or upload) and its target."
+		},
+		"why": {
+			"not_verified": "not on the verified list",
+			"off": "the strategy is off: its folder, budget and free space to keep are not set",
+			"stopped": "the strategy is stopped",
+			"switched_off": "the strategy is switched off for this site",
+			"no_goal": "no goal is set",
+			"goal_reached": "the goal is reached",
+			"card_no_card": "the site's rule card is not confirmed",
+			"card_not_fits": "the site's rules do not fit the one rule shape Reelix understands",
+			"card_forbidden": "the site's rules forbid automation",
+			"card_old": "the rule card is older than 90 days; draft it again and confirm it",
+			"card_stale": "a new draft of the rules differs from the confirmed card; confirm it again",
+			"open_plan": "a plan is already waiting",
+			"downloading": "a strategy torrent is downloading",
+			"full": "the budget is used up",
+			"site_downloading": "the site shows the account downloading something",
+			"no_candidates": "no free torrent fits now",
+			"no_picks": "the model picked nothing usable",
+			"none_free": "no pick's page said free with an end at least 24 hours away",
+			"offered": "a plan of {{n}} torrents is in the Inbox",
+			"tripped": "the tripwire stopped the site",
+			"already": "{{name}}: the downloader already had it",
+			"started": "{{name}} started"
+		},
+		"notice": {
+			"card_changed": "{{site}}: its rules read differently now",
+			"card_changed_body": "A new reading of the site's rules differs from the card you confirmed. No new plans until you look at the card in Settings → Services → Improving accounts and confirm it again."
+		}
 	}
 }

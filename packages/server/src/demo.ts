@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Reelix } from "@reelix/core";
+import { Reelix, upgradeDailyLimits } from "@reelix/core";
 import { makeTorrent } from "../../core/test/fakes/bencode.ts";
 import { startFakeBangumi } from "../../../plugins/bangumi/test/fake-bangumi.ts";
 import { startFakeJellyfin } from "../../../plugins/jellyfin/test/fake-jellyfin.ts";
@@ -101,6 +101,8 @@ export async function startDemo(root: string, o: { password?: string; model?: st
 	// Configure the data folder; a fresh one keeps the owner's password once set.
 	const firstRun = !existsSync(join(root, "config.yaml"));
 	const app = new Reelix(root);
+	// A new data folder, as the server would see it before this saves config.yaml: no limits to carry over, no notice.
+	if (firstRun) upgradeDailyLimits(app, []);
 	app.setConfig("downloads", downloads);
 	app.setConfig("library", { movies: [{ path: join(library, "Movies") }], shows: [{ path: join(library, "Shows") }], anime: [{ path: join(library, "Anime") }] });
 	app.setConfig("plugins.qbittorrent", { ...(app.config.plugins.qbittorrent as object | undefined), url: qb.url });

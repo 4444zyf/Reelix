@@ -32,5 +32,11 @@
 		"unreachable": "Telegram does not answer",
 		"unreachable_impact": "Notices do not reach Telegram; the Inbox still has them.",
 		"ok": "Bot @{{bot}}, your account is linked"
+	},
+	"voiceTooLong": "The voice message is too long: at most {{seconds}} seconds. Say it in parts, or type it.",
+	"voice": {
+		"sent": "Sent",
+		"discarded": "Discarded",
+		"answer_first": "A question is waiting: answer it with its buttons first, then send this."
 	}
 }

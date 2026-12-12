@@ -1,8 +1,9 @@
 import { Type } from "typebox";
 import { getPath, KNOWN_SECRETS, configChange, describeConfig } from "../config.ts";
 import { consumeApproval } from "../approvals.ts";
+import { requireCull } from "../curator.ts";
 import { checksToText, doctor, folderChecks, folderChecksToText, pluginChecks } from "../doctor.ts";
-import { DOWNLOADER, MARK, downloaderOf } from "../downloader.ts";
+import { DOWNLOADER, MARK, downloaderOf, ourPath } from "../downloader.ts";
 import { addDownload, downloadLine, fileDownload, getDownload, listDownloads, markFiled, reconcileAdd, setDownloadState } from "../downloads.ts";
 import { MEDIA_SERVER, activeMediaServer, tellMediaServer } from "../media-server.ts";
 import { type EnrichResult, enrichTitle } from "../metadata.ts";
@@ -11,6 +12,7 @@ import { mediaClassOf } from "../naming.ts";
 import { haveInLibrary, libraryOverview, listRemoved, mediaFolders, removeFromLibrary, restoreRemoved, titleFiles } from "../library.ts";
 import { applyPlan, checkWrittenItems, plannedByReelix, planToText, recordTitleFolder, titleFolderOf, type Plan } from "../organiser.ts";
 import { grabFrame, probe, probeToText } from "../probe.ts";
+import { tr } from "../i18n.ts";
 import { defineOperation } from "../registry.ts";
 import { describeFiles, fetchRelease, getHandle, searchReleases, searchToText } from "../releases.ts";
 import { addTitleNote, createLocalTitle, fetchTitle, findTitle, linkBangumi, linkDouban, requireTitle, titleSummary, type Title } from "../titles.ts";
@@ -20,7 +22,9 @@ import type { SeamId } from "@reelix/plugin";
 const SUBTITLE_SOURCE = "reelix:subtitle.source@1";
 import { type SeasonInfo, seasonText, titleSeason } from "../seasons.ts";
 import { trendingTitles } from "../trends.ts";
-import { ReelixError, humanBytes } from "../util.ts";
+import { attemptOfJob } from "../film-night.ts";
+import { assertNotStrategy, heldHash, heldRefusal } from "../strategy.ts";
+import { ReelixError, errorMessage, humanBytes } from "../util.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -369,6 +373,8 @@ defineOperation({
 	}),
 	positional: ["handle"],
 	async run(ctx, i) {
+		// A film night's job adds its film only through film_night.fetch, which checks the plan first (docs/film-night.md §6.1).
+		if (attemptOfJob(ctx.app, ctx.actor)) throw new ReelixError("refused", "This job fetches a film night's film: add it with film_night_fetch, not download_add.");
 		return addDownload(ctx.app, i, ctx);
 	},
 	reconcile: (ctx) => reconcileAdd(ctx.app, ctx.requestId),
@@ -397,13 +403,29 @@ defineOperation({
 	toText: (o: any[]) => (o.length ? `hash | state | progress | title | name\n${o.map(downloadLine).join("\n")}` : "No downloads."),
 });
 
-/** A download's hash from the hash or its start: at least 6 hex characters (so nothing in it is a LIKE wildcard), matching one download. */
+/**
+ * A download's hash from the hash or its start: at least 6 hex characters (so nothing in it is a LIKE wildcard), matching one
+ * download. A torrent the tracker strategy holds is refused here, for every operation that takes a hash (docs/tracker-strategy.md §3).
+ */
 function resolveHash(ctx: { app: import("../app.ts").Reelix }, h: string): string {
 	const given = h.toLowerCase();
 	if (!/^[0-9a-f]{6,64}$/.test(given)) throw new ReelixError("invalid_input", `"${h}" is not a hash: give at least its first 6 characters (0-9, a-f).`);
+	if (heldHash(ctx.app, given)) throw heldRefusal(ctx.app);
 	const rows = ctx.app.db.prepare("SELECT hash FROM downloads WHERE hash LIKE ? LIMIT 2").all(`${given}%`) as { hash: string }[];
 	if (rows.length > 1) throw new ReelixError("invalid_input", `More than one download starts with "${h}": give more of the hash.`);
 	return rows[0]?.hash ?? given;
+}
+
+/**
+ * The downloader of a download and the transfer as it shows it now. The record of the strategy is not the only fence: a
+ * transfer with the strategy's mark, or in its folder, is refused too, so one whose record was lost is still not paused,
+ * resumed or removed as a download (docs/tracker-strategy.md §3).
+ */
+async function liveDownload(ctx: { app: import("../app.ts").Reelix }, h: string) {
+	const d = downloaderOf(ctx.app, getDownload(ctx.app, h));
+	const live = await d.call("get", [h]);
+	if (live) assertNotStrategy(ctx.app, { path: ourPath(ctx.app, d.id, live.folder), marks: live.marks });
+	return { d, live };
 }
 
 defineOperation({
@@ -414,7 +436,7 @@ defineOperation({
 	positional: ["hash"],
 	async run(ctx, i) {
 		const h = resolveHash(ctx, i.hash);
-		await downloaderOf(ctx.app, getDownload(ctx.app, h)).call("stop", [[h]]);
+		await (await liveDownload(ctx, h)).d.call("stop", [[h]]);
 		return { hash: h, paused: true };
 	},
 	toText: (o: any) => `Paused ${o.hash.slice(0, 10)}.`,
@@ -428,7 +450,7 @@ defineOperation({
 	positional: ["hash"],
 	async run(ctx, i) {
 		const h = resolveHash(ctx, i.hash);
-		await downloaderOf(ctx.app, getDownload(ctx.app, h)).call("start", [[h]]);
+		await (await liveDownload(ctx, h)).d.call("start", [[h]]);
 		return { hash: h, resumed: true };
 	},
 	toText: (o: any) => `Resumed ${o.hash.slice(0, 10)}.`,
@@ -443,12 +465,12 @@ defineOperation({
 	async preview(ctx, i) {
 		const h = resolveHash(ctx, i.hash);
 		const row = getDownload(ctx.app, h);
-		const live = await downloaderOf(ctx.app, row).call("get", [h]);
+		const { live } = await liveDownload(ctx, h);
 		const name = live?.name ?? row?.name ?? h;
 		const size = live?.size ?? row?.size ?? undefined;
-		const sized = size ? ` (${humanBytes(size)})` : "";
+		const torrent = size ? `${name} (${humanBytes(size)})` : name;
 		return {
-			text: i.delete_data ? `Remove the torrent ${name}${sized} and delete its files` : `Remove the torrent ${name}${sized}; its files stay on disk`,
+			text: tr(ctx.app, i.delete_data ? "download.removePreview.deleteFiles" : "download.removePreview.keepFiles", { torrent }),
 			// Gone from the downloader, or a different torrent under the same name: the step no longer applies.
 			target: { hash: h, present: !!live, name, size: size ?? null, delete_data: i.delete_data },
 			counts: { downloads: 1, ...(i.delete_data && size ? { bytes: size } : {}) },
@@ -456,7 +478,17 @@ defineOperation({
 	},
 	async run(ctx, i) {
 		const h = resolveHash(ctx, i.hash);
-		await downloaderOf(ctx.app, getDownload(ctx.app, h)).call("remove", [[h], { deleteFiles: i.delete_data }]);
+		const { d } = await liveDownload(ctx, h);
+		try {
+			await d.call("remove", [[h], { deleteFiles: i.delete_data }]);
+		} catch (e) {
+			// The downloader may have removed it and the answer was lost: look before calling it a failure (docs/standing-approvals.md §6.2). Still
+			// there after a refusal: it failed. After no answer in time it may yet go, and unread it may be gone: unknown.
+			const late = e instanceof ReelixError && (e.code === "provider_timeout" || e.code === "network_timeout");
+			const left = await d.call("get", [h]).then((t) => (t ? "there" : "gone"), () => "unread");
+			if (left === "there" && !late) throw e;
+			if (left !== "gone") throw new ReelixError("outcome_unknown", `${errorMessage(e)} Whether ${d.label} removed the torrent is not known.`);
+		}
 		setDownloadState(ctx.app, h, "removed", i.delete_data ? "removed with data" : "removed, data kept");
 		return { hash: h, data_deleted: i.delete_data };
 	},
@@ -475,8 +507,10 @@ defineOperation({
 	positional: ["hash", "title_id"],
 	async run(ctx, i) {
 		const d = downloaderOf(ctx.app, undefined);
+		assertNotStrategy(ctx.app, { hash: i.hash });
 		const t = await d.call("get", [i.hash.toLowerCase()]);
 		if (!t) throw new ReelixError("not_found", `${d.label} has no torrent ${i.hash}.`);
+		assertNotStrategy(ctx.app, { hash: t.id, path: ourPath(ctx.app, d.id, t.folder), marks: t.marks });
 		const title = requireTitle(ctx.app, i.title_id);
 		await d.call("addMark", [[t.id], MARK]);
 		ctx.app.db
@@ -523,7 +557,9 @@ defineOperation({
 		const titleId = i.title_id ?? d?.title_id ?? undefined;
 		let plan: Plan;
 		let problems: string[] = [];
+		if (i.path) assertNotStrategy(app, { path: i.path });
 		if (i.items?.length) {
+			for (const it of i.items) assertNotStrategy(app, { path: it.source });
 			checkWrittenItems(app, titleId ? requireTitle(app, titleId) : undefined, i.items);
 			plan = { title_id: titleId, download_hash: hash, items: i.items };
 		} else if (hash && i.mode === "plan" && !i.path) {
@@ -613,9 +649,12 @@ defineOperation({
 		season: Type.Optional(Type.Integer()),
 		episodes: Type.Optional(Type.Array(Type.Integer())),
 		paths: Type.Optional(Type.Array(Type.String())),
+		cull: Type.Optional(Type.String({ description: "the collection curator's finding this removal acts on (cull:<title>): its tests are run again now, and nothing is removed when one no longer holds" })),
 	}),
 	positional: ["title_id", "level"],
-	async run(ctx, i) {
+	async run(ctx, { cull, ...i }) {
+		// The curator's suggestion is checked where the removal happens, not only when its dialog opened (docs/collection-curator.md §3.3).
+		if (cull) await requireCull(ctx.app, cull, i.title_id);
 		return removeFromLibrary(ctx.app, i);
 	},
 	toText: (o: any) => `Unlinked ${o.unlinked.length} (data still in downloads unless deleted), moved ${o.trashed.length} last copies to the trash${o.torrent ? `; torrent ${o.data_deleted ? "and data deleted" : "removed, data kept"}` : ""}.${o.unlinked.length + o.trashed.length ? `\n${[...o.unlinked, ...o.trashed].join("\n")}` : ""}${o.notes.length ? `\n${o.notes.join("\n")}` : ""}`,
@@ -777,16 +816,20 @@ defineOperation({
 	name: "activity",
 	summary: "The ledger: what was done, by whom, with what result (newest first)",
 	effect: "read",
-	input: Type.Object({ limit: Type.Optional(Type.Integer({ default: 30 })), title_id: Type.Optional(Type.String()), status: Type.Optional(Type.String()) }),
+	input: Type.Object({ limit: Type.Optional(Type.Integer({ default: 30 })), title_id: Type.Optional(Type.String()), status: Type.Optional(Type.String()), standing: Type.Optional(Type.String({ description: "only the uses of this standing approval" })), action_id: Type.Optional(Type.Integer({ minimum: 1 })) }),
 	async run(ctx, i) {
 		const where: string[] = [];
 		const args: (string | number)[] = [];
 		if (i.title_id) (where.push("a.title_id = ?"), args.push(i.title_id));
 		if (i.status) (where.push("a.status = ?"), args.push(i.status));
-		// The title's name too, so a screen can show it rather than its id.
-		return ctx.app.db.prepare(`SELECT a.id, a.op, a.actor, a.status, a.error, a.title_id, t.name AS title_name, a.started_at, a.finished_at, a.input_json FROM actions a LEFT JOIN titles t ON t.id = a.title_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY a.id DESC LIMIT ?`).all(...args, i.limit ?? 30);
+		if (i.standing) (where.push("u.rule = ?"), args.push(i.standing));
+		if (i.action_id) (where.push("a.id = ?"), args.push(i.action_id));
+		// The title's name too, so a screen can show it rather than its id; the standing approval an action ran under; the other agent that did it.
+		return ctx.app.db
+			.prepare(`SELECT a.id, a.op, a.actor, a.status, a.error, a.title_id, t.name AS title_name, a.started_at, a.finished_at, a.input_json, s.id AS standing_id, s.words AS standing_words, c.name AS client_name FROM actions a LEFT JOIN titles t ON t.id = a.title_id LEFT JOIN standing_uses u ON u.action = a.id LEFT JOIN standing_approvals s ON s.id = u.rule LEFT JOIN mcp_clients c ON a.actor = 'mcp:' || c.id OR a.actor LIKE 'mcp:' || c.id || ':%' ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY a.id DESC LIMIT ?`)
+			.all(...args, i.limit ?? 30);
 	},
-	toText: (o: any[]) => o.map((a) => `${a.id} | ${a.started_at.slice(0, 16)} | ${a.status} | ${a.op} | ${a.actor}${a.title_id ? ` | ${a.title_id}` : ""}${a.error ? ` | ${a.error}` : ""}`).join("\n") || "No activity yet.",
+	toText: (o: any[]) => o.map((a) => `${a.id} | ${a.started_at.slice(0, 16)} | ${a.status} | ${a.op} | ${a.actor}${a.client_name ? ` (${a.client_name})` : ""}${a.title_id ? ` | ${a.title_id}` : ""}${a.standing_id ? ` | standing approval ${a.standing_id} "${a.standing_words}"` : ""}${a.error ? ` | ${a.error}` : ""}`).join("\n") || "No activity yet.",
 });
 
 defineOperation({

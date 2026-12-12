@@ -92,7 +92,10 @@
 			"planEdit": "About the plan above, change this: ",
 			"subtitle": "Use subtitle {{ref}}.",
 			"subtitleTitled": "Use subtitle {{ref}} (\"{{title}}\").",
-			"pressed": "I pressed \"{{label}}\" on the {{plugin}} card: {{text}}"
+			"pressed": "I pressed \"{{label}}\" on the {{plugin}} card: {{text}}",
+			"standingApproved": "I approved the standing approval {{id}}.",
+			"standingDeclined": "I declined the standing approval draft {{id}}.",
+			"filmNightSwap": "Swap film {{position}}, {{name}}, on film night {{id}} for another film from the candidates."
 		},
 		"subtitles": {
 			"title": "Subtitles",
@@ -150,6 +153,92 @@
 			"from": "From the plugin {{plugin}}",
 			"more_one": "and {{count}} more",
 			"more_other": "and {{count}} more"
+		},
+		"standing": {
+			"title": "Standing approval"
 		}
+	},
+	"watch": {
+		"line": "Watching {{what}} · {{position}}",
+		"open": "Open the watch panel",
+		"title": "Watching",
+		"titleManual": "Ask while watching",
+		"notFiled": "Playing, but not a title Reelix has filed",
+		"nothing": "Nothing is playing.",
+		"choose": "What is playing",
+		"playing": "Playing",
+		"paused": "Paused",
+		"position": "Where you are (h:mm:ss)",
+		"positionHint": "1:02:30",
+		"earlier": "Earlier",
+		"stale": "The player last reported {{position}}, {{minutes}} min ago. Still there?",
+		"staleNever": "The player has not reported a position. Give where you are.",
+		"stillThere": "Yes, still there",
+		"manualHint": "Give where you are; answers use only what was said before it.",
+		"season": "Season",
+		"episode": "Episode",
+		"quick": {
+			"who": "Who is in this scene?",
+			"missed": "What did I miss?",
+			"sofar": "The story so far"
+		},
+		"question": {
+			"who": "Who is in this scene?",
+			"missed": "What did I miss in the last ten minutes?",
+			"sofar": "Tell me the story so far."
+		},
+		"placeholder": "Ask about what you have seen so far",
+		"ask": "Ask",
+		"cut": "Answered from what was said up to {{position}}",
+		"noDialogue": "No dialogue could be read ({{why}}): this comes from the earlier episodes only.",
+		"nothingToAnswer": "There is nothing to answer from: {{why}}.",
+		"findSubtitle": "Ask the agent to find a subtitle",
+		"findSubtitlePrompt": "Find a text subtitle for {{name}} so I can ask about it while watching.",
+		"missing_one": "{{count}} earlier episode is not summarised yet (about {{tokens}} tokens).",
+		"missing_other": "{{count}} earlier episodes are not summarised yet (about {{tokens}} tokens).",
+		"summarise": "Summarise them",
+		"summarising": "Making the summaries in the background. Ask again in a few minutes.",
+		"uncovered": "Not covered: {{list}}",
+		"why": {
+			"not_in_library": "not in the library",
+			"several_episodes": "in a file with other episodes",
+			"no_subtitle": "no text subtitle",
+			"not_summarised": "not summarised yet"
+		},
+		"fullCast": "Show the full cast (may give things away)",
+		"hideCast": "Hide the full cast",
+		"noCast": "TMDB lists no cast.",
+		"as": "{{actor}} as {{character}}",
+		"speak": "Read aloud",
+		"noVoice": "This device has no voice for the language \"{{language}}\".",
+		"recap": "Previously on",
+		"recapHint": "The story before this episode, from the earlier episodes' own subtitles.",
+		"noSummaries": "No earlier episode has a summary yet."
+	},
+	"voice": {
+		"hold": "Hold to talk",
+		"slideOff": "Slide off to cancel",
+		"hearing": "Hearing…",
+		"left": "{{seconds}} s left",
+		"short": "Hold the button while you speak, then let go.",
+		"primed": "The microphone is allowed. Hold the button again and speak. (An app on the Home Screen may ask again after each launch.)",
+		"denied": "The microphone is blocked",
+		"allow": {
+			"ios": "On iPhone and iPad: Settings → Apps → Safari → Microphone → Ask or Allow. In the app on the Home Screen, answer Allow when it asks.",
+			"android": "On Android: tap the icon left of the address (or hold the app icon → App info → Permissions) and allow the microphone.",
+			"safari": "In Safari: Safari → Settings for this website → Microphone → Allow.",
+			"other": "Click the icon left of the address and allow the microphone for this site, then hold the button again."
+		},
+		"answerFirst": "A question is waiting: answer it with a tap. Voice never answers a question.",
+		"noService": "No speech service is set up: Settings → Plugins → speech-api.",
+		"nothingHeard": "No words were heard. Try again, or type.",
+		"tooLong": "Too long: at most {{seconds}} seconds.",
+		"busy": "The last recording is still being heard.",
+		"badAudio": "The recording could not be read. Hold the button and say it again.",
+		"needsAuth": "The speech service refused the key: check it in Settings → Plugins → speech-api.",
+		"rateLimited": "The speech service asks to wait: too many requests for now. Type instead, or try again later.",
+		"failed": "Could not hear that",
+		"speak": "Read aloud",
+		"noVoice": "No {{language}} voice on this device, so nothing is read aloud."
 	}
 }

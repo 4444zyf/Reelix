@@ -110,7 +110,7 @@ Never `localhost` or `127.0.0.1`: inside a container that is the container itsel
 
 **Joining an existing network.** When the pre-flight names a network, copy `docker-compose.override.example.yml` to `docker-compose.override.yml` and put that name under `networks.existing.name`. Keep only the parts you need; the commented magpie block is for something else.
 
-**Ports.** Before starting, check that nothing else listens on the ports this installation publishes: 7878 for Reelix, plus 8080, 6881, 9117 or 8096 for each service being started. If one is taken, change `REELIX_PORT` or the matching `…_WEB_PORT` in `.env` rather than touching the owner's other software.
+**Ports.** Check that the ports used by this installation are free. Reelix uses port 7878 for the app and port 7879 for Film Night guests. Optional services use ports 8080, 6881, 9117 or 8096. If a port is taken, change `REELIX_PORT`, `REELIX_GUEST_PORT` or the matching `…_WEB_PORT` in `.env`. If you change `REELIX_GUEST_PORT`, set the NAS URL with that port in **Settings → System → Film Night → Guest address**.
 
 `.env` and `docker-compose.override.yml` are in `.gitignore`. Show the owner the choices you made (profiles, folder, addresses) before starting; do not print `MAGPIE_WEB_KEY` if you set one.
 

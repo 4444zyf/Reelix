@@ -105,11 +105,11 @@
 		"items": [
 			{
 				"title": "Chat from anywhere",
-				"text": "On the web, in the terminal and in Telegram. The same agent, with the same note of your taste."
+				"text": "On the web, in the terminal and in Telegram, typed or spoken: hold the microphone once you have connected a speech service of your own. The same agent, with the same note of your taste."
 			},
 			{
 				"title": "Tracker accounts",
-				"text": "Search and download from your private trackers alongside Jackett. Manage the sites in chat and enter logins in a secret field."
+				"text": "A daily visit and check-in keep your private-tracker accounts alive, with a warning before a low ratio or an H&R costs you one. Search and download from them alongside Jackett."
 			},
 			{
 				"title": "Subtitles in any language",
@@ -120,12 +120,32 @@
 				"text": "What is trending, the anime airing now, and picks based on what you watched in Jellyfin."
 			},
 			{
+				"title": "A weekly programme",
+				"text": "On the day you choose, a short magazine page: what arrived, what airs next week, one pick for you and what leaves the trash."
+			},
+			{
+				"title": "A curator for your shelf",
+				"text": "Once a week Reelix looks at the library as a collection: the missing part of a series, a season you lack, films nobody has played for two years. Nothing is fetched or deleted without you."
+			},
+			{
+				"title": "Ask while you watch",
+				"text": "While something plays in Jellyfin, ask who that is or what you missed. The model is given only the subtitles up to where you are."
+			},
+			{
+				"title": "Film night",
+				"text": "Say the evening in one sentence. Reelix proposes three films, each guest votes from a link with no account, and the winner is ready before the evening."
+			},
+			{
 				"title": "An Inbox that reaches you",
 				"text": "Questions and plans arrive as a notification on your phone or in Telegram. Answer from wherever you are."
 			},
 			{
 				"title": "Adopts what you already have",
 				"text": "Existing downloads are scanned and filed into the library, once you approve the plan."
+			},
+			{
+				"title": "Open to other agents",
+				"text": "Claude Code or another MCP client can check your library and downloads. You choose which clients may ask Reelix or start a download."
 			},
 			{
 				"title": "Yours to shape",
@@ -151,6 +171,16 @@
 				"id": "library",
 				"name": "Library",
 				"caption": "Your collection as a poster wall: films, shows, anime, and what you follow."
+			},
+			{
+				"id": "collection",
+				"name": "Collection",
+				"caption": "What the weekly look noticed: here, the missing part of a series, with the reason in a sentence."
+			},
+			{
+				"id": "programme",
+				"name": "Programme",
+				"caption": "The week as a short page: what arrived and one pick for you."
 			},
 			{
 				"id": "title",
@@ -225,7 +255,7 @@
 		"items": [
 			{
 				"title": "A yes is used once",
-				"text": "Destructive actions need your approval. An approval is tied to the exact request and cannot be replayed."
+				"text": "Destructive actions need your approval. An approval is tied to the exact request and cannot be replayed. A standing approval is yours to grant: one plugin, one kind of action, daily limits and an end date."
 			},
 			{
 				"title": "Outside text is data",

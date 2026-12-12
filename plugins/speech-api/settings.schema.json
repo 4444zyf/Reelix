@@ -1,0 +1,25 @@
+{
+	"type": "object",
+	"required": [
+		"daily_minutes"
+	],
+	"properties": {
+		"url": {
+			"type": "string",
+			"x-reelix-required": true
+		},
+		"listen_model": {
+			"type": "string",
+			"x-reelix-required": true
+		},
+		"daily_minutes": {
+			"type": "number",
+			"default": 0,
+			"minimum": 0
+		}
+	},
+	"x-reelix-buttons": [
+		"test",
+		"status"
+	]
+}

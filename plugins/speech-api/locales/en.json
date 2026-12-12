@@ -1,0 +1,55 @@
+{
+	"name": "Speech service",
+	"description": "Turns your voice into words, for the microphone in the chat and Telegram voice messages. It uses a speech service that speaks OpenAI's transcription API: a provider's, or a server at home.",
+	"label": "Speech service",
+	"settings": {
+		"url": "Address of the speech service",
+		"url_help": "Up to the part before /audio/transcriptions, for example https://api.openai.com/v1 or http://whisper:8000/v1. Outside your home network it must be https. Changing it to another site clears the key.",
+		"listen_model": "Transcription model",
+		"listen_model_help": "The model's name at that service, for example whisper-1 or gpt-4o-mini-transcribe.",
+		"daily_minutes": "Minutes of listening a day",
+		"daily_minutes_help": "0 means no limit."
+	},
+	"secrets": {
+		"api_key": "API key (a server at home may need none)"
+	},
+	"buttons": {
+		"test": "Test",
+		"status": "Where the audio goes"
+	},
+	"problem": {
+		"not_set_up": "The speech service is not set up: give its address and model in Settings → Plugins → speech-api.",
+		"bad_url": "The speech service's address is not a web address.",
+		"needs_https": "{{host}} is outside your home network, so it must be reached over https. Change the address to https://…",
+		"proxy_home": "{{host}} is on your home network, but a proxy is set for speech-api: the audio would leave the house on its way there. Set the proxy for speech-api to none in Settings → Connections.",
+		"daily": "Today's {{minutes}} minutes of listening are used up. Type instead, or raise the limit on the speech-api card.",
+		"redirect": "{{host}} sent the audio elsewhere ({{to}}). Reelix does not follow: the audio and the key go only to the address you typed.",
+		"answered": "{{host}} answered {{status}}: {{body}}",
+		"unreadable": "{{host}} answered with something that is not a transcription.",
+		"unreachable": "{{host}} does not answer: {{error}}",
+		"refused": "{{host}} can no longer be reached the safe way (https outside your home network, no proxy inside it), so nothing was sent. Check the address and the proxy for speech-api, then try again.",
+		"key": "The speech service refused the key.",
+		"rate_limited": "The speech service asks to wait: too many requests for now."
+	},
+	"way": {
+		"none": "No address yet: no audio goes anywhere.",
+		"home": "The audio goes straight to {{host}}, on your home network, without a proxy.",
+		"outside": "The audio goes to {{host}} over https, outside your home: that service receives every recording, under its own rules."
+	},
+	"today": {
+		"plain": "Today: {{minutes}} minutes listened.",
+		"limit": "Today: {{minutes}} of {{limit}} minutes listened."
+	},
+	"test": {
+		"words": "The service answered. It heard: “{{text}}”",
+		"silence": "The service answered (a second of silence was sent, so it heard no words)."
+	},
+	"checks": {
+		"not_set_up": "No speech service is set up",
+		"set_up": "Set up the speech service",
+		"no_model": "The transcription model is missing",
+		"off": "The microphone in the chat and Telegram voice messages are off. Typing works as always.",
+		"ready": "Set up to listen at {{host}}",
+		"test": "Test it"
+	}
+}

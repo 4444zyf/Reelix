@@ -69,6 +69,29 @@ export type TmdbSeason = {
 	episodes: { episode_number: number; air_date: string | null; name: string; overview?: string; runtime?: number | null; still_path?: string | null }[];
 };
 
+/** One person in TMDB's credits: who plays whom (docs/watch-along.md §4.2). */
+export type TmdbCastMember = { name: string; character?: string; profile_path?: string | null; order?: number };
+
+/** TMDB's genre id for an English genre name (TMDB_GENRES), or undefined. */
+export const tmdbGenreId = (name: string): number | undefined => {
+	const hit = Object.entries(TMDB_GENRES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase());
+	return hit ? Number(hit[0]) : undefined;
+};
+
+/** TMDB's genres of films, in English. */
+export const FILM_GENRES: readonly string[] = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "TV Movie", "Thriller", "War", "Western"];
+
+/** A film's facts as TMDB gives them in one language (docs/film-night.md §4.4): what a guest is shown. */
+export type TmdbFilmFacts = { title: string; overview: string; genres: string[]; runtime?: number; year?: number; poster_path: string | null };
+
+/** A film as a collection or a person's credits list it: `release_date` empty when TMDB has none. */
+export type TmdbFilm = { id: number; title: string; release_date: string; poster_path: string | null };
+
+/** A film's collection and directors (docs/collection-curator.md §4.3). */
+export type TmdbMakers = { collection: { id: number; name: string } | null; directors: { id: number; name: string }[] };
+
+const toFilm = (p: { id: number; title?: string; release_date?: string; poster_path?: string | null }): TmdbFilm => ({ id: p.id, title: p.title ?? String(p.id), release_date: p.release_date ?? "", poster_path: p.poster_path ?? null });
+
 export class TmdbClient {
 	base: string;
 	key: string;
@@ -120,6 +143,25 @@ export class TmdbClient {
 	async recommendations(kind: TmdbKind, id: number): Promise<TmdbSearchItem[]> {
 		const r = await this.get<{ results: TmdbSearchItem[] }>(`/${kind}/${id}/recommendations`, { language: this.language });
 		return r.results.map((x) => ({ ...x, media_type: x.media_type ?? kind })).filter((x) => x.media_type === "movie" || x.media_type === "tv");
+	}
+
+	/** Popular films within the limits (docs/film-night.md §4.2): `maxMinutes` and genre ids to leave out, with a floor on the vote count. */
+	async discoverFilms(o: { maxMinutes?: number; withoutGenres: number[] }): Promise<TmdbSearchItem[]> {
+		const r = await this.get<{ results: TmdbSearchItem[] }>("/discover/movie", {
+			language: this.language,
+			sort_by: "popularity.desc",
+			"vote_count.gte": 300,
+			include_adult: "false",
+			"with_runtime.lte": o.maxMinutes,
+			without_genres: o.withoutGenres.length ? o.withoutGenres.join(",") : undefined,
+		});
+		return r.results.map((x) => ({ ...x, media_type: "movie" }));
+	}
+
+	/** One film's facts in the given TMDB language ("fr-FR"), whatever the client's own. */
+	async filmFacts(id: number, language: string): Promise<TmdbFilmFacts> {
+		const raw = await this.get<{ title?: string; overview?: string; genres?: { name: string }[]; runtime?: number; release_date?: string; poster_path?: string | null }>(`/movie/${id}`, { language });
+		return { title: raw.title ?? "", overview: raw.overview ?? "", genres: (raw.genres ?? []).map((g) => g.name), runtime: raw.runtime || undefined, year: Number(raw.release_date?.slice(0, 4)) || undefined, poster_path: raw.poster_path ?? null };
 	}
 
 	async find(externalId: string, source: "imdb_id" | "tvdb_id"): Promise<{ kind: TmdbKind; id: number } | undefined> {
@@ -178,6 +220,34 @@ export class TmdbClient {
 
 	async season(tvId: number, season: number): Promise<TmdbSeason> {
 		return this.get(`/tv/${tvId}/season/${season}`, { language: this.language });
+	}
+
+	/** A film's cast, or one episode's (`ep`, needed for a show): its regular cast and its guests. */
+	async credits(kind: TmdbKind, id: number, ep?: { season: number; episode: number }): Promise<TmdbCastMember[]> {
+		if (kind === "tv" && !ep) throw new ReelixError("invalid_input", "A show's credits are asked for one episode.");
+		const path = kind === "movie" ? `/movie/${id}/credits` : `/tv/${id}/season/${ep!.season}/episode/${ep!.episode}/credits`;
+		const r = await this.get<{ cast?: TmdbCastMember[]; guest_stars?: TmdbCastMember[] }>(path, { language: this.language });
+		return [...(r.cast ?? []), ...(r.guest_stars ?? [])].map((c) => ({ name: c.name, character: c.character || undefined, profile_path: c.profile_path ?? null, order: c.order }));
+	}
+
+	/** The collection a film belongs to and who directed it, in one request (docs/collection-curator.md §4.3). */
+	async movieMakers(id: number): Promise<TmdbMakers> {
+		const r = await this.get<{ belongs_to_collection?: { id: number; name: string } | null; credits?: { crew?: { id: number; name: string; job?: string }[] } }>(`/movie/${id}`, { language: this.language, append_to_response: "credits" });
+		const directors = (r.credits?.crew ?? []).filter((c) => c.job === "Director").map((c) => ({ id: c.id, name: c.name }));
+		return { collection: r.belongs_to_collection ? { id: r.belongs_to_collection.id, name: r.belongs_to_collection.name } : null, directors: directors.filter((d, i) => directors.findIndex((x) => x.id === d.id) === i) };
+	}
+
+	/** A collection's name and its parts. */
+	async collection(id: number): Promise<{ id: number; name: string; parts: TmdbFilm[] }> {
+		const r = await this.get<{ id: number; name: string; parts?: { id: number; title?: string; release_date?: string; poster_path?: string | null }[] }>(`/collection/${id}`, { language: this.language });
+		return { id: r.id, name: r.name, parts: (r.parts ?? []).map(toFilm) };
+	}
+
+	/** The films a person directed. */
+	async personFilms(id: number): Promise<TmdbFilm[]> {
+		const r = await this.get<{ crew?: { id: number; title?: string; release_date?: string; poster_path?: string | null; job?: string }[] }>(`/person/${id}/movie_credits`, { language: this.language });
+		const films = (r.crew ?? []).filter((c) => c.job === "Director").map(toFilm);
+		return films.filter((f, i) => films.findIndex((x) => x.id === f.id) === i);
 	}
 
 	async episodeGroup(groupId: string): Promise<{ groups: { name: string; order: number; episodes: { season_number: number; episode_number: number; order: number; air_date?: string }[] }[] }> {

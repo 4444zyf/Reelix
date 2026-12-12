@@ -1,0 +1,23 @@
+{
+	"self": "Français",
+	"title": "Soirée film",
+	"language": "Langue",
+	"loading": "Chargement…",
+	"heading": "Soirée film, {{date}}",
+	"intro": "Cochez chaque film que vous regarderiez volontiers, et mettez une étoile à votre préféré.",
+	"closes": "Le vote se termine {{closes}}.",
+	"tick": "Je le regarderais volontiers",
+	"favourite": "Mon préféré",
+	"name": "Votre prénom (facultatif)",
+	"send": "Envoyer",
+	"thanks": "Merci, {{name}}. Vous pouvez changer votre vote jusqu'à la fin du vote ({{closes}} au plus tard).",
+	"thanksNoName": "Merci. Vous pouvez changer votre vote jusqu'à la fin du vote ({{closes}} au plus tard).",
+	"closed": "Le vote est terminé.",
+	"winner": "Le film : {{title}}",
+	"votes": "Votes : {{count}}",
+	"minutes": "{{n}} min",
+	"dead": "Cette invitation ne fonctionne plus.",
+	"broken": "Ce lien est incomplet. Ouvrez le lien entier que vous avez reçu.",
+	"busy": "Trop d'essais. Attendez une minute et réessayez.",
+	"failed": "Un problème est survenu. Réessayez."
+}

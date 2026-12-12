@@ -83,6 +83,9 @@ export type LibraryWhen = Static<typeof LibraryWhen>;
 export const LANGUAGES = ["en", "zh", "fr", "ru"] as const;
 export const DEFAULT_SUBTITLE_SOURCES = ["subhd", "assrt", "opensubtitles", "subdl", "gestdown", "jimaku"] as const;
 export type Language = (typeof LANGUAGES)[number];
+/** Days of the week as the weekly schedules name them, in `Date.getDay()` order. */
+export const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
 /** The owner's language as TMDB asks for it: titles, overviews and posters follow the owner. */
 export const TMDB_LOCALES: Record<Language, string> = { en: "en-US", zh: "zh-CN", fr: "fr-FR", ru: "ru-RU" };
 
@@ -115,6 +118,8 @@ export const ConfigSchema = Type.Object({
 	media_server: Type.String({ default: "jellyfin" }),
 	/** The active translator, a provider id of reelix:translator@1. The owner's choice, like the downloader. */
 	translator: Type.String({ default: "model-translator" }),
+	/** The active speech service, a provider id of reelix:speech@1 (docs/voice.md). Empty: no voice. The owner's choice, like the translator. */
+	speech: Type.String({ default: "" }),
 	/** Players (provider ids of reelix:player@1) in the order their links are offered; others follow. */
 	players: Type.Array(Type.String(), { default: ["infuse", "swiftfin", "jellyfin"] }),
 	tmdb: Type.Object(
@@ -194,6 +199,33 @@ export const ConfigSchema = Type.Object({
 			host: Type.String({ default: "0.0.0.0" }),
 			port: Type.Number({ default: 7878 }),
 			allowed_origins: Type.Array(Type.String(), { default: [] }),
+			/** The film night guests' own listener (docs/film-night.md §5.2): its port, and the address invitations carry (empty: the owner's host with this port). */
+			guest_port: Type.Integer({ default: 7879, minimum: 1, maximum: 65535 }),
+			guest_url: Type.Optional(Type.String({ description: "the address guests reach the vote at, e.g. https://vote.example.com; empty: the host the owner's browser uses, with the guest port" })),
+		},
+		{ default: {} },
+	),
+	/**
+	 * Reelix as an MCP server (docs/mcp-server.md §4.3): besides this machine, where other agents may connect from. Each
+	 * entry is an address or network: an HTTPS reverse proxy (which must say `X-Forwarded-Proto: https`) or an encrypted tunnel.
+	 */
+	mcp: Type.Object(
+		{
+			allow_from: Type.Array(Type.Object({ address: Type.String({ minLength: 1 }), via: Type.Union([Type.Literal("proxy"), Type.Literal("tunnel")]) }), { default: [] }),
+		},
+		{ default: {} },
+	),
+	/**
+	 * The tracker strategy's limits (docs/tracker-strategy.md §4): the owner's alone. It is off until the folder, the budget
+	 * and the free space to keep are all set.
+	 */
+	strategy: Type.Object(
+		{
+			folder: Type.Optional(Type.String({ description: "where its torrents are saved: inside media_root, outside the download folder and every library folder" })),
+			budget_gb: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "most space all its torrents may take, counted at full size from approval" })),
+			keep_free_gb: Type.Optional(Type.Number({ minimum: 0, description: "free space that must remain at the folder after a torrent's full size" })),
+			max_torrents: Type.Integer({ default: 10, minimum: 1, maximum: 100 }),
+			upload_kib: Type.Integer({ default: 0, minimum: 0, description: "most upload speed for all its torrents together, KiB/s; 0 is no limit" }),
 		},
 		{ default: {} },
 	),
@@ -202,6 +234,9 @@ export const ConfigSchema = Type.Object({
 	schedule: Type.Object(
 		{
 			nightly_at: Type.String({ default: "03:30" }),
+			/** The weekly programme (docs/weekly-programme.md): its day, or off, and its time. */
+			programme_day: Type.Union([...WEEKDAYS.map((d) => Type.Literal(d)), Type.Literal("off")], { default: "sun" }),
+			programme_at: Type.String({ default: "09:00", pattern: "^([01]?\\d|2[0-3]):[0-5]\\d$" }),
 			timezone: Type.Optional(Type.String()),
 		},
 		{ default: {} },
@@ -328,10 +363,14 @@ export function parseConfig(raw: unknown): Config {
 	const v = Value.Default(ConfigSchema, migrateConfig(Value.Clone(raw ?? {})));
 	const errors: { instancePath?: string; message: string }[] = [...Value.Errors(ConfigSchema, v)];
 	if (!errors.length) {
+		const guestUrl = (v as Config).web.guest_url?.trim();
+		if (guestUrl && !validGuestOrigin(guestUrl)) errors.push({ instancePath: "/web/guest_url", message: "must be an HTTP or HTTPS origin without credentials, path, query or fragment" });
 		for (const [k, folders] of Object.entries((v as Config).library)) {
 			if (folders.filter((f) => f.default).length > 1) errors.push({ instancePath: `/library/${k}`, message: "has more than one default folder" });
 			if (new Set(folders.map((f) => f.path)).size < folders.length) errors.push({ instancePath: `/library/${k}`, message: "lists the same folder twice" });
 		}
+		const folder = strategyFolderProblem(v as Config);
+		if (folder) errors.push({ instancePath: "/strategy/folder", message: folder });
 	}
 	if (errors.length) {
 		throw new ReelixError(
@@ -340,6 +379,36 @@ export function parseConfig(raw: unknown): Config {
 		);
 	}
 	return v as Config;
+}
+
+/** Inside the folder, or the folder itself, by the paths' names. */
+const inside = (child: string, parent: string) => {
+	const c = resolve(child);
+	const p = resolve(parent);
+	return c === p || c.startsWith(p.endsWith("/") ? p : `${p}/`);
+};
+
+/**
+ * Why the tracker strategy's folder cannot be saved (docs/tracker-strategy.md §3): it must be inside the media folder, and
+ * apart from the download folder and every library folder, neither in one nor holding one. Links are followed where it is used.
+ */
+function strategyFolderProblem(c: Config): string | undefined {
+	const f = c.strategy.folder?.trim();
+	if (f === undefined) return undefined;
+	if (!f.startsWith("/")) return "must be an absolute path";
+	if (!inside(f, c.media_root) || resolve(f) === resolve(c.media_root)) return `must be a folder inside the media folder ${c.media_root}`;
+	const others = [...(c.downloads ? [c.downloads] : []), ...Object.values(c.library).flatMap((l) => l.map((x) => x.path))];
+	const clash = others.find((o) => inside(f, o) || inside(o, f));
+	return clash ? `must be apart from the download folder and every library folder (it meets ${clash})` : undefined;
+}
+
+function validGuestOrigin(s: string): boolean {
+	try {
+		const u = new URL(s);
+		return (u.protocol === "http:" || u.protocol === "https:") && u.href === `${u.origin}/`;
+	} catch {
+		return false;
+	}
 }
 
 /** `keepOwner` stores an owner found in old settings; it runs before the old file is replaced. */
@@ -452,7 +521,7 @@ type ConfigAndSecrets = { config: Config; secrets: Secrets };
  * Settings that are the owner's even within `config.set`: where Reelix and its plugins connect (changing
  * one can send a secret elsewhere), and the agent's own spending and time limits.
  */
-const OWNER_SETTINGS = new Set(["plugins", "proxy", "web", "limits", "downloader", "media_server", "translator", "library"]);
+const OWNER_SETTINGS = new Set(["plugins", "proxy", "web", "mcp", "limits", "downloader", "media_server", "translator", "speech", "library", "strategy"]);
 /** A service's address, and the secrets Reelix sends to it. */
 const SERVICE_SECRETS: [url: string, secrets: string[]][] = [
 	["magpie.url", ["magpie.api_key", "magpie.admin_key", "magpie.new_provider_key"]],
@@ -651,6 +720,8 @@ export function describeConfig(app: Reelix): string {
 		`subtitles: sources ${c.subtitles.sources.join(" > ")}; languages ${(c.subtitles.languages?.length ? c.subtitles.languages : ["(from the owner's language)"]).join(" > ")}`,
 		`models: ${MODEL_ROLES.map((r) => `${r}=${c.models.roles[r].length ? c.models.roles[r].join(" > ") : ROLE_PARENT[r] ? `(as ${ROLE_PARENT[r]})` : "(pi default)"}`).join("; ")}${c.magpie.url ? `; magpie at ${c.magpie.url} (key ${has("magpie.api_key")}, admin key ${has("magpie.admin_key")})` : ""}`,
 		`translator: ${c.translator}`,
+		`speech (listening to the owner's voice): ${c.speech || "none"}`,
+		`tracker strategy: ${c.strategy.folder && c.strategy.budget_gb && c.strategy.keep_free_gb !== undefined ? `folder ${c.strategy.folder}, budget ${c.strategy.budget_gb} GB, keep ${c.strategy.keep_free_gb} GB free, at most ${c.strategy.max_torrents} torrents, upload ${c.strategy.upload_kib ? `${c.strategy.upload_kib} KiB/s` : "unlimited"}` : "off (the owner sets its folder, budget and free space in Settings)"}`,
 		`limits: background $${c.limits.background_daily_usd}/day and ${c.limits.background_daily_tokens} tokens/day; plugins $${c.limits.plugin_daily_usd}/day each unless set on their page; "For you" $${c.limits.suggestions_daily_usd}/day; shell ${c.limits.shell_timeout_s}s default`,
 		...(app.plugins?.describe() ?? []).map((d) => `plugin ${d.plugin}: ${outsideLine(d.line, 300)}`),
 	].join("\n");

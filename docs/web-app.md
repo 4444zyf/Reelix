@@ -3,15 +3,23 @@
 Date: 2026-11-18
 Status: asked for by the owner on 2026-11-18 ("implement the web app, use the native notification capability").
 
+## Film Night
+
+Start a plan from Trends or ask in chat. Review the three films in the chat card, open voting, and copy one invitation per guest. The card and Inbox notices link to `/film-night/<id>` for ballots, download progress and the Activity record. Guests vote on a separate page with its own language picker.
+
+See [Film Night](film-night.md).
+
 ## What it is
 
 Reelix's existing web UI, installable on a phone or computer (on iOS: Share → Add to Home Screen). It opens full-screen with its own icon and can show the operating system's own notifications through standard Web Push. There is no separate app and no App Store.
 
 ## What needs a notification
 
-One rule for every notifier, applied by Reelix's dispatcher (`docs/plugins.md` §7.3): anything that needs the owner (questions, plans, verification, urgent notices). Routine notices stay in the Inbox. The `telegram` and `push` plugins are independent; either, both or neither can be on.
+One rule for every notifier, applied by Reelix's dispatcher (`docs/plugins.md` §7.3): anything that needs the owner (questions, plans, verification, urgent notices, a morning summary with a problem or something waiting) and the weekly programme. Routine notices and quiet morning summaries stay in the Inbox ([weekly-programme.md](weekly-programme.md) §5). The `telegram` and `push` plugins are independent; either, both or neither can be on.
 
-A notification shows the Inbox item's title and a short body. Tapping it opens that item in the Inbox, where it is answered. iOS web notifications have no answer buttons and no pictures, so Telegram remains the way to answer without opening anything.
+A tracker strategy plan ([tracker-strategy.md](tracker-strategy.md) §7.1) is a card in the Inbox with one tick per torrent (name, size, free until, required hours, the model's reason), the goal, the expected gain marked as an estimate and the space of the budget; **Approve (n)** runs `strategy.decide` from the web app, which is the only place it can be decided: Telegram and chat cannot, and the card has no answer buttons. A release plan is the same card with **Remove (n)**.
+
+A notification shows the Inbox item's title and a short body. Tapping it opens that item in the Inbox, where it is answered; the weekly programme's opens its page, `/programme/<id>`. iOS web notifications have no answer buttons and no pictures, so Telegram remains the way to answer without opening anything.
 
 Every picture Reelix shows the owner (a QR code, a screenshot, a captcha, in the Inbox or in chat) has a **Save image** button. Where the browser can share files (iOS, Android) it opens the share sheet, whose *Save Image* puts it in Photos; elsewhere it downloads the file. This is how a QR code shown on the phone is scanned with that same phone: an app that scans from the photo album, or the Photos app itself, reads it from there.
 
@@ -35,6 +43,8 @@ The icon's badge is the number of open Inbox items. It is set by each notificati
 2. A reverse proxy the owner already runs, with a real certificate.
 
 Settings explains which step is missing on the device in use: HTTPS, installing to the Home Screen, or permission.
+
+The same HTTPS is what the microphone needs ([voice.md](voice.md)): on plain HTTP there is no microphone button, and Settings → Notifications → Voice says so.
 
 An installed iOS app keeps its own sign-in, separate from Safari, so the owner signs in once more inside it.
 
@@ -73,6 +83,20 @@ Asked for by the owner on 2026-11-18: jump to the specific video, in one click f
 - **One tap:** the first tap asks which player, per device; after that the button opens that player directly, and the others stay in its menu. The choice is remembered by the player's id (`infuse`, `swiftfin`, `jellyfin`). A link to a web address opens in a new tab.
 - **No secrets leave the NAS.** Links hold only IDs. Each app plays through its own sign-in, so no Jellyfin key or stream address reaches the phone.
 - **Needs:** Infuse must have the same library added. Swiftfin must be signed in as the same Jellyfin user and needs a recent version. Jellyfin web needs the `jellyfin` plugin's `public_url` when Reelix reaches Jellyfin by a Docker name.
+
+## While watching: the watch panel
+
+[watch-along.md](watch-along.md). When the chat (screen or dock) opens or comes to the front and something plays for the people whose playback counts, a slim line above the composer says "Watching *Dune* · 1:12:40"; it reads Jellyfin then and never polls. A tap opens the watch panel, a sheet: the title and the position with an "Earlier" control (30 seconds back) and an editable time, the confirmation "The player last reported … Still there?" when the report is 30 seconds old or older, three quick questions and a field, the answer with the position it was cut at, a speaker button (the device's own voice) and the faces it names, the earlier episodes it could not cover with a "Summarise them" button, and "Show the full cast (may give things away)". Panel answers go straight to `watch.ask`, never through the chat agent, and are kept nowhere. The title page of a library title has "Ask while watching": the same panel with the season, episode and position given by hand, and for a show "Previously on".
+
+## Talking instead of typing
+
+[voice.md](voice.md). With a speech service chosen (Settings → Models, "Listening") and HTTPS, the composer's Send button is a microphone while the draft is empty. Hold it: a level meter and the time replace the text field, the last ten seconds counted down, at most 60 seconds. Let go: the words appear in the composer, after any draft, for the owner to check and send. Slide off before letting go, or hold less than a second: nothing is heard. While a question waits for its buttons the microphone is disabled ("answer it with a tap"), and a dictated draft is not sent while one waits. The button has no text selection or long-press menu and holding it does not scroll the page, as the touch rules above say. The microphone is asked for on the first press and released when the recording ends; pressed without permission, the page says where to allow it on that system. The watch panel's question field has the same microphone.
+
+When the message sent came from the microphone, the first paragraph of the answer that ends the turn (and a question the agent asks meanwhile) is read with the device's own voice, unless Settings → Notifications → Voice is off on that device. The tap on Send is the touch iPhone needs before a page may speak. A speaker button under every answer reads its first paragraph; tapping it while it speaks stops it.
+
+## Connecting other agents
+
+Open **Settings → Connections → Services → Other agents** to add an MCP client. Copy the configuration and one-time token, then choose whether the client may ask the assistant or start downloads. Expand the client row to see its last 20 recorded calls. Use **Revoke** to cut off the token and end its requests. Removal requests go to the Inbox for your decision. See [Reelix as an MCP server](mcp-server.md).
 
 ## Not included
 

@@ -68,6 +68,10 @@ Magpie's web page (3430), where the owner adds providers and makes Reelix's two 
 
 Reelix shows the owner no links into the other services today. If it ever does, it needs each service's LAN address as a separate setting, because the service names above only work inside the network.
 
+### Film Night guest port
+
+Compose maps NAS port 7879 to the guest listener. The listener runs during a live Film Night. To use a different NAS port, set `REELIX_GUEST_PORT` in `.env` and enter the resulting URL under **Settings → System → Film Night → Guest address**. If you use an HTTPS reverse proxy to reach guests outside your network, point it at the guest port and enter its public origin in **Guest address**.
+
 ### Start order
 
 There is no `depends_on`: a service in a profile that is switched off cannot be depended on, and Reelix already copes with a missing service. Reelix asks for magpie's models again every 5 minutes while the gateway is not answering, so a magpie that starts after Reelix is found without a restart.

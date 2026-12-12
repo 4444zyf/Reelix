@@ -10,7 +10,7 @@ import type { SubtitleQuery } from "@reelix/plugin";
 import { Type } from "typebox";
 import { Reelix, addInbox, answerInbox, approvalRequest, createApproval, doctor, kvGet, listInbox, loadSecrets, parseConfig, reconcileOnStartup, runOperation } from "@reelix/core";
 import { startPlugins } from "@reelix/plugin-testing";
-import { tempApp } from "../../core/test/helpers.ts";
+import { dropRecentTables, tempApp } from "../../core/test/helpers.ts";
 import { isHomeAddress } from "../src/plugins/http.ts";
 
 const REPO = resolve(import.meta.dirname, "../../..");
@@ -312,6 +312,9 @@ test("ctx.http: declared hosts only, home addresses only for hosts the owner typ
 		await until("the plugin to start again", () => t.info("net").state === "active" && t.manager.registrations("net") !== undefined);
 		await new Promise((r) => setTimeout(r, 100));
 		assert.equal(JSON.parse(await get(`http://localhost:${port}/y`)).status, 200, "the same name, typed into the settings by the owner");
+		t.app.setConfig("web.guest_port", port);
+		assert.match(await get(`${url}/x`), /is Reelix's own/, "the Film Night port is also a Reelix listener");
+		t.app.setConfig("web.guest_port", 7879);
 		t.app.setConfig("web.port", port);
 		assert.match(await get(`${url}/x`), /is Reelix's own/);
 		assert.deepEqual(["127.0.0.1", "10.1.1.1", "192.168.1.1", "169.254.1.1", "::1", "fe80::1", "fd00::1", "::ffff:10.0.0.1"].filter((a) => !isHomeAddress(a)), []);
@@ -331,7 +334,8 @@ test("one-time move of old settings, secrets and stored data; the old keys are g
 		writeFileSync(join(root, "secrets.yaml"), "jackett:\n  api_key: jk-secret\nassrt:\n  token: as-secret\nopensubtitles:\n  api_key: os-key\n  username: me\nsubdl:\n  api_key: sd-key\njimaku:\n  api_key: jm-key\ntmdb:\n  api_key: keep\n");
 		let app = new Reelix(root);
 		const db = app.db;
-		db.exec("ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 5; DROP TABLE provider_outcomes; CREATE TABLE site_state (site TEXT PRIMARY KEY, state_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)");
+		dropRecentTables(db);
+		db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 5; DROP TABLE provider_outcomes; CREATE TABLE site_state (site TEXT PRIMARY KEY, state_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)");
 		const today = new Date().toISOString();
 		db.prepare("INSERT INTO site_state VALUES ('subhd', ?, ?)").run(JSON.stringify({ lastRequestAt: 123, dailyLimitUntil: "2099-01-01T00:00:00.000Z", downloadsToday: 2, day: today.slice(0, 10) }), today);
 		db.prepare("INSERT INTO kv (k, v) VALUES ('opensubtitles.token', '2026-01-01 tok'), ('translate.offered:movie:1:', 'then')").run();

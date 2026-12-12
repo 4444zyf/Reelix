@@ -10,6 +10,9 @@ const CHANNEL = "telegram";
 const POLL_SECONDS = 25;
 const NO_TOKEN = "No bot token: set plugins.telegram.bot_token through the secret field.";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The longest voice message fetched, and its largest file (docs/voice.md §7). */
+const VOICE_MAX_SECONDS = 60;
+const VOICE_MAX_BYTES = 1024 * 1024;
 
 /** What an outside failure means for the seam: expected, so not counted against the plugin. */
 function outcomeOf(e: unknown): Outcome {
@@ -51,10 +54,23 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient) {
 	async function onMessage(m: TgMessage): Promise<void> {
 		const sender = m.from ? String(m.from.id) : "";
 		const owner = await ctx.owner.of(CHANNEL);
-		// Pictures are fetched only for the owner.
+		// Pictures and voice messages are fetched only for the owner; a voice message only when it is short.
 		const photo = owner === sender ? m.photo?.at(-1) : undefined;
 		const images = photo ? [{ data: await tg.downloadFile(photo.file_id), mimeType: "image/jpeg" }] : undefined;
-		const r = await ctx.chat.receive({ channel: CHANNEL, sender, text: m.text ?? m.caption, images, answerTo: m.reply_to_message ? String(m.reply_to_message.message_id) : undefined });
+		const voice = owner === sender ? m.voice : undefined;
+		const tooLong = () => tg.sendMessage(m.chat.id, ctx.t("voiceTooLong", { seconds: VOICE_MAX_SECONDS }), { replyTo: m.message_id });
+		if (voice && (voice.duration > VOICE_MAX_SECONDS || (voice.file_size ?? 0) > VOICE_MAX_BYTES)) return void (await tooLong());
+		let audio: { data: Uint8Array; mimeType: string } | undefined;
+		if (voice) {
+			try {
+				audio = { data: await tg.downloadFile(voice.file_id, VOICE_MAX_BYTES), mimeType: voice.mime_type ?? "audio/ogg" };
+			} catch (e) {
+				// Larger than Telegram said: the download stopped at the limit.
+				if ((e instanceof TelegramError && e.status === 413) || (e as { code?: unknown } | null)?.code === "network_too_large") return void (await tooLong());
+				throw e;
+			}
+		}
+		const r = await ctx.chat.receive({ channel: CHANNEL, sender, text: m.text ?? m.caption, images, audio, answerTo: m.reply_to_message ? String(m.reply_to_message.message_id) : undefined });
 		if (r.status === "paired") await tg.sendMessage(m.chat.id, ctx.t("linked"));
 		else if (r.status === "answered") await tg.sendMessage(m.chat.id, ctx.t("gotIt"), { replyTo: m.message_id });
 		else if (r.status === "approve_in_web") await tg.sendMessage(m.chat.id, ctx.t("approveInWeb"), { replyTo: m.message_id });
@@ -66,8 +82,19 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient) {
 		if (!id || (kind !== "in" && kind !== "q")) return;
 		const r = kind === "in" ? await ctx.inbox.answer(id, { optionId, sender }) : await ctx.chat.receive({ channel: CHANNEL, sender, answerTo: id, optionId });
 		if (r.status === "ignored") return;
-		const text = r.status === "answered" ? (kind === "in" ? ctx.t("answered", { answer: r.answer }) : r.answer) : r.status === "approve_in_web" ? ctx.t("approveInWeb") : ctx.t(kind === "in" ? "alreadyHandled" : "questionClosed");
+		const text =
+			r.status === "answered"
+				? kind === "in"
+					? ctx.t("answered", { answer: r.answer })
+					: r.answer
+				: r.status === "approve_in_web"
+					? ctx.t("approveInWeb")
+					: r.status === "sent" || r.status === "discarded" || r.status === "answer_first"
+						? ctx.t(`voice.${r.status}`)
+						: ctx.t(kind === "in" ? "alreadyHandled" : "questionClosed");
 		await tg.answerCallback(q.id, text);
+		// The words offered under "Heard: …" were sent or dropped: their buttons go.
+		if ((r.status === "sent" || r.status === "discarded") && q.message?.text) await tg.editText(q.message.chat.id, q.message.message_id, `${q.message.text}\n\n✓ ${ctx.t(`voice.${r.status}`)}`);
 	}
 
 	return async (u: TgUpdate) => {

@@ -1,7 +1,7 @@
-import { FileText } from "lucide-react";
+import { Clapperboard, FileText, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useChat } from "../../lib/chat";
-import type { Candidate, Card, Download, IndexerOutcome, PlanItem, PlayTarget, PluginCardData, Release, SubtitleSearch, Title } from "../../lib/types";
+import type { Candidate, Card, Download, IndexerOutcome, PlanItem, PlayTarget, PluginCardData, Release, SubtitleSearch, Title, WatchAnswer } from "../../lib/types";
 import { PlayCard } from "../media/PlayButton";
 import { Markdown } from "../common/Markdown";
 import { SubtitleResults } from "../media/Subtitles";
@@ -9,12 +9,15 @@ import { Captions } from "lucide-react";
 import { CandidatesCard } from "./CandidatesCard";
 import { CardShell } from "./CardShell";
 import { DownloadsCard } from "./DownloadsCard";
+import { FilmNightCard } from "../filmnight/FilmNight";
 import { ImageCard, VerificationCard } from "./ImageCard";
 import { PlanCard } from "./PlanCard";
 import { PluginCard } from "./PluginCard";
 import { ProgressCard } from "./ProgressCard";
 import { ReleasesCard } from "./ReleasesCard";
+import { StandingDraft } from "../settings/StandingApprovals";
 import { TitleCard } from "./TitleCard";
+import { WatchAnswerView } from "../watch/WatchPanel";
 
 /**
  * A card in a conversation. Buttons either answer the agent or run the operation directly and
@@ -77,6 +80,20 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 					<Markdown text={String(c.text ?? "")} />
 				</CardShell>
 			);
+		case "standing":
+			return (
+				<CardShell icon={<ShieldCheck />} title={t("cards.standing.title")}>
+					<StandingDraft id={String(c.id)} onDecided={(approved, r) => tell(t(approved ? "cards.agent.standingApproved" : "cards.agent.standingDeclined", { id: r.id }))} />
+				</CardShell>
+			);
+		case "watch":
+			return c.answer ? (
+				<CardShell icon={<Clapperboard />} title={(c.answer as WatchAnswer).name}>
+					<WatchAnswerView answer={c.answer as WatchAnswer} />
+				</CardShell>
+			) : null;
+		case "film_night":
+			return c.id ? <FilmNightCard id={String(c.id)} onSwap={threadId ? (f) => tell(t("cards.agent.filmNightSwap", { position: f.position, name: f.name, id: String(c.id) })) : undefined} /> : null;
 		case "plugin":
 			return <PluginCard card={card as PluginCardData} onPressed={(label, text) => tell(t("cards.agent.pressed", { label, plugin: c.plugin, text: text.slice(0, 1500) }))} />;
 		default:

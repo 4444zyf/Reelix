@@ -29,6 +29,16 @@ export type FakeTorrent = {
 	trackerError?: string;
 	/** A local failure: the state becomes `error`. */
 	failed?: boolean;
+	/** Seconds to finish as qBittorrent estimates them while downloading (600 unless set). */
+	eta?: number;
+	/** Bytes uploaded so far. */
+	uploaded?: number;
+	/** The upload cap in bytes per second; 0 or absent is none. */
+	upLimit?: number;
+	/** A torrent this fake will not cap: setUploadLimit leaves it as it was. */
+	refusesLimit?: boolean;
+	/** A torrent this fake will not stop: stop and pause leave it running. */
+	ignoresStop?: boolean;
 };
 export type MagnetMeta = { name: string; files: { path: string; size: number }[] };
 export type QbCall = { path: string; form: Record<string, string> };
@@ -53,6 +63,10 @@ export type FakeQb = {
 	addOutside(torrent: Uint8Array): string;
 	/** A rule of qBittorrent's own that puts every new transfer here (theirs), whatever the add asked. */
 	moveNewTo?: string;
+	/** Runs when an add arrives, before it is applied: what someone else did in the meantime. */
+	beforeAdd?: () => void;
+	/** Answer "Ok." to an add of a torrent it already has, as some qBittorrent versions do, instead of "Fails.". */
+	okForDuplicates?: boolean;
 	/** Names of the endpoints hit, in order (without `api/v2/`). */
 	hits(): string[];
 	close(): Promise<void>;
@@ -115,9 +129,11 @@ export async function startFakeQb(opts: {
 			upspeed: 0,
 			num_seeds: 5,
 			num_leechs: 1,
-			eta: t.completed ? 8640000 : 600,
+			eta: t.completed ? 8640000 : (t.eta ?? 600),
 			ratio: 0,
 			seeding_time: t.completed ? Math.max(0, Math.floor(Date.now() / 1000) - t.completionOn) : 0,
+			uploaded: t.uploaded ?? 0,
+			up_limit: t.upLimit ?? 0,
 		};
 	};
 
@@ -146,7 +162,7 @@ export async function startFakeQb(opts: {
 		return out;
 	};
 
-	const POST_ONLY = new Set(["auth/login", "app/setPreferences", "torrents/add", "torrents/delete", "torrents/addTags", "torrents/filePrio", "torrents/start", "torrents/stop", "torrents/resume", "torrents/pause"]);
+	const POST_ONLY = new Set(["auth/login", "app/setPreferences", "torrents/add", "torrents/delete", "torrents/addTags", "torrents/filePrio", "torrents/start", "torrents/stop", "torrents/resume", "torrents/pause", "torrents/setUploadLimit", "torrents/uploadLimit"]);
 
 	const handle = async (req: FakeRequest, res: import("node:http").ServerResponse) => {
 		const path = req.url.pathname.replace(/^\/api\/v2\//, "");
@@ -204,6 +220,7 @@ export async function startFakeQb(opts: {
 				);
 			}
 			case "torrents/add": {
+				fake.beforeAdd?.();
 				const stopped = (v5 ? form.stopped : form.paused) === "true";
 				const tags = (form.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				// As qBittorrent: with Automatic Torrent Management the save path comes from its own settings, not the add.
@@ -250,7 +267,7 @@ export async function startFakeQb(opts: {
 					});
 					added++;
 				}
-				return send(res, 200, added ? "Ok." : "Fails.");
+				return send(res, 200, added || fake.okForDuplicates ? "Ok." : "Fails.");
 			}
 			case "torrents/start":
 			case "torrents/resume":
@@ -261,7 +278,7 @@ export async function startFakeQb(opts: {
 				if (v5Name !== v5) return send(res, 404, "Not Found");
 				for (const h of hashesOf(form.hashes)) {
 					const t = torrents.get(h);
-					if (t) t.stopped = !wantStart;
+					if (t && !(t.ignoresStop && !wantStart)) t.stopped = !wantStart;
 				}
 				return send(res, 200, "");
 			}
@@ -281,6 +298,23 @@ export async function startFakeQb(opts: {
 				const tags = (form.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				for (const h of hashesOf(form.hashes)) for (const tag of tags) torrents.get(h)?.tags.add(tag);
 				return send(res, 200, "");
+			}
+			case "torrents/setUploadLimit": {
+				const limit = Number(form.limit);
+				if (!Number.isFinite(limit)) return send(res, 400, "limit is invalid");
+				for (const h of hashesOf(form.hashes)) {
+					const t = torrents.get(h);
+					if (t && !t.refusesLimit) t.upLimit = limit > 0 ? limit : 0;
+				}
+				return send(res, 200, "");
+			}
+			case "torrents/uploadLimit": {
+				const out: Record<string, number> = {};
+				for (const h of hashesOf(form.hashes)) {
+					const t = torrents.get(h);
+					if (t) out[h] = t.upLimit ?? 0;
+				}
+				return sendJson(res, 200, out);
 			}
 			case "torrents/filePrio": {
 				const t = torrents.get(String(form.hash).toLowerCase());

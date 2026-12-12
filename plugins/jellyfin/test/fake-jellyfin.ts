@@ -3,21 +3,29 @@ import { send, sendJson, startServer } from "../../../packages/core/test/fakes/s
 /**
  * A fake Jellyfin for the jellyfin plugin: users, played films and episodes, favourites (docs/trends.md §2.1),
  * system info, libraries, path updates and scans (kept in `updates`). Speaks the 10.9+ /Items?userId= form, or
- * only the older /Users/{id}/Items form with `legacy`.
+ * only the older /Users/{id}/Items form with `legacy`. An answer holds at most `Limit` items, and at most `pageMax`
+ * when given (a server that pages by itself); `TotalRecordCount` is how many there are.
  */
 
 export type FakeWatch = { user: string; type: "Movie" | "Series"; name: string; year: number; tmdb: number; plays?: number; episodes?: number; favourite?: boolean; last?: string };
 
 export type FakeLibraryItem = { type: "Movie" | "Series"; name: string; year: number; tmdb: number; episodes?: [number, number][]; path?: string };
 
-export type FakeJellyfin = { url: string; apiKey: string; requests: string[]; updates: unknown[]; watch: FakeWatch[]; close(): Promise<void> };
+/**
+ * A playback session (docs/watch-along.md §3.3). `sources`: the item's versions (Id, Path); `source`: the one being
+ * played, as `PlayState.MediaSourceId`. `checkIn`: `LastPlaybackCheckIn`. Change the list to change what plays.
+ */
+export type FakeSession = { id: string; user: string; item: string; type: "Movie" | "Episode" | "Audio"; seriesId?: string; season?: number; episode?: number; sources: { Id: string; Path: string }[]; source?: string; positionS: number; checkIn?: string; paused?: boolean; runtimeS?: number };
 
-export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name: string; admin?: boolean; disabled?: boolean }[]; watch?: FakeWatch[]; legacy?: boolean; library?: FakeLibraryItem[]; folders?: { name: string; paths: string[] }[]; next?: { user: string; tmdb: number; season: number; episode: number }[] } = {}): Promise<FakeJellyfin> {
+export type FakeJellyfin = { url: string; apiKey: string; requests: string[]; updates: unknown[]; watch: FakeWatch[]; sessions: FakeSession[]; close(): Promise<void> };
+
+export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name: string; admin?: boolean; disabled?: boolean }[]; watch?: FakeWatch[]; legacy?: boolean; pageMax?: number; library?: FakeLibraryItem[]; folders?: { name: string; paths: string[] }[]; next?: { user: string; tmdb: number; season: number; episode: number }[]; sessions?: FakeSession[] } = {}): Promise<FakeJellyfin> {
 	const apiKey = opts.apiKey ?? "jf-test-key";
 	const users = (opts.users ?? [{ name: "owner", admin: true }]).map((u, i) => ({ Id: `u${i + 1}`, Name: u.name, Policy: { IsAdministrator: !!u.admin, IsDisabled: !!u.disabled, IsHidden: false } }));
 	const watch = opts.watch ?? [];
 	const requests: string[] = [];
 	const updates: unknown[] = [];
+	const sessions = opts.sessions ?? [];
 	const idOf = (w: FakeWatch) => `${w.type === "Movie" ? "m" : "s"}${w.tmdb}`;
 
 	const items = (userId: string, sp: URLSearchParams) => {
@@ -34,6 +42,10 @@ export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name:
 			ProviderIds: { Tmdb: String(w.tmdb) },
 			UserData: { PlayCount: w.plays ?? 0, IsFavorite: !!w.favourite, Played: !!(w.plays || w.episodes), LastPlayedDate: w.last },
 		});
+		if (sp.get("Ids") && (sp.get("Fields") ?? "").includes("MediaSources")) {
+			const ids = new Set(sp.get("Ids")!.split(","));
+			return sessions.filter((x) => ids.has(x.item)).map((x) => ({ Id: x.item, Name: x.item, Type: x.type, Path: x.sources[0]?.Path, MediaSources: x.sources }));
+		}
 		if (sp.get("Ids")) {
 			const ids = new Set(sp.get("Ids")!.split(","));
 			return mine.filter((w) => ids.has(idOf(w))).map(item);
@@ -50,6 +62,8 @@ export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name:
 			.sort((a, b) => (b.last ?? "").localeCompare(a.last ?? ""))
 			.map(item);
 	};
+
+	const page = (all: unknown[], sp: URLSearchParams) => ({ Items: all.slice(0, Math.min(Number(sp.get("Limit")) || Infinity, opts.pageMax ?? Infinity)), TotalRecordCount: all.length });
 
 	const server = await startServer((req, res) => {
 		requests.push(`${req.method} ${req.url.pathname}${req.url.search}`);
@@ -68,13 +82,34 @@ export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name:
 			return sendJson(res, 200, { Items: (opts.library ?? []).find((x) => x.tmdb === tmdb)?.episodes?.map(([s, e]) => ep(tmdb, s, e)) ?? [] });
 		}
 		if (p === "/Users") return sendJson(res, 200, users);
+		if (p === "/Sessions") {
+			const tick = (s: number) => Math.round(s * 10_000_000);
+			return sendJson(
+				res,
+				200,
+				[
+					...sessions.map((x) => ({
+						Id: x.id,
+						UserId: users.find((u) => u.Name === x.user)?.Id,
+						UserName: x.user,
+						DeviceName: "Living room",
+						Client: "Infuse",
+						RemoteEndPoint: "192.168.1.20",
+						LastPlaybackCheckIn: x.checkIn ?? "0001-01-01T00:00:00.0000000Z",
+						NowPlayingItem: { Id: x.item, Type: x.type, SeriesId: x.seriesId, ParentIndexNumber: x.season, IndexNumber: x.episode, RunTimeTicks: x.runtimeS ? tick(x.runtimeS) : undefined },
+						PlayState: { PositionTicks: tick(x.positionS), IsPaused: !!x.paused, MediaSourceId: x.source },
+					})),
+					{ Id: "idle", UserId: users[0]?.Id, DeviceName: "Phone", Client: "Jellyfin Web", PlayState: {} },
+				],
+			);
+		}
 		if (p === "/Items" && !opts.legacy) {
 			const r = items(sp.get("userId") ?? "", sp);
-			return r ? sendJson(res, 200, { Items: r, TotalRecordCount: r.length }) : send(res, 400, "");
+			return r ? sendJson(res, 200, page(r, sp)) : send(res, 400, "");
 		}
 		if ((m = /^\/Users\/([^/]+)\/Items$/.exec(p))) {
 			const r = items(m[1]!, sp);
-			return r ? sendJson(res, 200, { Items: r, TotalRecordCount: r.length }) : send(res, 404, "");
+			return r ? sendJson(res, 200, page(r, sp)) : send(res, 404, "");
 		}
 		if (p === "/Library/Media/Updated" || p === "/Library/Refresh") {
 			updates.push(p === "/Library/Refresh" ? "refresh" : JSON.parse(req.body.toString("utf8") || "null"));
@@ -83,5 +118,5 @@ export async function startFakeJellyfin(opts: { apiKey?: string; users?: { name:
 		if (p === "/Library/VirtualFolders") return sendJson(res, 200, (opts.folders ?? []).map((f, i) => ({ Name: f.name, ItemId: `lib${i + 1}`, Locations: f.paths, CollectionType: "mixed" })));
 		return send(res, 404, "");
 	});
-	return { url: server.url, apiKey, requests, updates, watch, close: server.close };
+	return { url: server.url, apiKey, requests, updates, watch, sessions, close: server.close };
 }

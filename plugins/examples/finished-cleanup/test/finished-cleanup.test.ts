@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { linkSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { getProposal, listInbox, listProposals, pluginCard, runOperation } from "@reelix/core";
@@ -119,6 +120,70 @@ test("finished-cleanup: the kind setting takes its options from an operation, an
 		assert.equal(run.state, "succeeded");
 		await until("the daily proposal", () => listProposals(w.app).length === 1);
 		assert.equal(listProposals(w.app)[0]!.steps.length, 1, "at most this many a day");
+	} finally {
+		await t.close();
+		await w.qb.close();
+		w.app.close();
+	}
+});
+
+/** Finished downloads filed into the library by hard link, as the standing approval's `filed` fact checks on disk. */
+async function filedWorld() {
+	const w = await world();
+	for (const [hash, days] of [["a".repeat(40), 20], ["b".repeat(40), 30], ["c".repeat(40), 25], ["d".repeat(40), 2]] as const) {
+		const t = w.qb.torrents.get(hash)!;
+		t.completionOn = Math.floor(Date.now() / 1000) - days * 86_400;
+		const source = join(w.downloads, `${t.name}.mkv`);
+		const dest = join(w.library, "Movies", t.name, `${t.name}.mkv`);
+		mkdirSync(join(w.library, "Movies", t.name), { recursive: true });
+		writeFileSync(source, t.name);
+		linkSync(source, dest);
+		w.app.db.prepare("UPDATE downloads SET state = 'filed', downloader = 'qbittorrent' WHERE hash = ?").run(hash);
+		w.app.db.prepare("INSERT INTO files (download_hash, source, dest, kind, linked, created_at) VALUES (?, ?, ?, 'video', 1, datetime('now'))").run(hash, source, dest);
+	}
+	return w;
+}
+
+// docs/standing-approvals.md: the reserved rule, end to end, in both runtimes.
+for (const runtime of ["in-process", "process"] as const)
+test(`finished-cleanup (${runtime}) under a standing approval: its own proposals' covered steps run, the rest stay a card; the agent's and an outside agent's get nothing`, async () => {
+	const w = await filedWorld();
+	const t = await startPlugins([PLUGIN, QBITTORRENT], { app: w.app, settings: { "finished-cleanup": { seeded_days: 14, delete_files: true, schedule: "daily", at_most: 20 } } });
+	try {
+		assert.equal((await t.manager.setRuntime("finished-cleanup", runtime)).result, "applied");
+		const draft = (await runOperation(w.app, "standing.draft", { plugin: "finished-cleanup", where: [{ fact: "delete_data", is: "=", value: true }, { fact: "filed", is: "=", value: true }, { fact: "seeding_days", is: "≥", value: 21 }], per_day: 20, bytes_per_day: 200 * GB, words: "Cleanup after three weeks" }, { actor: "agent:t1" })).output as { rule: { id: string }; matches: { allowed: number } };
+		assert.equal(draft.matches.allowed, 2, "today it would allow the show and the older film");
+		await runOperation(w.app, "standing.approve", { id: draft.rule.id }, { actor: "owner:web" });
+
+		// Owner conversations and jobs can propose cleanup. Those proposals wait for the owner.
+		const seen = new Set<string>();
+		for (const actor of ["agent:t1", "job:r1"]) {
+			await runOperation(w.app, "finished-cleanup.propose", {}, { actor });
+			await until(`the proposal set off by ${actor}`, () => listProposals(w.app).some((p) => !seen.has(p.id)));
+			const [made] = listProposals(w.app);
+			seen.add(made!.id);
+			assert.equal(made!.steps.length, 3, actor);
+			assert.ok(made!.steps.every((s) => !s.result), actor);
+			assert.equal(w.qb.torrents.size, 4, actor);
+		}
+		await assert.rejects(runOperation(w.app, "finished-cleanup.propose", {}, { actor: "mcp:claude-desktop" }), /not available to other agents/);
+		assert.equal(listProposals(w.app, "all").length, seen.size);
+		assert.equal(w.qb.torrents.size, 4);
+
+		// The plugin's own daily job: the two that seeded three weeks go at once; the 20-day film stays on the card.
+		assert.equal((await t.runJob("finished-cleanup.daily")).state, "succeeded");
+		await until("the plugin's proposal", () => listProposals(w.app).some((p) => !seen.has(p.id)));
+		const [p] = listProposals(w.app);
+		assert.ok(p);
+		assert.deepEqual(p.steps.map((s) => [s.input && (s.input as { hash: string }).hash[0], s.result?.status ?? null, s.standing?.words ?? null]), [["b", "succeeded", "Cleanup after three weeks"], ["c", "succeeded", "Cleanup after three weeks"], ["a", null, null]]);
+		assert.ok(!w.qb.torrents.has("b".repeat(40)) && !w.qb.torrents.has("c".repeat(40)) && w.qb.torrents.has("a".repeat(40)));
+		const ledger = w.app.db.prepare("SELECT actor, status FROM actions WHERE op = 'download.remove'").all().map((r) => ({ ...r }));
+		assert.deepEqual(ledger, [{ actor: "plugin:finished-cleanup", status: "succeeded" }, { actor: "plugin:finished-cleanup", status: "succeeded" }]);
+
+		// The owner decides on the rest; the plugin hears one outcome with every step.
+		await runOperation(w.app, "proposal.decide", { id: p.id, approve: true }, { actor: "owner:web" });
+		assert.ok(!w.qb.torrents.has("a".repeat(40)));
+		await until("the plugin hears the outcome", () => (t.kv("finished-cleanup", "last") as { done?: number } | undefined)?.done === 3);
 	} finally {
 		await t.close();
 		await w.qb.close();

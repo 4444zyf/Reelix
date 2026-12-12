@@ -14,6 +14,7 @@ import { type HandlePayload, activeHidden, fetchRelease, getHandle, hookReleaseO
 import { type Title, getTitle, requireTitle } from "./titles.ts";
 import { resolveAbsolute } from "./anime.ts";
 import { looksRarPacked } from "./torrent.ts";
+import { assertNotStrategy } from "./strategy.ts";
 import { ReelixError, humanBytes, nowIso, sleep } from "./util.ts";
 
 const BEFORE = "download.before@1";
@@ -106,12 +107,26 @@ export function outsideDownloads(app: Reelix, d: Downloader | undefined, ours: s
 	return d && expected && expected !== downloads ? tr(app, "folder.outsideThere", { ours, downloads, theirs: expected, downloader: d.label }) : tr(app, "folder.outside", { ours, downloads });
 }
 
+/** The downloads row of an add the downloader has taken. */
+function recordDownload(app: Reelix, d: Downloader, hash: string, r: { title?: Title; name: string; episodes: { season: number; episode: number }[]; payload: HandlePayload; reason?: string; size?: number; adopted: boolean }): void {
+	app.db
+		.prepare(
+			`INSERT INTO downloads (hash, title_id, name, episodes_json, release_json, reason, state, size, added_at, last_progress_at, downloader)
+			 VALUES (?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?)
+			 ON CONFLICT(hash) DO UPDATE SET title_id = COALESCE(excluded.title_id, downloads.title_id), episodes_json = excluded.episodes_json,
+			   reason = COALESCE(excluded.reason, downloads.reason), downloader = excluded.downloader,
+			   state = CASE WHEN downloads.state IN ('gone','removed') THEN 'downloading' ELSE downloads.state END`,
+		)
+		.run(hash, r.title?.id ?? null, r.name, JSON.stringify(r.episodes), JSON.stringify({ ...r.payload, ref: undefined, magnet: undefined, key: undefined, adopted: r.adopted }) /* the handle key may be the Jackett link, which carries the API key */, r.reason ?? null, r.size ?? null, nowIso(), nowIso(), d.id);
+	app.emit({ type: "download", hash, state: "downloading" });
+}
+
 /**
  * Add a chosen release to the active downloader (§5.3, docs/plugins.md §7.5). Fetches the .torrent itself
  * so the hash and file list are known first. Everything is added paused; a magnet is started only to fetch
  * its file list, stopped again, and checked before its selection is applied and it starts for real.
  */
-export async function addDownload(app: Reelix, input: AddInput, call: { actor: string; requestId: string; signal?: AbortSignal }): Promise<AddOutput> {
+export async function addDownload(app: Reelix, input: AddInput, call: { actor: string; requestId: string; signal?: AbortSignal; /** Past this time nothing more is asked of the downloader (a film night's cutoff). */ notAfter?: number }): Promise<AddOutput> {
 	const { requestId, signal } = call;
 	const d = downloader(app);
 	const warnings: string[] = [];
@@ -131,6 +146,8 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	const fetched = await fetchRelease(app, payload);
 	if (!fetched.hash) throw new ReelixError("no_hash", "Could not work out the torrent's ID from the release.");
 	const hash = fetched.hash.toLowerCase();
+	// A torrent the tracker strategy holds is never media (docs/tracker-strategy.md §3).
+	assertNotStrategy(app, { hash });
 	kvSet(app.db, `req:${requestId}`, hash); // lets reconcile find it after a crash
 
 	if (fetched.files && looksRarPacked(fetched.files) && !input.allow_rar) {
@@ -141,18 +158,7 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	if (size && free !== undefined && size > free * 0.98) throw new ReelixError("no_space", `Not enough free space: the release is ${humanBytes(size)} and ${humanBytes(free)} is free.`);
 	if (size && free !== undefined && size > free * 0.8) warnings.push(`After this download only ${humanBytes(free - size)} will be free.`);
 
-	const record = (name: string, adopted: boolean) => {
-		app.db
-			.prepare(
-				`INSERT INTO downloads (hash, title_id, name, episodes_json, release_json, reason, state, size, added_at, last_progress_at, downloader)
-				 VALUES (?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?)
-				 ON CONFLICT(hash) DO UPDATE SET title_id = COALESCE(excluded.title_id, downloads.title_id), episodes_json = excluded.episodes_json,
-				   reason = COALESCE(excluded.reason, downloads.reason), downloader = excluded.downloader,
-				   state = CASE WHEN downloads.state IN ('gone','removed') THEN 'downloading' ELSE downloads.state END`,
-			)
-			.run(hash, title?.id ?? null, name, JSON.stringify(input.episodes ?? []), JSON.stringify({ ...payload, ref: undefined, magnet: undefined, key: undefined, adopted }) /* the handle key may be the Jackett link, which carries the API key */, input.reason ?? null, size ?? null, nowIso(), nowIso(), d.id);
-		app.emit({ type: "download", hash, state: "downloading" });
-	};
+	const record = (name: string, adopted: boolean) => recordDownload(app, d, hash, { title, name, episodes: input.episodes ?? [], payload: payload!, reason: input.reason, size, adopted });
 	const selection = (count: number): number[] => {
 		if (input.only_files?.length) return [...Array(count).keys()].filter((i) => !input.only_files!.includes(i));
 		return input.skip_files ?? [];
@@ -164,10 +170,21 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 		const why = await before(fetched.files);
 		if (why) throw refusal(why, false);
 	}
+	// The deadline is looked at again before each step that changes the downloader; a transfer this add put there, still stopped, goes again.
+	const inTime = async (added?: { deleteFiles: boolean }) => {
+		if (call.notAfter === undefined || Date.now() < call.notAfter) return;
+		if (added) await d.call("remove", [[hash], added]);
+		throw new ReelixError("too_late", `The deadline for this download passed while it was being prepared${added ? `, so it was removed from ${d.label} again` : ""}. Nothing was added.`);
+	};
+	signal?.throwIfAborted();
+	await inTime();
 	const added = await addTransfer(d, fetched.torrent ? { torrent: fetched.torrent } : { magnet: fetched.magnet! }, { paused: true, mark: MARK, folder }, signal);
 	if (added.duplicate) {
 		// The downloader already had it and ignored the options: adopt it instead of adding a duplicate. Where it is stays
-		// as it is; moving it is the owner's call, so the warning names both places.
+		// as it is; moving it is the owner's call, so the warning names both places. One the strategy marked or saved is not adopted.
+		signal?.throwIfAborted();
+		const had = await d.call("get", [hash]);
+		if (had) assertNotStrategy(app, { path: ourPath(app, d.id, had.folder), marks: had.marks });
 		await d.call("addMark", [[hash], MARK]);
 		const existing = await d.call("get", [hash]);
 		const name = existing?.name ?? fetched.name ?? payload.title;
@@ -190,16 +207,22 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	let files = fetched.files;
 	if (!fetched.torrent) {
 		// A paused magnet need not fetch metadata (§7.5): start it, wait for the file list, stop it.
+		signal?.throwIfAborted();
+		await inTime({ deleteFiles: false });
 		await d.call("start", [[hash]]);
 		let t: Transfer | undefined;
 		const deadline = Date.now() + 120_000;
-		while (Date.now() < deadline) {
-			t = await d.call("get", [hash]);
-			if (!t || t.hasMetadata) break;
-			await sleep(1500, signal);
+		try {
+			while (Date.now() < deadline) {
+				t = await d.call("get", [hash]);
+				if (!t || t.hasMetadata) break;
+				await sleep(1500, signal);
+			}
+		} finally {
+			await d.call("stop", [[hash]]).catch(() => {});
 		}
 		if (!t) throw new ReelixError("outcome_unknown", `${d.label} accepted the magnet link, but the transfer is gone.`);
-		await d.call("stop", [[hash]]).catch(() => {});
+		signal?.throwIfAborted();
 		if (t.hasMetadata) files = (await d.call("files", [hash])).map((f) => ({ path: f.path, size: f.size }));
 		if (!files?.length) {
 			await d.call("remove", [[hash], { deleteFiles: true }]);
@@ -216,12 +239,42 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 		}
 	}
 	const skipped = files ? selection(files.length) : [];
+	signal?.throwIfAborted();
+	// A magnet ran for its file list and may have data; a .torrent added paused has none, and files already in its folder are not its own.
+	await inTime({ deleteFiles: !fetched.torrent });
 	if (skipped.length) await d.call("setWanted", [hash, skipped, false]);
+	signal?.throwIfAborted();
 	await d.call("start", [[hash]]);
 	const t = await d.call("get", [hash]);
 	const name = t?.name ?? fetched.name ?? payload.title;
 	record(name, false);
 	return { hash, name, adopted: false, started: true, files: files?.length ?? 0, size, skipped_files: skipped.length, warnings };
+}
+
+/**
+ * Finish an add of a whole film cut off after the downloader took transfer `t` and before Reelix recorded it (a
+ * restart), from what the downloader holds. The release's provider is not asked again: it may answer the same
+ * reference with another torrent, or not at all. The transfer must be in the download folder and its own file list
+ * must pass the checks again; then it is recorded, and one Reelix had added paused is started, but only before
+ * `notAfter`. False when it cannot be finished from here; nothing is started or recorded then.
+ */
+export async function resumeAdd(app: Reelix, d: Downloader, t: Transfer, input: { handle: string; title_id: string; reason: string }, notAfter?: number): Promise<boolean> {
+	const hash = t.id;
+	const path = ourPath(app, d.id, t.folder);
+	assertNotStrategy(app, { hash, path, marks: t.marks });
+	if (outsideDownloads(app, d, path) || !t.hasMetadata) return false;
+	const files = (await d.call("files", [hash])).map((f) => ({ path: f.path, size: f.size }));
+	if (!files.length || looksRarPacked(files)) return false;
+	const payload = getHandle(app, input.handle);
+	const title = requireTitle(app, input.title_id);
+	if (await refusedBefore(app, { handle: input.handle, payload, title, files, skipped: [], episodes: [] })) return false;
+	const ours = t.marks.includes(MARK);
+	if (ours && t.state === "stopped") {
+		if (notAfter !== undefined && Date.now() >= notAfter) return false;
+		await d.call("start", [[hash]]);
+	} else if (!ours) await d.call("addMark", [[hash], MARK]);
+	recordDownload(app, d, hash, { title, name: t.name, episodes: [], payload, reason: input.reason, size: payload.size ?? files.reduce((a, f) => a + f.size, 0), adopted: !ours });
+	return true;
 }
 
 export async function reconcileAdd(app: Reelix, requestId: string): Promise<{ status: "succeeded" | "failed"; output?: unknown } | undefined> {

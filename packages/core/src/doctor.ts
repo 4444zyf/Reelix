@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import type { Reelix } from "./app.ts";
 import { inContainer, loopbackAddresses } from "./container.ts";
 import { downloader, ourPath } from "./downloader.ts";
+import { livePlan } from "./film-night.ts";
 import { freeSpace } from "./downloads.ts";
 import { proxyFor } from "./http.ts";
 import { type MediaServerProvider, activeMediaServer, missingMediaServer, serverPath } from "./media-server.ts";
@@ -385,6 +386,17 @@ export async function doctor(app: Reelix, opts: { quick?: boolean } = {}): Promi
 	);
 	// The active media server and whether it sees Reelix's library folders (docs/plugins.md §7.7); its plugin checks the service itself.
 	if (app.plugins) checks.push(await check("media server", () => mediaServerCheck(app, view, folders)));
+	if (livePlan(app)) {
+		checks.push(await check("film night", async () => {
+			const { host, guest_port: port } = app.config.web;
+			const local = host === "0.0.0.0" ? "127.0.0.1" : host.includes(":") ? `[${host === "::" ? "::1" : host}]` : host;
+			const reachable = await fetch(`http://${local}:${port}/`, { signal: AbortSignal.timeout(2000), redirect: "error" })
+				.then(async (r) => r.ok && (await r.text()).includes('<main id="app"') && r.headers.get("x-robots-tag") === "noindex", () => false);
+			return reachable
+				? { state: "passed", cause: msg("film_night_ok", { port }), raw: `Film Night guest page reachable on port ${port}` }
+				: { state: "failed", cause: msg("film_night_unreachable", { port }), impact: msg("impact.film_night_off"), action: open("film-night", "open_film_night"), raw: `Film Night guest page did not answer on port ${port}` };
+		}));
+	}
 	for (const r of toolChecks()) checks.push({ name: "tools", ...r });
 	const uid = process.getuid?.();
 	const ids = `running as uid ${uid} gid ${process.getgid?.()}`;

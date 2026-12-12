@@ -30,9 +30,18 @@
 			"agent": "Assistant",
 			"job": "Tâche de fond",
 			"plugin": "Extension {{name}}",
-			"system": "Reelix"
+			"system": "Reelix",
+			"mcp": "{{name}} (un autre agent)"
 		},
 		"ops": {
+			"film_night_plan": "Préparer une soirée cinéma",
+			"film_night_propose": "Choisir les films soumis au vote",
+			"film_night_open": "Ouvrir le vote de la soirée cinéma",
+			"film_night_vote": "Voter en tant que propriétaire",
+			"film_night_close": "Clore le vote de la soirée cinéma",
+			"film_night_cancel": "Annuler une soirée cinéma",
+			"film_night_remove_ballot": "Effacer un bulletin",
+			"film_night_fetch": "Récupérer le film de la soirée",
 			"adopt_apply": "Adopter des téléchargements existants",
 			"adopt_scan": "Analyser les téléchargements existants",
 			"adopt_set": "Corriger une correspondance d’adoption",
@@ -88,6 +97,11 @@
 			"secret_set": "Enregistrer un mot de passe ou une clé",
 			"server_restart": "Redémarrer Reelix",
 			"skills_delete": "Supprimer une compétence de l’assistant",
+			"standing_approve": "Autorisation permanente approuvée",
+			"standing_draft": "Autorisation permanente rédigée",
+			"standing_pause": "Autorisation permanente suspendue",
+			"standing_resume": "Autorisation permanente reprise",
+			"standing_revoke": "Autorisation permanente révoquée",
 			"subtitle_fetch": "Télécharger des sous-titres",
 			"subtitle_glossary_set": "Corriger le glossaire de traduction",
 			"subtitle_place": "Placer un fichier de sous-titres",
@@ -100,8 +114,18 @@
 			"title_local": "Créer un titre local",
 			"title_note": "Ajouter une note",
 			"title_refresh_metadata": "Actualiser les informations du titre",
-			"title_set": "Corriger un titre"
-		}
+			"title_set": "Corriger un titre",
+			"strategy_offer": "Proposé un plan pour un compte de tracker",
+			"strategy_decide": "Décidé un plan de la stratégie",
+			"strategy_take": "Démarré un torrent de la stratégie",
+			"strategy_record": "Noté ce que montre un tracker",
+			"strategy_site": "Changé la stratégie d'un site",
+			"strategy_remove": "Supprimé des torrents de la stratégie",
+			"strategy_stop": "Arrêté la stratégie de trackers",
+			"strategy_resume": "Repris la stratégie de trackers"
+		},
+		"standing": "Autorisé par votre autorisation permanente « {{words}} »",
+		"standingOnly": "Autorisation permanente : {{words}}"
 	},
 	"jobs": {
 		"scheduled": "Planifiées",
@@ -119,6 +143,7 @@
 		"translationStopped": "Traduction arrêtée ; les épisodes terminés sont conservés",
 		"notStopped": "Non arrêtée",
 		"daily": "Chaque jour à {{time}}",
+		"weekly": "Chaque {{day}} à {{time}}",
 		"everyMinutes_one": "Chaque minute",
 		"everyMinutes_many": "Toutes les {{count}} minutes",
 		"everyMinutes_other": "Toutes les {{count}} minutes",
@@ -127,6 +152,7 @@
 		"everyHours_other": "Toutes les {{count}} heures",
 		"pluginJob": "{{plugin}} : {{name}}",
 		"kinds": {
+			"film_night_tick": "Vérifier la soirée cinéma",
 			"agent": "Tâche de l’assistant",
 			"nightly": "Rangement de nuit",
 			"file_download": "Classer un téléchargement terminé",
@@ -134,7 +160,9 @@
 			"translate": "Traduire des sous-titres",
 			"translation_sweep": "Vérifier les traductions de sous-titres",
 			"follow_tick": "Vérifier les séries suivies",
-			"follow_refresh": "Actualiser les épisodes des séries suivies"
+			"follow_refresh": "Actualiser les épisodes des séries suivies",
+			"programme": "Programme de la semaine",
+			"curator": "Conservateur de la collection"
 		}
 	},
 	"inbox": {
@@ -245,6 +273,43 @@
 			"declined": "Refusée. Rien n’a été exécuté.",
 			"expired": "Expirée avant d’être décidée. Rien n’a été exécuté.",
 			"replaced": "Remplacée par une proposition plus récente de la même extension."
+		},
+		"standing": "Fait sous votre autorisation permanente « {{words}} »"
+	},
+	"strategyPlan": {
+		"approved": "Plan approuvé",
+		"declined": "Plan refusé",
+		"goal": "Objectif",
+		"goalRatio": "Ratio {{target}} ; actuellement {{now}}",
+		"goalUpload": "{{target}} Go d'envoi en plus",
+		"gain": "Gain attendu (une estimation)",
+		"gainRange": "{{low}} à {{high}} d'envoi",
+		"stepLine": "{{size}} · gratuit jusqu'au {{until}} · partager {{hours}} h en {{days}} jours",
+		"releaseLine": "{{size}} · ses {{hours}} heures de partage sont remplies",
+		"step": {
+			"offered": "proposé",
+			"approved": "approuvé",
+			"unticked": "décoché",
+			"declined": "refusé",
+			"used": "utilisé",
+			"cancelled": "annulé",
+			"expired": "expiré",
+			"withdrawn": "retiré",
+			"taking": "en cours"
+		},
+		"space": "Ils prennent {{size}} des {{room}} restants du budget.",
+		"releaseSpace": "Les supprimer libère {{size}}. Leurs fichiers sont supprimés tout de suite : ce n'était jamais vos médias.",
+		"end": "Chaque torrent se télécharge dans son propre dossier, un à la fois, et s'arrête s'il risque de ne plus être gratuit. Quand l'objectif est atteint et que chacun a rempli la règle du site, Reelix propose de les supprimer.",
+		"releaseEnd": "Seuls les torrents ayant rempli leurs heures de partage sont listés.",
+		"approve": "Approuver ({{n}})",
+		"remove": "Supprimer ({{n}})",
+		"decline": "Refuser",
+		"state": {
+			"open": "Ouvert",
+			"approved": "Approuvé. Le résultat de chaque étape est affiché ci-dessus.",
+			"declined": "Refusé. Rien n'a été téléchargé.",
+			"withdrawn": "Retiré : la stratégie a été arrêtée.",
+			"expired": "Expiré avant d'être décidé."
 		}
 	}
 }

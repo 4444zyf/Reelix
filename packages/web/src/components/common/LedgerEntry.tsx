@@ -43,7 +43,7 @@ export function LedgerEntry({ a, showTitle = true }: { a: LedgerRow; showTitle?:
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
 				<StateBadge state={a.status} />
 				<span className="font-medium">{opLabel(a.op, plugins)}</span>
-				<span className="text-xs text-muted-foreground">{actorLabel(a.actor, plugins)}</span>
+				<span className="text-xs text-muted-foreground">{actorLabel(a.actor, plugins, a.client_name)}</span>
 				{showTitle && a.title_id && (
 					<Link to={`/library/${encodeURIComponent(a.title_id)}`} className="inline-flex min-h-8 items-center text-xs text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11">
 						{a.title_name ?? t("ledger.aTitle")}
@@ -53,6 +53,13 @@ export function LedgerEntry({ a, showTitle = true }: { a: LedgerRow; showTitle?:
 					{timeAgo(a.started_at)}
 				</span>
 			</div>
+			{a.standing_id && (
+				<p className="mt-0.5 text-xs text-muted-foreground">
+					<Link to={`/activity?standing=${encodeURIComponent(a.standing_id)}`} className="inline-flex min-h-8 items-center underline-offset-4 hover:underline pointer-coarse:min-h-11">
+						{t("ledger.standing", { words: a.standing_words })}
+					</Link>
+				</p>
+			)}
 			<div className="mt-1 flex flex-wrap items-center gap-1">
 				{hasDetails && (
 					<button

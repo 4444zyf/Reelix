@@ -32,6 +32,7 @@ const info = (hash: string, o: Record<string, unknown>) => ({
 	eta: 8_640_000,
 	ratio: 0.42,
 	seeding_time: 3600,
+	uploaded: 504_016_800,
 	...o,
 });
 const known = info(KNOWN, {});
@@ -63,6 +64,8 @@ export default {
 		{ url: `${QB}/api/v2/torrents/info?tag=reelix`, body: json([known, bare, added]) },
 		{ url: `${QB}/api/v2/torrents/info`, body: json([known, bare, added, info("e5".repeat(20), { name: "Someone.Elses.2019.mkv", tags: "" })]) },
 		{ url: `${QB}/api/v2/torrents/add`, method: "POST", body: "Ok." },
+		{ url: `${QB}/api/v2/torrents/setUploadLimit`, method: "POST", body: "" },
+		{ url: `${QB}/api/v2/torrents/uploadLimit`, method: "POST", body: json({ [ADDED]: 65_536 }) },
 		{ url: `${QB}/api/v2/torrents/files?hash=${KNOWN}`, body: json(files) },
 		{ url: /\/torrents\/trackers\?hash=/, body: json([{ url: "** [DHT] **", status: 2, msg: "" }, { url: "http://tracker.test/announce", status: 2, msg: "" }]) },
 		{ url: `${QB}/api/v2/sync/maindata?rid=0`, body: json({ rid: 1, full_update: true, torrents: { [KNOWN]: known, [BARE]: bare }, server_state: { free_space_on_disk: 512_000_000_000 } }) },

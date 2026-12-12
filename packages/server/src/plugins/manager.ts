@@ -41,6 +41,7 @@ import {
 	pluginModelState,
 	recordAnswer,
 	requirementText,
+	revokePluginRules,
 	sameData,
 	schemaProblem,
 	setTrial,
@@ -49,6 +50,7 @@ import {
 	translate,
 	tr,
 	typedToolsOff,
+	unattributed,
 	withSchemaDefaults,
 } from "@reelix/core";
 import { ChatBridge, type ChatHost } from "../chat.ts";
@@ -56,8 +58,9 @@ import { ISOLATION, pluginFolderAccess } from "../isolation.ts";
 import type { JobRunner } from "../jobs.ts";
 import { CONTEXT_CALLS, type ModelAccess, type Registered, createContext, jobKind, readsProxy, scheduleId } from "./context.ts";
 import { type HttpTransport, realTransport } from "./http.ts";
-import { type InstallRecord, Installer } from "./install.ts";
+import { type InstallRecord, Installer, hashTree } from "./install.ts";
 import { loadPlugin } from "./loader.ts";
+import { bindSecret, originOf } from "./bound-secrets.ts";
 import { type Manifest, type OwnedEventDeclaration, PLUGIN_API, REELIX_VERSION, declaredSecret, declarations, incompatibility, loadMessages, processAllowed, readManifest, skillNames } from "./manifest.ts";
 import { type PluginProcess, startProcess } from "./process.ts";
 import { ProposalStore } from "./proposed.ts";
@@ -121,6 +124,8 @@ type Plugin = {
 	schema?: Schema;
 	/** Installed by the owner into the data folder: hashed, approved, updated and uninstalled (§13). */
 	installed: boolean;
+	/** Not installed (shipped with Reelix, or named at start): the hash of its folder when its code was last loaded. */
+	loadedHash?: string;
 	/** Approved or updated since start: the new code is loaded at the next restart. */
 	restartNeeded: boolean;
 	/** When it last started, how often its process ended in a row, and the restart that waits. */
@@ -406,7 +411,7 @@ export class PluginManager implements PluginControl {
 			const errors = [...Value.Errors(schema, value)].map((e) => ({ path: (e as { instancePath?: string }).instancePath || "/", message: e.message }));
 			if (errors.length) return { ...this.result(p, "failed", "plugins.invalidSettings"), errors };
 		}
-		const changes = this.moveListSecrets(p, origins, { before, after: value ?? before });
+		const changes = { ...this.moveListSecrets(p, origins, { before, after: value ?? before }), ...this.unboundSecrets(p, before, value ?? before) };
 		for (const [name, v] of Object.entries(secrets)) changes[`plugins.${id}.${name}`] = v || undefined;
 		const edits = Object.fromEntries(Object.entries(changes).filter(([key, secret]) => this.app.secrets[key] !== secret));
 		try {
@@ -415,11 +420,28 @@ export class PluginManager implements PluginControl {
 			if (!(error instanceof ReelixError) || error.code !== "duplicate_tracker") throw error;
 			return { ...this.result(p, "failed", "plugins.invalidSettings"), errors: [{ path: "/sites", message: error.message }] };
 		}
+		this.bindSecrets(p, new Set(Object.keys(secrets).filter((name) => secrets[name])));
 		if (Object.keys(edits).length && sameData(before, this.app.config.plugins[id])) this.settingsChanged([id]);
 		await this.serial(async () => undefined); // the restart the change started
 		if (p.state === "disabled") return this.result(p, "applied", "plugins.configuredOff");
 		if (p.state === "failed") return { ...this.result(p, "failed", "plugins.failedNext"), next: p.error ?? tr(this.app, "plugins.failedNext") };
 		return this.result(p, "applied", "plugins.configured");
+	}
+
+	/** Secrets bound to an address whose origin changed: cleared, so a key never goes where it was not typed for. An address set for the first time binds them. */
+	private unboundSecrets(p: Plugin, before: unknown, after: unknown): Record<string, undefined> {
+		const changes: Record<string, undefined> = {};
+		for (const d of p.manifest?.uses.secrets ?? []) {
+			if (!d.origin) continue;
+			const from = originOf(getPath(before, d.origin));
+			if (from && from !== originOf(getPath(after, d.origin))) changes[`plugins.${p.id}.${d.name}`] = undefined;
+		}
+		return changes;
+	}
+
+	/** After a save: each secret bound to an address keeps its origin, or takes the one now saved when `typed` names it (or it had none); every read checks it. */
+	private bindSecrets(p: Plugin, typed: Set<string>): void {
+		for (const d of p.manifest?.uses.secrets ?? []) if (d.origin) bindSecret(this.app, `plugins.${p.id}.${d.name}`, getPath(this.app.config.plugins[p.id], d.origin), typed.has(d.name));
 	}
 
 	private moveListSecrets(p: Plugin, origins: NonNullable<SettingsUpdate["origins"]>, addresses: { before: unknown; after: unknown }): Record<string, string | undefined> {
@@ -484,7 +506,7 @@ export class PluginManager implements PluginControl {
 				throw new OperationError("invalid_settings", `Give one distinct former index or null per entry of ${list}.`);
 			}
 		}
-		const changes = this.moveListSecrets(p, origins, { before, after: value });
+		const changes = { ...this.moveListSecrets(p, origins, { before, after: value }), ...this.unboundSecrets(p, before, value) };
 		const changedSettings = !sameData(before, value);
 		const edits = Object.fromEntries(Object.entries(changes).filter(([key, secret]) => this.app.secrets[key] !== secret));
 		if (!changedSettings && !Object.keys(edits).length) return false;
@@ -498,6 +520,7 @@ export class PluginManager implements PluginControl {
 		} finally {
 			this.savingPluginSettings = undefined;
 		}
+		this.bindSecrets(p, new Set());
 		return true;
 	}
 
@@ -879,12 +902,19 @@ export class PluginManager implements PluginControl {
 		});
 	}
 
+	codeHash(id: string): string | undefined {
+		const p = this.plugins.get(id);
+		if (!p) return undefined;
+		return p.installed ? this.installer?.get(id)?.approved?.hash : p.loadedHash;
+	}
+
 	uninstall(id: string, deleteData: boolean): Promise<PluginActionResult & { deleted: boolean }> {
 		return this.serial(async () => {
 			const p = this.installedPlugin(id);
 			await this.switchOff(p);
 			this.needInstaller().remove(id);
 			this.plugins.delete(id);
+			revokePluginRules(this.app, id);
 			const off = this.disabledIds();
 			delete off[id];
 			kvSet(this.app.db, DISABLED_KEY, JSON.stringify(off));
@@ -1171,6 +1201,8 @@ export class PluginManager implements PluginControl {
 		try {
 			const manifest = readManifest(p.dir, this.app.operations.reservedWords(), p.builtIn);
 			if (manifest.id !== p.id) throw new Error(`the plugin's id changed to "${manifest.id}"; restart Reelix`);
+			// No approval pins its files, so what a standing approval trusts is the folder as it is loaded now.
+			if (!p.installed) p.loadedHash = hashTree(p.dir);
 			p.manifest = manifest;
 			p.messages = loadMessages(p.dir);
 			if (!manifest.entry) {
@@ -1240,7 +1272,8 @@ export class PluginManager implements PluginControl {
 			const timeout = new Promise<never>((_, reject) => {
 				timer = setTimeout(() => reject(new Error(`activate did not finish within ${ACTIVATE_TIMEOUT_MS / 1000} seconds`)), ACTIVATE_TIMEOUT_MS);
 			});
-			await Promise.race([scope.track(() => definition.activate(ctx, settings as never)), timeout]).finally(() => clearTimeout(timer));
+			// Nobody stands behind what the plugin starts while it is loaded (a timer, a listener): no rule covers it.
+			await Promise.race([scope.track(() => unattributed(() => definition.activate(ctx, settings as never))), timeout]).finally(() => clearTimeout(timer));
 			p.registered = registered;
 			p.state = "active";
 			p.error = undefined;

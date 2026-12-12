@@ -64,7 +64,7 @@ export type ChatChannel = { id: string; label: string; can: { buttons: boolean; 
 Kind: one of several. Contract: `Downloader`
 
 ```ts
-export type Downloader = { id: string; label: string; add(src: { torrent: Uint8Array } | { magnet: string }, o: AddOptions, call: Call): Promise<AddResult | Outcome>; get(id: string, call: Call): Promise<Transfer | undefined>; list(o: { ids?: string[]; mark?: string }, call: Call): Promise<Transfer[]>; changes?(cursor: string | undefined, call: Call): Promise<TransferChanges>; files(id: string, call: Call): Promise<TransferFile[]>; setWanted(id: string, indexes: number[], wanted: boolean, call: Call): Promise<void>; start(ids: string[], call: Call): Promise<void>; stop(ids: string[], call: Call): Promise<void>; remove(ids: string[], o: { deleteFiles: boolean }, call: Call): Promise<void>; addMark(ids: string[], mark: string, call: Call): Promise<void>; freeSpace(call: Call): Promise<number | undefined>; defaultFolder(call: Call): Promise<string>; };
+export type Downloader = { id: string; label: string; add(src: { torrent: Uint8Array } | { magnet: string }, o: AddOptions, call: Call): Promise<AddResult | Outcome>; get(id: string, call: Call): Promise<Transfer | undefined>; list(o: { ids?: string[]; mark?: string }, call: Call): Promise<Transfer[]>; changes?(cursor: string | undefined, call: Call): Promise<TransferChanges>; files(id: string, call: Call): Promise<TransferFile[]>; setWanted(id: string, indexes: number[], wanted: boolean, call: Call): Promise<void>; start(ids: string[], call: Call): Promise<void>; stop(ids: string[], call: Call): Promise<void>; remove(ids: string[], o: { deleteFiles: boolean }, call: Call): Promise<void>; addMark(ids: string[], mark: string, call: Call): Promise<void>; setUploadLimit?(ids: string[], bytesPerSecond: number, call: Call): Promise<number[]>; freeSpace(call: Call): Promise<number | undefined>; defaultFolder(call: Call): Promise<string>; };
 ```
 
 | Method | Limit | Outcome | Optional |
@@ -79,6 +79,7 @@ export type Downloader = { id: string; label: string; add(src: { torrent: Uint8A
 | `stop` | 60 s | no | no |
 | `remove` | 60 s | no | no |
 | `addMark` | 60 s | no | no |
+| `setUploadLimit` | 60 s | no | yes |
 | `freeSpace` | 30 s | no | no |
 | `defaultFolder` | 30 s | no | no |
 
@@ -87,7 +88,7 @@ export type Downloader = { id: string; label: string; add(src: { torrent: Uint8A
 Kind: one of several. Contract: `MediaServer`
 
 ```ts
-export type MediaServer = { id: string; label: string; watchUsers?: string[]; info(call: Call): Promise<{ serverId: string; name: string; version: string; publicUrl?: string }>; libraries(call: Call): Promise<ServerLibrary[]>; users(call: Call): Promise<ServerUser[]>; changed(paths: { path: string; change: "created" | "deleted" }[], call: Call): Promise<void>; refreshAll(call: Call): Promise<void>; items(q: ServerItemsQuery, call: Call): Promise<ServerItem[]>; episodes(o: { userId: string; showId: string }, call: Call): Promise<ServerEpisode[]>; nextUp(userId: string, call: Call): Promise<ServerEpisode[]>; };
+export type MediaServer = { id: string; label: string; watchUsers?: string[]; info(call: Call): Promise<{ serverId: string; name: string; version: string; publicUrl?: string }>; libraries(call: Call): Promise<ServerLibrary[]>; users(call: Call): Promise<ServerUser[]>; changed(paths: { path: string; change: "created" | "deleted" }[], call: Call): Promise<void>; refreshAll(call: Call): Promise<void>; items(q: ServerItemsQuery, call: Call): Promise<ServerItem[]>; episodes(o: { userId: string; showId: string }, call: Call): Promise<ServerEpisode[]>; nextUp(userId: string, call: Call): Promise<ServerEpisode[]>; playing?(call: Call): Promise<ServerPlaying[]>; };
 ```
 
 | Method | Limit | Outcome | Optional |
@@ -100,6 +101,7 @@ export type MediaServer = { id: string; label: string; watchUsers?: string[]; in
 | `items` | 30 s | no | no |
 | `episodes` | 30 s | no | no |
 | `nextUp` | 30 s | no | no |
+| `playing` | 15 s | no | yes |
 
 ### `reelix:player@1`
 
@@ -151,6 +153,18 @@ export type Translator = { id: string; label: string; translate(job: TranslateJo
 | --- | --- | --- | --- |
 | `translate` | 1200 s | yes | no |
 
+### `reelix:speech@1`
+
+Kind: one of several. Contract: `Speech`
+
+```ts
+export type Speech = { id: string; label: string; listen(audio: Uint8Array, o: { language?: string }, call: Call): Promise<{ text: string } | Outcome>; };
+```
+
+| Method | Limit | Outcome | Optional |
+| --- | --- | --- | --- |
+| `listen` | 90 s | yes | no |
+
 ### `reelix:browser@1`
 
 Kind: one of several. Contract: `Browser`
@@ -179,12 +193,12 @@ export type SiteResult = { site: string; ok: boolean; count: number; ms: number;
 export type ChatOut = | { type: "text"; text: string } | { type: "card"; kind: string; text: string; image?: Uint8Array } | { type: "ask"; id: string; question: string; options: { id: string; label: string }[] } | { type: "working" };
 export type AddOptions = { paused: boolean; mark: string; folder?: string };
 export type AddResult = { id: string; duplicate: boolean };
-export type Transfer = { id: string; name: string; state: "queued" | "checking" | "downloading" | "seeding" | "stopped" | "error"; hasMetadata: boolean; done: boolean; progress: number; size: number; left: number; folder: string; contentPath?: string; marks: string[]; addedAt: string; completedAt?: string; downSpeed?: number; upSpeed?: number; etaSeconds?: number; peersSending?: number; ratio?: number; seedingSeconds?: number; problem?: { kind: "tracker" | "local"; message: string }; };
+export type Transfer = { id: string; name: string; state: "queued" | "checking" | "downloading" | "seeding" | "stopped" | "error"; hasMetadata: boolean; done: boolean; progress: number; size: number; left: number; folder: string; contentPath?: string; marks: string[]; addedAt: string; completedAt?: string; downSpeed?: number; upSpeed?: number; etaSeconds?: number; peersSending?: number; ratio?: number; seedingSeconds?: number; uploaded?: number; problem?: { kind: "tracker" | "local"; message: string }; };
 export type TransferFile = { index: number; path: string; size: number; progress: number; wanted: boolean };
 export type TransferChanges = { cursor: string; full: boolean; changed: Transfer[]; removed: string[]; };
 export type ServerUser = { id: string; name: string; admin: boolean; active: boolean };
 export type ServerLibrary = { id: string; name: string; paths: string[] };
-export type ServerItemsQuery = { userId: string; kinds: ("movie" | "show")[]; filter?: "played" | "favourite"; sort?: "lastPlayed"; limit?: number; };
+export type ServerItemsQuery = { userId: string; kinds: ("movie" | "show")[]; filter?: "played" | "favourite"; sort?: "lastPlayed"; limit?: number; whole?: boolean; };
 export type ServerItem = { id: string; kind: "movie" | "show"; name: string; year?: number; ids: Ids; plays?: number; episodesPlayed?: number; favourite?: boolean; lastPlayedAt?: string; path?: string; };
 export type ServerEpisode = { id: string; showId: string; season: number; episode: number };
 export type PlayRequest = { ids: Ids; kind: Kind; series: boolean; season?: number; episode?: number; server?: { serverId: string; userId: string; itemId: string; publicUrl?: string }; };
@@ -387,7 +401,8 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 | `ctx.kv.delete` |  | `(key: string): Promise<void>;` |  |
 | `ctx.secret.get` | `uses.secrets` | `(name: string): Promise<string \| undefined>;` |  |
 | `ctx.secret.set` | `uses.secrets` | `(name: string, value: string): Promise<void>;` | For values the plugin obtains itself (a generated key). Does not restart the plugin. |
-| `ctx.http.fetch` | `uses.network` | `(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>` |  |
+| `ctx.http.fetch` | `uses.network` | `(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>;` | Reelix's fetch (§11.4): the owner's proxy, time limits, and only the hosts in `uses.network`. |
+| `ctx.http.home` | `uses.network` | `(url: string): Promise<boolean>;` | Whether an address the plugin may reach is on the home network: every address its name resolves to in Reelix is one. |
 | `ctx.agent.run` | `uses.agent` | `(turn: { prompt: string; title?: string; browser?: { profile: string; secrets: { name: string; origin: string }[] } }): Promise<PluginAgentOutcome>` |  |
 | `ctx.model.complete` | `uses.model` | `(request: ModelRequest): Promise<ModelAnswer \| Outcome>` |  |
 | `ctx.pi` | `uses.pi` | `(extension: PiExtension): Promise<void>;` | A raw pi extension (`uses.pi`, docs/plugins.md §10.4), loaded into every agent session from now on. Its tools must be named `<id>_<name>`; one that collides with a Reelix tool or another plugin's is refused. Reelix's own redaction and marking of outside text run after every plugin's handlers. |

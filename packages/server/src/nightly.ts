@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Reelix, addInbox, downloader, downloaderFreeSpace, emptyExpiredTrash, errorMessage, freeSpace, humanBytes, indexerHealth, markOutside, nowIso, shorten, tr } from "@reelix/core";
+import { type Reelix, addInbox, downloader, downloaderFreeSpace, emptyExpiredTrash, errorMessage, forgetOldBallots, freeSpace, humanBytes, indexerHealth, markOutside, nowIso, shorten, standingSummaryLine, tr } from "@reelix/core";
 import type { JobRunner } from "./jobs.ts";
 
 /** Back up the database and config to /data/backups, keeping 14 days. */
@@ -20,10 +20,12 @@ export function backup(app: Reelix): string {
 
 /**
  * The nightly tidy-up and morning summary (§5.9): code first; the agent only if code found
- * something; one summary to the Inbox (and the owner's devices if anything needs them).
+ * something; one summary to the Inbox every night, which reaches the owner's devices only when something is
+ * wrong or waiting (`payload.urgent`, docs/weekly-programme.md §5). Returns the step that schedules it again.
  */
-export function registerNightly(app: Reelix, jobs: JobRunner): void {
-	jobs.schedule("nightly", "nightly", `daily ${app.config.schedule.nightly_at}`);
+export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
+	const schedule = () => jobs.schedule("nightly", "nightly", `daily ${app.config.schedule.nightly_at}`);
+	schedule();
 	jobs.register("nightly", async (ctx) => {
 		const lines: string[] = [];
 		const problems: string[] = [];
@@ -38,8 +40,12 @@ export function registerNightly(app: Reelix, jobs: JobRunner): void {
 		}
 		const trash = emptyExpiredTrash(app);
 		if (trash.deleted) lines.push(tr(app, "nightly.trash", { count: trash.deleted, size: humanBytes(trash.bytes) }));
+		// Guests' names and ballots go 30 days after their film night (docs/film-night.md §8).
+		forgetOldBallots(app);
 
 		const since = new Date(Date.now() - 86400_000).toISOString();
+		const standing = standingSummaryLine(app, since);
+		if (standing) lines.push(standing);
 		const filed = app.db.prepare("SELECT name FROM downloads WHERE filed_at > ?").all(since) as { name: string }[];
 		const added = app.db.prepare("SELECT name FROM downloads WHERE added_at > ?").all(since) as { name: string }[];
 		const waiting = app.db.prepare("SELECT hash, name, state, note FROM downloads WHERE state IN ('stalled','needs_agent','gone')").all() as any[];
@@ -112,4 +118,5 @@ export function registerNightly(app: Reelix, jobs: JobRunner): void {
 		addInbox(app, { kind: "summary", title: tr(app, "nightly.title", { date: nowIso().slice(0, 10) }), body, summary, payload: { urgent: problems.length > 0 || openQuestions > 0 }, dedupeKey: `summary:${nowIso().slice(0, 10)}` });
 		return { state: "succeeded", summary: body.slice(0, 2000) };
 	});
+	return schedule;
 }

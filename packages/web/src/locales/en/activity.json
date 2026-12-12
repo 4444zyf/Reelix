@@ -30,9 +30,18 @@
 			"agent": "Assistant",
 			"job": "Background job",
 			"plugin": "Plugin {{name}}",
-			"system": "Reelix"
+			"system": "Reelix",
+			"mcp": "{{name}} (another agent)"
 		},
 		"ops": {
+			"film_night_plan": "Plan a film night",
+			"film_night_propose": "Pick films for voting",
+			"film_night_open": "Open Film Night voting",
+			"film_night_vote": "Cast the owner’s ballot",
+			"film_night_close": "Close Film Night voting",
+			"film_night_cancel": "Cancel a film night",
+			"film_night_remove_ballot": "Clear a ballot",
+			"film_night_fetch": "Fetch the Film Night pick",
 			"adopt_apply": "Adopt existing downloads",
 			"adopt_scan": "Scan existing downloads",
 			"adopt_set": "Correct an adoption match",
@@ -88,6 +97,11 @@
 			"secret_set": "Save a password or key",
 			"server_restart": "Restart Reelix",
 			"skills_delete": "Delete an assistant skill",
+			"standing_approve": "Approved a standing approval",
+			"standing_draft": "Drafted a standing approval",
+			"standing_pause": "Paused a standing approval",
+			"standing_resume": "Resumed a standing approval",
+			"standing_revoke": "Revoked a standing approval",
 			"subtitle_fetch": "Download subtitles",
 			"subtitle_glossary_set": "Correct the translation glossary",
 			"subtitle_place": "Place a subtitle file",
@@ -100,8 +114,18 @@
 			"title_local": "Create a local title",
 			"title_note": "Add a note",
 			"title_refresh_metadata": "Refresh title details",
-			"title_set": "Correct a title"
-		}
+			"title_set": "Correct a title",
+			"strategy_offer": "Offered a plan for a tracker account",
+			"strategy_decide": "Decided a tracker strategy plan",
+			"strategy_take": "Started a strategy torrent",
+			"strategy_record": "Recorded what a tracker shows",
+			"strategy_site": "Switched the strategy for a site",
+			"strategy_remove": "Removed strategy torrents",
+			"strategy_stop": "Stopped the tracker strategy",
+			"strategy_resume": "Resumed the tracker strategy"
+		},
+		"standing": "Allowed by your standing approval “{{words}}”",
+		"standingOnly": "Standing approval: {{words}}"
 	},
 	"jobs": {
 		"scheduled": "Scheduled",
@@ -119,12 +143,14 @@
 		"translationStopped": "Translation stopped; finished episodes are kept",
 		"notStopped": "Not stopped",
 		"daily": "Every day at {{time}}",
+		"weekly": "Every {{day}} at {{time}}",
 		"everyMinutes_one": "Every minute",
 		"everyMinutes_other": "Every {{count}} minutes",
 		"everyHours_one": "Every hour",
 		"everyHours_other": "Every {{count}} hours",
 		"pluginJob": "{{plugin}}: {{name}}",
 		"kinds": {
+			"film_night_tick": "Check Film Night",
 			"agent": "Assistant task",
 			"nightly": "Nightly tidy-up",
 			"file_download": "File a finished download",
@@ -132,7 +158,9 @@
 			"translate": "Translate subtitles",
 			"translation_sweep": "Check subtitle translations",
 			"follow_tick": "Check followed shows",
-			"follow_refresh": "Refresh followed shows' episodes"
+			"follow_refresh": "Refresh followed shows' episodes",
+			"programme": "Weekly programme",
+			"curator": "Collection curator"
 		}
 	},
 	"inbox": {
@@ -241,6 +269,43 @@
 			"declined": "Declined. Nothing was run.",
 			"expired": "Expired before it was decided. Nothing was run.",
 			"replaced": "Replaced by a newer proposal from the same plugin."
+		},
+		"standing": "Done under your standing approval “{{words}}”"
+	},
+	"strategyPlan": {
+		"approved": "Plan approved",
+		"declined": "Plan declined",
+		"goal": "Goal",
+		"goalRatio": "Ratio {{target}}; now {{now}}",
+		"goalUpload": "{{target}} GB more upload",
+		"gain": "Expected gain (an estimate)",
+		"gainRange": "{{low}} to {{high}} of upload",
+		"stepLine": "{{size}} · free until {{until}} · seed {{hours}} h within {{days}} days",
+		"releaseLine": "{{size}} · its {{hours}} seeding hours are met",
+		"step": {
+			"offered": "offered",
+			"approved": "approved",
+			"unticked": "unticked",
+			"declined": "declined",
+			"used": "used",
+			"cancelled": "cancelled",
+			"expired": "expired",
+			"withdrawn": "withdrawn",
+			"taking": "being used"
+		},
+		"space": "These take {{size}} of the {{room}} left in the budget.",
+		"releaseSpace": "Removing these frees {{size}}. Their files are deleted at once: they were never your media.",
+		"end": "Each torrent downloads in its own folder, one at a time, and is stopped if it may stop being free. When the goal is reached and each has met the site's seeding rule, Reelix offers to remove them.",
+		"releaseEnd": "Only torrents that met their seeding hours are listed.",
+		"approve": "Approve ({{n}})",
+		"remove": "Remove ({{n}})",
+		"decline": "Decline",
+		"state": {
+			"open": "Open",
+			"approved": "Approved. Each step's result is shown above.",
+			"declined": "Declined. Nothing was downloaded.",
+			"withdrawn": "Withdrawn: the strategy was stopped.",
+			"expired": "Expired before it was decided."
 		}
 	}
 }

@@ -6,7 +6,7 @@
  *
  * It sets the owner's language first, so titles, the agent's answers and Inbox questions are in that language.
  * The chat asks the agent for a film (this spends model tokens), which starts the download whose finish brings
- * the subtitle question the Inbox shows. The demo's TMDB has no pictures, so posters are drawn here (a gradient
+ * the subtitle question the Inbox shows; the curator's look and the weekly programme spend one model call each. The demo's TMDB has no pictures, so posters are drawn here (a gradient
  * and the title) and never reach the product. A plugin's screen draws with the system's fonts, not the app's own: for
  * zh on a machine without a CJK font, run with FONTCONFIG_FILE naming a fonts.conf that adds one.
  */
@@ -45,14 +45,16 @@ const FOLLOW = {
 	fr: ["Saison 2 en 4K HDR ou Dolby Vision, audio anglais, sans sous-titres incrustés", "Chaque nouvel épisode en 1080p avec sous-titres chinois"],
 	ru: ["Второй сезон в 4K HDR или Dolby Vision, английская дорожка, без вшитых субтитров", "Каждую новую серию в 1080p с китайскими субтитрами"],
 }[lang];
-const ALL = ["chat", "trends", "library", "title", "following", "downloads", "inbox", "plugins", "trackers"];
+const ALL = ["chat", "trends", "library", "collection", "programme", "title", "following", "downloads", "inbox", "plugins", "trackers"];
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
-/** Poster art by TMDB id: the demo's four titles; anything else gets a neutral card. */
+/** Poster art by TMDB id: the demo's four titles and the films its curator finds missing; anything else gets a neutral card. */
 const ART: Record<string, { title: string; sub: string; a: string; b: string; ink: string }> = {
 	"45745": { title: "SINTEL", sub: "2010", a: "#1d3a4a", b: "#c7772e", ink: "#fbead0" },
 	"872585": { title: "OPPEN­HEIMER", sub: "2023", a: "#2b0f08", b: "#e0662a", ink: "#ffe9c9" },
 	"95396": { title: "SEVERANCE", sub: "2022", a: "#0d2b33", b: "#7fb7b0", ink: "#eef7f4" },
+	"10378": { title: "BIG BUCK­BUNNY", sub: "2008", a: "#23401f", b: "#d9c46a", ink: "#f7f3d8" },
+	"133701": { title: "TEARS­OF STEEL", sub: "2012", a: "#1c2f3f", b: "#8fb4c9", ink: "#eaf3f8" },
 	"209867": { title: "FRIEREN", sub: "Beyond Journey's End", a: "#27406b", b: "#c9b8e8", ink: "#f6f2ff" },
 };
 
@@ -190,6 +192,31 @@ if (await page.locator("#pw").count()) {
 await op("config.set", { path: "language", value: lang });
 await go("/");
 
+/** Waits until the chat's film is filed (the demo's downloads finish in about 30 s). */
+async function filed(): Promise<void> {
+	for (let i = 0; i < 40; i++) {
+		const { titles } = await op<{ titles: unknown[] }>("library.list", {});
+		if (titles.length) return;
+		await page.waitForTimeout(5_000);
+	}
+}
+
+/**
+ * The curator's weekly look and this week's programme, once the film is filed (docs/collection-curator.md,
+ * docs/weekly-programme.md). Both are the real operations and each spends one model call. A programme covers the week
+ * that ended on its day, so the owner's day and time are set to the next full minute: the week then holds what just arrived.
+ */
+async function weekly(): Promise<void> {
+	await filed();
+	if (!(await op<{ looked_at?: string }>("collection.findings", {})).looked_at) await op("collection.check", {});
+	if ((await op<unknown[]>("programme.list", {})).length) return;
+	await page.waitForTimeout(61_000 - (Date.now() % 60_000));
+	const now = new Date();
+	await op("config.set", { path: "schedule.programme_day", value: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][now.getDay()] });
+	await op("config.set", { path: "schedule.programme_at", value: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` });
+	await op("programme.make", {});
+}
+
 const shots: Record<string, () => Promise<void>> = {
 	/** Asks the agent for Sintel and waits for it to finish; this is what starts the demo's download. */
 	async chat() {
@@ -220,14 +247,25 @@ const shots: Record<string, () => Promise<void>> = {
 		await page.locator(".animate-spin").first().waitFor({ state: "detached", timeout: 120_000 }).catch(() => {});
 		await save("trends");
 	},
-	/** Waits until the chat's film is filed (the demo's downloads finish in about 30 s). */
+	/** The film from the chat, under the line that leads to this week's programme. */
 	async library() {
-		for (let i = 0; i < 40; i++) {
-			await go("/library");
-			if (await page.locator('a[href^="/library/"]:not([href="/library/adopt"]):not([href="/library/register"])').count()) break;
-			await page.waitForTimeout(5_000);
-		}
+		await weekly();
+		await go("/library");
+		await page.locator('a[href="/programme"]').first().waitFor({ timeout: 30_000 });
 		await save("library");
+	},
+	/** What the curator noticed about the shelf: the demo's TMDB puts Sintel in a series of three. */
+	async collection() {
+		await weekly();
+		await go("/library?tab=collection");
+		await page.locator("main article, main li").first().waitFor({ timeout: 30_000 }).catch(() => {});
+		await save("collection");
+	},
+	async programme() {
+		await weekly();
+		await go("/programme");
+		await page.locator("main h2").first().waitFor({ timeout: 30_000 }).catch(() => {});
+		await save("programme");
 	},
 	/** A show, for its seasons and episodes (docs/title-page.md). Opened by its address. */
 	async title() {

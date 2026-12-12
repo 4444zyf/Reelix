@@ -1,0 +1,55 @@
+{
+	"name": "Service de reconnaissance vocale",
+	"description": "Transforme votre voix en texte, pour le micro du chat et les messages vocaux Telegram. Il utilise un service qui parle l’API de transcription d’OpenAI : celui d’un fournisseur, ou un serveur à la maison.",
+	"label": "Service de reconnaissance vocale",
+	"settings": {
+		"url": "Adresse du service vocal",
+		"url_help": "Jusqu’à la partie avant /audio/transcriptions, par exemple https://api.openai.com/v1 ou http://whisper:8000/v1. Hors de votre réseau domestique, elle doit être en https. La changer pour un autre site efface la clé.",
+		"listen_model": "Modèle de transcription",
+		"listen_model_help": "Le nom du modèle chez ce service, par exemple whisper-1 ou gpt-4o-mini-transcribe.",
+		"daily_minutes": "Minutes d’écoute par jour",
+		"daily_minutes_help": "0 signifie sans limite."
+	},
+	"secrets": {
+		"api_key": "Clé d’API (un serveur à la maison peut s’en passer)"
+	},
+	"buttons": {
+		"test": "Tester",
+		"status": "Où va l’audio"
+	},
+	"problem": {
+		"not_set_up": "Le service vocal n’est pas configuré : indiquez son adresse et son modèle dans Réglages → Plugins → speech-api.",
+		"bad_url": "L’adresse du service vocal n’est pas une adresse web.",
+		"needs_https": "{{host}} est hors de votre réseau domestique : il faut l’atteindre en https. Changez l’adresse en https://…",
+		"proxy_home": "{{host}} est sur votre réseau domestique, mais un proxy est défini pour speech-api : l’audio quitterait la maison en chemin. Mettez le proxy de speech-api sur aucun dans Réglages → Connexions.",
+		"daily": "Les {{minutes}} minutes d’écoute du jour sont épuisées. Tapez plutôt, ou relevez la limite sur la carte speech-api.",
+		"redirect": "{{host}} a renvoyé l’audio ailleurs ({{to}}). Reelix ne suit pas : l’audio et la clé ne vont qu’à l’adresse que vous avez saisie.",
+		"answered": "{{host}} a répondu {{status}} : {{body}}",
+		"unreadable": "{{host}} a répondu par autre chose qu’une transcription.",
+		"unreachable": "{{host}} ne répond pas : {{error}}",
+		"refused": "{{host}} ne peut plus être joint de façon sûre (https hors de votre réseau domestique, sans proxy à l’intérieur) : rien n’a été envoyé. Vérifiez l’adresse et le proxy de speech-api, puis réessayez.",
+		"key": "Le service vocal a refusé la clé.",
+		"rate_limited": "Le service vocal demande d’attendre : trop de requêtes pour le moment."
+	},
+	"way": {
+		"none": "Pas encore d’adresse : aucun audio ne part nulle part.",
+		"home": "L’audio va directement à {{host}}, sur votre réseau domestique, sans proxy.",
+		"outside": "L’audio va à {{host}} en https, hors de chez vous : ce service reçoit chaque enregistrement, selon ses propres règles."
+	},
+	"today": {
+		"plain": "Aujourd’hui : {{minutes}} minutes écoutées.",
+		"limit": "Aujourd’hui : {{minutes}} minutes écoutées sur {{limit}}."
+	},
+	"test": {
+		"words": "Le service a répondu. Il a entendu : « {{text}} »",
+		"silence": "Le service a répondu (une seconde de silence a été envoyée, il n’a donc entendu aucun mot)."
+	},
+	"checks": {
+		"not_set_up": "Aucun service vocal n’est configuré",
+		"set_up": "Configurer le service vocal",
+		"no_model": "Le modèle de transcription manque",
+		"off": "Le micro du chat et les messages vocaux Telegram sont désactivés. La saisie au clavier marche comme toujours.",
+		"ready": "Prêt à écouter sur {{host}}",
+		"test": "Le tester"
+	}
+}

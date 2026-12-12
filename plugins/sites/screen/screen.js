@@ -14,6 +14,8 @@ const NEAR_DAYS = 7;
 const SIGN_IN = new Set(["no_login", "credentials", "no_answer", "steps", "duplicate"]);
 
 let sites;
+/** The tracker strategy as a whole (docs/tracker-strategy.md §8), or null while it cannot be read. */
+let plan;
 let failed;
 /** Why Visit now or Visit all now was refused: kept apart from reading the status, so a refresh does not hide it. */
 let actionFailed;
@@ -46,6 +48,7 @@ function judge(s) {
 	const needs = [];
 	const warns = [];
 	if (s.question) needs.push(t("reason.question"));
+	if (s.strategy?.tripped) needs.push(t("strategy.tripped", { kind: t(`strategy.trip.${s.strategy.tripped.kind}`) }));
 	if (s.problem && SIGN_IN.has(s.problem.code)) needs.push(s.problem.text);
 	if (st.warned) needs.push(t("reason.warned"));
 	if (typeof st.ratio === "number" && st.ratio < LOW_RATIO) needs.push(t("reason.ratio_low", { ratio: f.ratio(st.ratio), level: f.ratio(LOW_RATIO) }));
@@ -188,6 +191,7 @@ function overview() {
 	const summary = [t("summary.sites", { count: sites.length }), need > 0 && t("summary.need", { count: need }), next && t("summary.next", { when: f.ago(next) })].filter(Boolean).join(" · ");
 	return [
 		h("p", { class: "summary" }, summary),
+		strategyLine(),
 		h(
 			"section",
 			{ class: "rx-section" },
@@ -196,6 +200,82 @@ function overview() {
 		),
 		fine.length > 0 && h("section", { class: "rx-section" }, h("h2", {}, t("fine_title", { count: fine.length })), h("div", { class: "rx-grid" }, ...fine.map((x) => tile(x.s, x.j)))),
 	];
+}
+
+// ------------------------------------------------------------------ improving accounts (docs/tracker-strategy.md §8)
+
+/** The overview's one line: accounts improved, torrents held, space of the budget; Stop. */
+function strategyLine() {
+	if (!plan || (!plan.sites && !plan.torrents)) return undefined;
+	const text = plan.stopped ? t("strategy.stopped_line", { why: t(`strategy.stop_why.${plan.stopped.why}`) }) : t("strategy.line", { accounts: plan.sites, torrents: plan.torrents, used: f.bytes(plan.reserved), budget: f.bytes(plan.budget) });
+	return h("section", { class: "rx-card strategy-line" }, h("div", { class: "rx-card-head" }, h("span", { class: plan.stopped ? "rx-bad" : undefined }, text), !plan.stopped && h("button", { type: "button", class: "rx-button danger", onclick: () => void act("stop", {}) }, t("strategy.stop"))));
+}
+
+const hours = (n) => f.number(Math.floor(n));
+
+/**
+ * A site's "Improving this account": its goal, rule card and switch as they stand, the plan, the torrents held. They are
+ * set in Settings → Services → Improving accounts, as the owner; from here only Plan now and Stop are run.
+ */
+function strategySection(s) {
+	const x = s.strategy;
+	if (!x) return undefined;
+	const head = h("h2", {}, t("strategy.title"));
+	if (!x.verified) return h("section", { class: "rx-section" }, head, h("p", { class: "quiet-line" }, t("strategy.not_verified")));
+	const st = s.stats ?? {};
+	const goal = x.goal
+		? t(x.goal.kind === "ratio" ? "strategy.goal_ratio" : "strategy.goal_upload", { target: x.goal.kind === "ratio" ? f.ratio(x.goal.target) : f.number(x.goal.target), now: x.goal.kind === "ratio" ? f.ratio(st.ratio) : f.bytes(Math.max(0, (st.uploaded ?? 0) - (x.goal.from ?? 0))) })
+		: t("strategy.no_goal");
+	const card = x.card;
+	const draft = x.draft;
+	const fields = card ?? draft;
+	const quotes = fields?.quotes ?? {};
+	const cardFacts = fields
+		? h(
+				"dl",
+				{ class: "facts" },
+				...[
+					["min_seed_hours", t("strategy.card.hours", { hours: fields.min_seed_hours, days: fields.within_days })],
+					["applies", t(`strategy.card.applies_${fields.applies}`)],
+					["fits", t(fields.fits ? "strategy.card.fits_yes" : "strategy.card.fits_no")],
+					["automation", t(`strategy.card.automation_${fields.automation}`)],
+				].map(([k, v]) => h("div", {}, h("dt", {}, v), h("dd", {}, quotes[k] ? h("q", { lang: "" }, quotes[k]) : ""))),
+			)
+		: h("p", { class: "quiet-line" }, t("strategy.card.none"));
+	const rows = x.torrents ?? [];
+	const table = rows.length
+		? h(
+				"div",
+				{ class: "rx-table" },
+				h(
+					"table",
+					{},
+					h("thead", {}, h("tr", {}, ...[t("strategy.col.name"), t("strategy.col.size"), t("strategy.col.state"), t("strategy.col.free_until"), t("strategy.col.hours"), t("strategy.col.uploaded")].map((c) => h("th", { scope: "col" }, c)))),
+					h("tbody", {}, ...rows.map((r) => h("tr", {}, h("td", { class: "name" }, r.name), h("td", {}, f.bytes(r.size)), h("td", {}, t(`strategy.state.${r.state}`), r.stop_wanted && !r.stop_confirmed ? ` · ${t("strategy.stop_pending")}` : ""), h("td", {}, r.free_until && r.state === "downloading" ? f.ago(r.free_until) : "—"), h("td", {}, t("strategy.hours_of", { hours: hours(r.seeded_hours), required: hours(Math.ceil(r.required_hours)) })), h("td", {}, f.bytes(r.uploaded))))),
+				),
+			)
+		: h("p", { class: "quiet-line" }, t("strategy.no_torrents"));
+	const why = x.cardProblem ? t(`strategy.card_problem.${x.cardProblem}`) : undefined;
+	return h(
+		"section",
+		{ class: "rx-section" },
+		head,
+		x.tripped && h("p", { class: "rx-bad" }, t("strategy.tripped", { kind: t(`strategy.trip.${x.tripped.kind}`) })),
+		// The goal, the rule card and the switch are the owner's: a page runs as its plugin, which may not set them.
+		h("p", { class: "advice" }, t("strategy.owner_hint")),
+		h("div", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("strategy.goal_title")), h("span", {}, goal))),
+		h("div", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, card ? t("strategy.card.title_confirmed", { version: card.version, date: f.date(card.confirmed_at) }) : t("strategy.card.title_draft")), draft && card && h("span", { class: "rx-badge warn" }, t("strategy.card.new_draft"))), cardFacts, why && h("p", { class: "advice" }, why)),
+		h(
+			"div",
+			{ class: "rx-card" },
+			h("div", { class: "rx-card-head" }, h("strong", {}, x.on ? t("strategy.on") : t("strategy.off")), h("button", { type: "button", class: "rx-button", disabled: !x.on || !x.goal, onclick: () => void act("plan", { site: s.id }) }, t("strategy.plan_now"))),
+			x.plan && h("p", {}, t("strategy.open_plan")),
+			x.lastPlan && h("p", { class: "advice" }, t("strategy.last_plan", { when: f.ago(x.lastPlan.at), outcome: x.lastPlan.outcome })),
+			plan && h("p", { class: "advice" }, t("strategy.space", { used: f.bytes(plan.reserved), budget: f.bytes(plan.budget) })),
+			h("p", { class: "advice" }, t("strategy.risks")),
+		),
+		table,
+	);
 }
 
 // ------------------------------------------------------------------ a site's page
@@ -215,7 +295,7 @@ function sitePage(host) {
 		named = s.id;
 		reelix.go(s.id, { title: s.site, replace: true });
 	}
-	reelix.actions([...(s.problem?.code === "duplicate" ? [] : [{ id: "visit", label: s.visiting ? t("state.visiting") : s.queued ? t("state.queued") : t("visit_now"), primary: true, busy: s.visiting || s.queued }]), ...(s.question ? [{ id: "question", label: t("open_question"), open: "inbox" }] : [])]);
+	reelix.actions([...(s.problem?.code === "duplicate" ? [] : [{ id: "visit", label: s.visiting ? t("state.visiting") : s.queued ? t("state.queued") : t("visit_now"), primary: true, busy: s.visiting || s.queued }]), ...(s.question ? [{ id: "question", label: t("open_question"), open: "inbox" }] : []), ...(s.strategy?.plan ? [{ id: "plan", label: t("strategy.to_inbox"), open: "inbox" }] : [])]);
 	const j = judge(s);
 	const st = s.stats ?? {};
 	const ch = s.change ?? {};
@@ -246,6 +326,7 @@ function sitePage(host) {
 		(j.needs.length > 0 || j.warns.length > 0) &&
 			h("section", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("what_is_wrong")), badge(s, j)), h("ul", { class: "reasons" }, ...[...j.needs, ...j.warns].map((r) => h("li", {}, r))), s.problem?.detail && h("p", { class: "advice" }, s.problem.detail), advice(s) && h("p", {}, advice(s))),
 		h("section", { class: "rx-section site-figures" }, h("h2", {}, t("figures_title")), ch.since && h("p", {}, t("since", { date: f.date(ch.since) })), h("div", { class: "rx-grid" }, ...figures)),
+		strategySection(s),
 		h("section", { class: "rx-section" }, h("h2", {}, t("account_title")), h("p", {}, t("switches_hint")), h("dl", { class: "facts" }, ...facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
 		h(
 			"section",
@@ -304,6 +385,7 @@ async function load() {
 		const { output } = await reelix.run("status");
 		if (request !== statusRequest) return;
 		sites = output.sites ?? [];
+		plan = output.strategy ?? null;
 		failed = undefined;
 	} catch (e) {
 		if (request !== statusRequest) return;

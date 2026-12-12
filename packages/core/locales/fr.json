@@ -30,7 +30,11 @@
 		"downloaderUnreachableBody": "Depuis plus d’une heure : {{error}}",
 		"downloaderBack": "{{name}} est de nouveau joignable.",
 		"removedTitle": "Un téléchargement a été supprimé hors de Reelix",
-		"removedBody": "{{name}} a été supprimé de {{downloader}} avant d’être classé."
+		"removedBody": "{{name}} a été supprimé de {{downloader}} avant d’être classé.",
+		"mcpFilingTitle": "Un téléchargement lancé par {{client}} doit être classé à la main",
+		"mcpFilingBody": "{{name}} est terminé, mais Reelix n’a pas pu le classer par code : {{problems}}\n\nUn autre agent ({{client}}) l’a lancé : aucune tâche de fond n’a donc été démarrée pour lui. Demandez à l’assistant, dans la conversation, de le classer.",
+		"mcpStalledTitle": "Un téléchargement lancé par {{client}} est bloqué",
+		"mcpStalledBody": "{{name}} n’a pas progressé depuis {{hours}} heures. Un autre agent ({{client}}) l’a lancé : Reelix n’a donc pas cherché de remplacement de lui-même. Demandez à l’assistant, dans la conversation, de le remplacer ou de le supprimer."
 	},
 	"jobs": {
 		"capTitle": "Plafond de dépenses en arrière-plan atteint",
@@ -217,7 +221,10 @@
 		"approved_one": "Approuvé : {{done}} étape faite sur {{count}}",
 		"approved_many": "Approuvé : {{done}} étapes faites sur {{count}}",
 		"approved_other": "Approuvé : {{done}} étapes faites sur {{count}}",
-		"changed": "Ignorée : cela a changé depuis la proposition. Maintenant : {{now}}"
+		"changed": "Ignorée : cela a changé depuis la proposition. Maintenant : {{now}}",
+		"covered_one": "{{count}} étape a déjà été faite sous une autorisation permanente.",
+		"covered_many": "{{count}} d’étapes ont déjà été faites sous une autorisation permanente.",
+		"covered_other": "{{count}} étapes ont déjà été faites sous une autorisation permanente."
 	},
 	"limits": {
 		"tokens": "{{n}} jetons",
@@ -234,5 +241,348 @@
 		"adopted": "Il est enregistré dans {{where}}. Reelix ne peut pas le classer depuis là : déplacez-le d'abord dans {{downloader}}.",
 		"filing": "Les fichiers sont dans {{where}}. Déplacez le transfert dans le dossier de téléchargement depuis le client, puis classez-le à nouveau.",
 		"scan": "Les fichiers sont dans {{where}} ; {{downloader}} les a dans {{theirs}}. Déplacez d'abord le transfert dans le dossier de téléchargement depuis {{downloader}}."
+	},
+	"standing": {
+		"refused": {
+			"unknown": "Reelix n’a pas enregistré ce torrent",
+			"gone": "il n’est plus dans le client de téléchargement",
+			"strategy": "il relève de la stratégie de trackers",
+			"seeding": "le client ne dit pas depuis combien de temps il est partagé",
+			"ratio": "le client ne donne pas son ratio",
+			"metadata": "ses fichiers ne sont pas encore connus",
+			"unreadable": "lecture impossible : {{error}}"
+		},
+		"say": {
+			"openData": "Le plugin **{{plugin}}** peut **retirer un torrent et supprimer ses fichiers** quand tout ceci est vrai :",
+			"openKeep": "Le plugin **{{plugin}}** peut **retirer un torrent du client de téléchargement ; ses fichiers restent sur le disque** quand tout ceci est vrai :",
+			"openAny": "Le plugin **{{plugin}}** peut **retirer du client de téléchargement tout torrent enregistré par Reelix ; ses fichiers restent sur le disque**.",
+			"and": " ; ",
+			"stop": ".",
+			"extras": "Les autres fichiers du torrent (échantillons, bonus) sont supprimés avec lui.",
+			"limits_one": "Au plus **{{count}} torrent par jour** et **{{size}} par jour**.",
+			"limits_many": "Au plus **{{count}} de torrents par jour** et **{{size}} par jour**.",
+			"limits_other": "Au plus **{{count}} torrents par jour** et **{{size}} par jour**.",
+			"until": "Jusqu’au **{{date}}**.",
+			"filed": {
+				"yes": "tout ce que Reelix en a classé **est toujours dans la bibliothèque**",
+				"no": "une partie de ce que Reelix en a classé **n’est plus dans la bibliothèque**"
+			},
+			"seeding_days": {
+				"ge_one": "il est partagé depuis **{{count}} jour ou plus**",
+				"ge_many": "il est partagé depuis **{{count}} de jours ou plus**",
+				"ge_other": "il est partagé depuis **{{count}} jours ou plus**",
+				"le_one": "il est partagé depuis **{{count}} jour au plus**",
+				"le_many": "il est partagé depuis **{{count}} de jours au plus**",
+				"le_other": "il est partagé depuis **{{count}} jours au plus**",
+				"eq_one": "il est partagé depuis **exactement {{count}} jour**",
+				"eq_many": "il est partagé depuis **exactement {{count}} de jours**",
+				"eq_other": "il est partagé depuis **exactement {{count}} jours**"
+			},
+			"ratio": {
+				"ge": "son ratio est **d’au moins {{value}}**",
+				"le": "son ratio est **d’au plus {{value}}**",
+				"eq": "son ratio est **exactement {{value}}**"
+			},
+			"bytes": {
+				"ge": "il fait **{{size}} ou plus**",
+				"le": "il fait **{{size}} ou moins**",
+				"eq": "il fait **exactement {{size}}**"
+			}
+		},
+		"notice": {
+			"approvedTitle": "Autorisation permanente en vigueur : {{words}}",
+			"approvedBody": "{{restatement}}\n\nVous pouvez la suspendre ou la révoquer à tout moment dans Réglages → Autorisations permanentes.",
+			"firstUseTitle": "Première utilisation de votre autorisation permanente : {{words}}",
+			"firstUseBody": "{{plugin}} l’a utilisée pour la première fois. Désormais ses utilisations figurent dans Activité et dans le résumé du matin, sans notification à chaque fois.\n\n{{restatement}}",
+			"limitTitle": "Autorisation permanente à sa limite du jour : {{words}}",
+			"limitBody": "La limite du jour de {{max}} torrents ou {{size}} est atteinte. Les étapes suivantes attendent votre décision sur la carte de la proposition ; la limite repart à minuit.",
+			"failuresTitle": "Autorisation permanente suspendue : {{words}}",
+			"failuresBody": "Deux utilisations de suite ont échoué ou ont un résultat inconnu : elle a été suspendue. Consultez Activité, puis reprenez-la dans Réglages → Autorisations permanentes si tout va bien.",
+			"pluginChangedTitle": "Autorisation permanente suspendue : {{words}}",
+			"pluginChangedBody": "Le plugin {{plugin}} a été mis à jour ou ses fichiers ont changé : le code auquel vous avez fait confiance n’est plus celui qui tourne. Reprenez-la dans Réglages → Autorisations permanentes si vous faites confiance à la nouvelle version."
+		},
+		"nightly": "Autorisations permanentes : {{rules}}.",
+		"nightlyRule_one": "{{words}} : {{count}} torrent retiré, {{size}}",
+		"nightlyRule_many": "{{words}} : {{count}} de torrents retirés, {{size}}",
+		"nightlyRule_other": "{{words}} : {{count}} torrents retirés, {{size}}",
+		"approveQuestion": "Approuver cette autorisation permanente ?\n\n{{restatement}}\n\n{{matches}}",
+		"matches_one": "Aujourd’hui, elle autoriserait {{count}} torrent, {{size}}.",
+		"matches_many": "Aujourd’hui, elle autoriserait {{count}} de torrents, {{size}}.",
+		"matches_other": "Aujourd’hui, elle autoriserait {{count}} torrents, {{size}}.",
+		"noMatches": "Aujourd’hui, elle n’autoriserait aucun des torrents du client de téléchargement."
+	},
+	"programme": {
+		"plainHeadline": "Le programme : la semaine du {{date}}",
+		"quiet": "Une semaine calme",
+		"digest": {
+			"arrived_one": "Arrivé : {{count}} titre",
+			"arrived_many": "Arrivés : {{count}} de titres",
+			"arrived_other": "Arrivés : {{count}} titres",
+			"airs": "{{day}} : {{name}} {{episode}}",
+			"pick": "Pour vous : {{name}}",
+			"leaving_one": "Quitte la corbeille à partir du {{date}} : {{count}} fichier, environ {{size}}",
+			"leaving_many": "Quittent la corbeille à partir du {{date}} : {{count}} de fichiers, environ {{size}}",
+			"leaving_other": "Quittent la corbeille à partir du {{date}} : {{count}} fichiers, environ {{size}}",
+			"trackers_one": "Comptes de trackers : {{count}} a besoin de vous",
+			"trackers_many": "Comptes de trackers : {{count}} ont besoin de vous",
+			"trackers_other": "Comptes de trackers : {{count}} ont besoin de vous",
+			"collection_one": "Collection : {{count}} nouveauté",
+			"collection_many": "Collection : {{count}} nouveautés",
+			"collection_other": "Collection : {{count}} nouveautés"
+		}
+	},
+	"watch": {
+		"nothing": "Rien n'est en lecture pour les personnes dont le visionnage compte.",
+		"unavailable": "Impossible de lire ce qui est en lecture : {{note}}",
+		"usage": "Demandez avec /watch et une question, par exemple : /watch qui est-ce ?\nPour dire où vous en êtes : /watch at 1:02:30 qui est-ce ?\nSi plusieurs choses sont en lecture, mettez d'abord le numéro : /watch 2 qui est-ce ?\nPour faire les résumés manquants des épisodes précédents : /watch summarise",
+		"notFiled": "en lecture, mais pas un titre classé par Reelix",
+		"cannotAsk": "Ce n'est pas un titre classé par Reelix : on ne peut pas poser de question dessus.",
+		"several": "Plusieurs choses sont en lecture. Mettez d'abord le numéro : /watch 2 votre question",
+		"confirm": "Le lecteur a indiqué {{position}} il y a {{minutes}} min. Toujours là ? Envoyez /watch at {{position}} {{question}} (ou une heure plus tôt).",
+		"confirmNever": "Le lecteur n'a indiqué aucune position. Envoyez /watch at 1:02:30 {{question}} avec l'endroit où vous en êtes.",
+		"cut": "(réponse tirée de ce qui a été dit jusqu'à {{position}})",
+		"noDialogue": "Aucun dialogue n'a pu être lu ({{why}}) : cela vient des épisodes précédents seulement.",
+		"nothingToAnswer": "Il n'y a rien pour répondre : {{why}}.",
+		"as": "{{actor}} dans le rôle de {{character}}",
+		"missing": "{{n}} épisode(s) précédent(s) pas encore résumé(s) (environ {{tokens}} jetons). Envoyez /watch summarise pour les faire.",
+		"summariseMovie": "Les résumés sont pour les séries ; un film est répondu à partir de ses propres dialogues.",
+		"summariseStarted": "Les résumés manquants de {{name}} avant S{{season}}E{{episode}} se font en arrière-plan. Redemandez dans quelques minutes.",
+		"failed": "Impossible de répondre : {{message}}",
+		"jobTitle": "Résumés d'épisodes : {{name}}",
+		"limitTitle": "Résumés d'épisodes arrêtés à la limite du jour",
+		"limitBody": "{{made}} résumés de {{name}} ont été faits et il en reste {{left}} : la limite d'arrière-plan du jour ({{cap}}) est atteinte. Relancez-les demain."
+	},
+	"voice": {
+		"noService": "Les messages vocaux demandent un service de reconnaissance vocale : configurez-le dans Réglages → Plugins → speech-api, puis choisissez-le dans Réglages → Modèles.",
+		"tooLong": "L’enregistrement est trop long : {{seconds}} secondes au plus.",
+		"heard": "Entendu : {{text}}",
+		"send": "Envoyer",
+		"discard": "Annuler",
+		"nothingHeard": "Aucun mot n’a été entendu. Redites-le, ou tapez-le.",
+		"failed": "Le message vocal n’a pas pu être transcrit : {{message}} Tapez-le plutôt.",
+		"unreadable": "Ce message vocal n’a pas pu être lu : {{message}}"
+	},
+	"film_night": {
+		"indexersMissing": "vérification impossible : {{failed}} sites sur {{total}} n’ont pas répondu",
+		"indexersNone": "vérification impossible : aucun indexeur configuré",
+		"indexersError": "vérification impossible : {{error}}",
+		"overMinutes": "plus de {{minutes}} minutes",
+		"missingRuntime": "durée absente de TMDB",
+		"excludedGenre": "genre {{genre}}",
+		"whyCancelled": "annulé",
+		"whyOwnerCancelled": "annulé par le propriétaire",
+		"whyOwned": "déjà dans la bibliothèque",
+		"whyOutOfTime": "délai dépassé",
+		"whyCap": "délai dépassé : la limite quotidienne a bloqué la tâche",
+		"whyNoDownload": "la tâche s’est terminée sans téléchargement",
+		"whyTooSlow": "trop lent pour finir une heure avant la soirée",
+		"whyEnded": "la soirée est terminée",
+		"whyExpiredDraft": "brouillon resté fermé pendant 7 jours",
+		"whyDownload": {
+			"stalled": "le téléchargement est bloqué",
+			"gone": "le téléchargement est introuvable",
+			"needs_agent": "le téléchargement demande une intervention",
+			"removed": "le téléchargement a été supprimé"
+		},
+		"jobTitle": "Soirée film : récupérer {{name}}",
+		"decidedTitle": "Soirée film : {{name}} l'emporte",
+		"decidedBody": "{{name}} l'emporte : {{ticks}} bulletins sur {{ballots}} l'ont coché. Reelix le prépare.",
+		"nobodyVoted": "Personne n'a voté ; j'ai pris mon premier choix. Reelix le prépare.",
+		"allVotedTitle": "Soirée film : tout le monde a voté",
+		"allVotedBody": "Tous les bulletins sont là. Le vote reste ouvert jusqu'à son échéance, les votes peuvent donc encore changer ; fermez-le maintenant si vous voulez.",
+		"closeNow": "Fermer maintenant",
+		"fellBackTitle": "Soirée film : {{name}} à la place",
+		"fellBackBody": "{{from}} ne peut pas être prêt à temps ({{why}}). {{to}} prend sa place.",
+		"downloadKept": "Le téléchargement déjà lancé pour le premier film est laissé tel quel.",
+		"nothingWhy": "Aucun film ne peut être prêt à temps.",
+		"nothingTitle": "Soirée film : rien ne sera prêt",
+		"nothingBody": "{{name}} ne peut pas être prêt ({{why}}), et aucun autre film du vote ne peut l'être à temps. Choisissez dans la bibliothèque, ou continuez dans le chat.",
+		"capTitle": "Soirée film : arrêtée par la limite quotidienne",
+		"capBody": "La tâche pour récupérer {{name}} a attendu à la limite du jour pour le travail en arrière-plan ({{limit}}) jusqu'à ce qu'il soit trop tard. La limite n'a pas été contournée.",
+		"readyTitle": "Soirée film : {{name}} est prêt",
+		"readySubtitle": "{{name}} est dans la bibliothèque, avec des sous-titres dans votre langue.",
+		"readyNoSubtitle": "{{name}} est dans la bibliothèque. Pas encore de sous-titres dans votre langue.",
+		"subtitleTitle": "Soirée film : sous-titres de {{name}}",
+		"subtitleBody": "Des sous-titres dans votre langue sont maintenant là pour {{name}}.",
+		"approveTitle": "Soirée film : votre décision",
+		"decision": {
+			"vote": "Enregistrer votre propre vote pour la soirée film {{id}} : films {{ticks}}.",
+			"close": "Fermer maintenant le vote de la soirée film {{id}} et désigner le gagnant.",
+			"cancel": "Annuler la soirée film {{id}} : ses invitations cessent de fonctionner.",
+			"remove_ballot": "Effacer le bulletin {{number}} de la soirée film {{id}}."
+		}
+	},
+	"mcp": {
+		"approvalTitle": "{{client}} (un autre agent) demande à supprimer un téléchargement",
+		"revoked": "Le propriétaire a révoqué l’accès de ce client.",
+		"askDisabled": "Ce client ne peut plus interroger l’assistant.",
+		"deadline": "La demande a utilisé ses 10 minutes de travail.",
+		"backgroundCap": "La limite quotidienne de Reelix pour les tâches de fond est atteinte.",
+		"clientCap": "Ce client a atteint sa limite quotidienne d’utilisation du modèle.",
+		"interrupted": "L’exécution a été interrompue.",
+		"unanswered": "Le propriétaire n’a pas répondu dans les 24 heures.",
+		"declined": "Le propriétaire a refusé.",
+		"askCap": "Ce client a atteint sa limite quotidienne de demandes ({{limit}}).",
+		"toolCap": "Cette demande a utilisé ses {{limit}} appels d’outils.",
+		"runDownloadCap": "Cette demande a lancé ses {{limit}} téléchargements.",
+		"dayDownloadCap": "Ce client a lancé ses {{limit}} téléchargements pour aujourd’hui."
+	},
+	"strategy": {
+		"held": "Ce torrent appartient à la stratégie de trackers : ce n'est jamais un média, Reelix ne l'adopte, ne le classe, ne le met en pause, ne le reprend ni ne le supprime comme un téléchargement. Voyez-le sur la page Comptes de trackers.",
+		"folder": {
+			"outsideMedia": "Le dossier de la stratégie {{folder}} doit être un dossier dans le dossier des médias {{root}}.",
+			"clash": "Le dossier de la stratégie {{folder}} doit être séparé du dossier de téléchargement et de chaque dossier de la bibliothèque ; il rencontre {{other}}."
+		},
+		"refused": {
+			"onlyPlugin": "{{op}} n'est utilisé que par le plugin Comptes de trackers.",
+			"webOnly": "Un plan de la stratégie de trackers est décidé par le propriétaire dans l'application web uniquement, dans sa carte de la boîte de réception.",
+			"switchOn": "Seul le propriétaire active la stratégie pour un site, dans Réglages → Services → Améliorer les comptes.",
+			"site": "Donnez le site par son origine, par exemple https://tracker.example.",
+			"noPlan": "Il n'y a pas de plan de stratégie {{id}}.",
+			"noStep": "Il n'y a pas d'étape de stratégie {{id}}.",
+			"notHeld": "La stratégie ne détient pas ce torrent.",
+			"early": "{{name}} a partagé {{hours}} de ses {{required}} heures (règle du site : {{min}} heures dans les {{days}} jours après la fin). Le supprimer maintenant peut compter comme un Hit-and-Run ; confirmez la suppression anticipée pour le faire quand même.",
+			"limitNotSet": "{{downloader}} n'a pas confirmé la limite d'envoi, donc le torrent n'a pas démarré.",
+			"otherDownloader": "Ce torrent est dans le client « {{downloader}} », pas dans le client actif.",
+			"vanished": "{{downloader}} a accepté le torrent, mais il a disparu.",
+			"off": "La stratégie de trackers est désactivée tant que le propriétaire n'a pas réglé {{missing}} (Réglages → Services → Améliorer les comptes).",
+			"stopped": "La stratégie de trackers est arrêtée ({{why}}). Seul le propriétaire la reprend.",
+			"siteOff": "La stratégie est désactivée pour {{site}}.",
+			"openPlan": "Ce site a déjà un plan ouvert.",
+			"daily": "Ce site a eu un plan dans les dernières 24 heures : un par jour au plus.",
+			"downloading": "Un torrent de la stratégie se télécharge : un à la fois.",
+			"steps": "Un plan compte de 1 à {{max}} torrents.",
+			"full": "Le budget ou le nombre de torrents est épuisé : libérez d'abord des torrents.",
+			"untimed": "Torrent {{n}} : sa promotion n'a pas de fin indiquée, ce que cette version refuse.",
+			"endsSoon": "Torrent {{n}} : sa promotion finit dans moins de 24 heures.",
+			"torrentId": "Torrent {{n}} : son identifiant n'est pas celui d'un torrent du site, ou il figure deux fois.",
+			"size": "Torrent {{n}} : sa taille n'est pas un nombre d'octets.",
+			"tooLarge": "Le torrent {{n}} fait {{size}}, plus que les {{room}} restants du budget.",
+			"rule": "Torrent {{n}} : la règle de partage manque ou n'est pas confirmée.",
+			"cannotReach": "Le torrent {{n}} ne pourrait pas partager les {{required}} heures que garde Reelix dans les {{days}} jours de la règle.",
+			"alreadyHeld": "Le torrent {{n}} est déjà détenu par la stratégie.",
+			"decided": "Ce plan est déjà {{state}}.",
+			"budget": "Ces torrents prennent {{size}}, mais il ne reste que {{room}} du budget.",
+			"maxTorrents": "Au plus {{max}} torrents peuvent être détenus ; {{held}} sont détenus ou approuvés.",
+			"used": "Cette étape a déjà servi : chacune sert une fois.",
+			"expired": "Cette étape a expiré.",
+			"notApproved": "Cette étape n'est pas approuvée.",
+			"cardChanged": "La carte de règles du site a changé depuis le plan.",
+			"notFree": "La page du torrent ne dit plus qu'il est gratuit.",
+			"earlierEnd": "La promotion finit maintenant plus tôt qu'à l'approbation, ou sa fin ne se lit pas.",
+			"largerSeen": "La page affiche maintenant une taille plus grande que celle approuvée, ou aucune.",
+			"hnrNew": "Le torrent porte maintenant une marque Hit-and-Run qu'il n'avait pas.",
+			"noUploadLimit": "{{downloader}} ne sait pas limiter la vitesse d'envoi, et une limite est réglée.",
+			"noTorrent": "Le site n'a pas donné le fichier .torrent.",
+			"largerTorrent": "Le .torrent fait {{size}}, plus que les {{approved}} approuvés.",
+			"freeUnknown": "L'espace libre de {{folder}} ne peut pas être mesuré.",
+			"disk": "{{free}} sont libres dans le dossier ; après {{size}}, il resterait moins de {{keep}}.",
+			"isMedia": "Ce torrent est un des téléchargements du propriétaire.",
+			"wrongFolder": "{{downloader}} a placé le torrent dans {{where}}, pas dans {{folder}} ; il a été retiré sans ses fichiers.",
+			"stoppedMeanwhile": "La stratégie a été arrêtée pendant l'ajout du torrent ; il a été retiré.",
+			"removeOutside": "{{name}} n'est pas dans le dossier de la stratégie avec la marque de la stratégie : Reelix ne supprime pas ses fichiers.",
+			"pathMap": "{{folder}} n'est pas dans la correspondance de chemins de {{downloader}} : Reelix ne peut pas lui dire où enregistrer.",
+			"wrongFolderKept": "{{downloader}} a placé le torrent dans {{where}}, pas dans {{folder}}, et il n'a pas pu être retiré. Son enregistrement est conservé et ses fichiers ne sont pas touchés : retirez-le dans {{downloader}}.",
+			"notPaused": "{{downloader}} n'a pas ajouté le torrent en pause. Il a été arrêté et Reelix ne le démarre jamais ; son enregistrement est conservé.",
+			"stoppedStarting": "La stratégie a été arrêtée pendant le démarrage du torrent. Il a été arrêté de nouveau et son enregistrement est conservé.",
+			"adding": "{{name}} est encore en cours d'ajout. Reelix le compare avec le client de téléchargement dans les {{minutes}} minutes ; supprimez-le ensuite.",
+			"pauseSeeding": "Seul le propriétaire met en pause les torrents terminés de la stratégie, dans Réglages → Services → Améliorer les comptes."
+		},
+		"stopWhy": {
+			"owner": "le propriétaire l'a arrêtée",
+			"assistant": "l'assistant l'a arrêtée",
+			"disk": "le dossier de la stratégie est passé sous l'espace libre à garder",
+			"unreachable": "le client n'a pas répondu pendant 15 minutes alors qu'un torrent se téléchargeait",
+			"missing": "un torrent détenu a disparu du client",
+			"misplaced": "un torrent détenu a été déplacé hors du dossier de la stratégie",
+			"unmarked": "un torrent détenu a perdu sa marque reelix-strategy",
+			"downloader_changed": "le client actif a changé",
+			"not_free": "sa page ne disait plus qu'il était gratuit",
+			"ending": "il se téléchargeait encore 30 minutes avant la fin de sa gratuité",
+			"slow": "il ne finirait pas dans la moitié de son temps gratuit",
+			"tripwire": "le déclencheur du site",
+			"interrupted": "son ajout a été interrompu par un redémarrage",
+			"failed": "son ajout a échoué"
+		},
+		"state": {
+			"adding": "en cours d'ajout",
+			"downloading": "en téléchargement",
+			"stopped": "arrêté",
+			"seeding": "en partage",
+			"missing": "disparu",
+			"removed": "supprimé"
+		},
+		"planState": {
+			"open": "ouvert",
+			"approved": "approuvé",
+			"declined": "refusé",
+			"withdrawn": "retiré",
+			"expired": "expiré"
+		},
+		"plan": {
+			"title": "{{site}} : un plan pour partager des torrents gratuits",
+			"body": "Reelix a trouvé sur {{site}} des torrents gratuits qui valent d'être partagés (torrents : {{n}}, {{size}} ; il reste {{room}} du budget). Approuvez-les ou décochez-les dans l'application web."
+		},
+		"release": {
+			"title": "Libérer des torrents partagés ({{n}})",
+			"body": {
+				"goal": "L'objectif du compte est atteint. Ces torrents ont rempli leurs heures de partage : les supprimer libère {{size}}.",
+				"idle": "Ces torrents ont rempli leurs heures il y a longtemps et n'ont rien envoyé depuis une semaine : les supprimer libère {{size}}."
+			}
+		},
+		"outcome": {
+			"already": "Le client l'avait déjà ; rien n'a été changé.",
+			"started": "Un torrent de la stratégie a commencé à se télécharger.",
+			"removed": "Supprimé avec ses fichiers.",
+			"notReleasable": "Non supprimé : ses heures de partage ne sont plus remplies."
+		},
+		"trip": {
+			"downloaded": "Le déclencheur a arrêté {{site}} : le volume téléchargé du compte est passé de {{before}} à {{after}} pendant que la stratégie était active.",
+			"warned": "Le déclencheur a arrêté {{site}} : le compte a reçu un avertissement.",
+			"hnr": "Le déclencheur a arrêté {{site}} : son nombre de H&R est passé de {{before}} à {{after}}."
+		},
+		"report": {
+			"torrent": "{{name}} : {{state}}, {{hours}} heures sur {{required}} ; {{stop}}",
+			"stopped": "arrêté",
+			"stopPending": "arrêt pas encore effectif",
+			"seeding": "continue de partager",
+			"none": "Aucun torrent n'est détenu.",
+			"space": "Espace occupé : {{space}}.",
+			"todo": "Rien n'a été supprimé. Les torrents terminés continuent de partager. Dans Réglages → Services → Améliorer les comptes, vous pouvez supprimer des torrents et reprendre une fois la cause réglée."
+		},
+		"notice": {
+			"stop": {
+				"title": "La stratégie de trackers s'est arrêtée"
+			},
+			"trip": {
+				"title": "Stratégie de trackers : {{site}} désactivé"
+			},
+			"stopped": {
+				"title": "Un téléchargement de la stratégie a été arrêté",
+				"body": "{{name}} a été arrêté parce que {{why}}. Reelix ne le relance jamais : supprimez-le dans Réglages → Services → Améliorer les comptes, ou laissez-le."
+			},
+			"stopFailing": {
+				"title": "Un torrent de la stratégie ne s'arrête pas",
+				"body": "{{name}} devrait s'arrêter, mais {{downloader}} le montre encore actif. Reelix continue de demander ; arrêtez-le dans {{downloader}} si vous le pouvez."
+			},
+			"deadline": {
+				"title": "Un torrent de la stratégie risque de ne pas remplir ses heures",
+				"body": "{{name}} a partagé {{hours}} heures sur {{required}} et l'échéance du site est {{when}}. Gardez le client en marche."
+			},
+			"stranger": {
+				"title": "Un torrent avec la marque de la stratégie",
+				"body": "{{name}} dans {{downloader}} porte la marque reelix-strategy, mais Reelix n'en a aucune trace. Il n'y touche pas."
+			},
+			"unsure": {
+				"title": "Un torrent de la stratégie a peut-être été ajouté",
+				"body": "Reelix n'a pas pu savoir si {{downloader}} a pris {{name}}. Sa place dans le budget est conservée et aucun autre torrent de la stratégie ne démarre pendant que Reelix vérifie de nouveau, jusqu'à {{minutes}} minutes. S'il apparaît, il reste arrêté et vous êtes prévenu."
+			}
+		}
+	},
+	"download": {
+		"removePreview": {
+			"keepFiles": "Retirer le torrent {{torrent}} du client de téléchargement ; ses fichiers restent sur le disque",
+			"deleteFiles": "Retirer le torrent {{torrent}} et supprimer ses fichiers"
+		}
 	}
 }

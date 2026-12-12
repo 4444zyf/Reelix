@@ -22,6 +22,7 @@ export type QbTorrent = {
 	eta: number;
 	ratio: number;
 	seeding_time?: number;
+	uploaded?: number;
 	[k: string]: unknown;
 };
 
@@ -214,6 +215,16 @@ export class QbClient {
 	/** Adds to the tags a torrent has; the others stay. */
 	async addTags(hashes: string[], tags: string[], signal?: AbortSignal): Promise<void> {
 		await this.req("torrents/addTags", { form: { hashes: hashes.join("|"), tags: tags.join(",") }, signal });
+	}
+
+	/** Per torrent, in bytes per second; 0 removes the cap. */
+	async setUploadLimit(hashes: string[], limit: number, signal?: AbortSignal): Promise<void> {
+		await this.req("torrents/setUploadLimit", { form: { hashes: hashes.join("|"), limit: String(limit) }, signal });
+	}
+
+	/** Each torrent's upload cap, by hash, in bytes per second; 0 or below is none. */
+	async uploadLimit(hashes: string[], signal?: AbortSignal): Promise<Record<string, number>> {
+		return JSON.parse(text(await this.req("torrents/uploadLimit", { form: { hashes: hashes.join("|") }, signal }))) as Record<string, number>;
 	}
 
 	async setFilePriority(hash: string, indexes: number[], priority: number, signal?: AbortSignal): Promise<void> {

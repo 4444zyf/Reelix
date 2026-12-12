@@ -207,9 +207,9 @@ Asked by the owner on 2026-12-06: "make sure that the sites maintaining could be
 - **Every change is in Activity** as the operation that made it, with who asked (the owner in chat, in Telegram, or at the terminal).
 - **Skill.** The plugin's tools description and the `setup-and-doctor` skill say how: add, then ask for the login with the secret field, then "Visit now" to check it works.
 
-### 2.6 Not in this document
+### 2.6 Improving accounts
 
-Downloading to raise the ratio, choosing freeleech torrents and managing seeding time against H&R. sites.md leaves them to a design of their own, and so does this one. The site's page is where their figures would later show.
+Downloading to raise the ratio, choosing free torrents and managing seeding time against H&R are designed in [tracker-strategy.md](tracker-strategy.md). On this page: the overview's line "Improving N accounts · M torrents · used of budget" with **Stop**, and a site's section "Improving this account" (the goal, the rule card with its quotes and the switch as they stand, Plan now, the open plan as a button to the Inbox, the torrents held). A site the tripwire stopped is among "Needs you". Setting the goal, reading and confirming the rule card, the site's switch, the limits, Stop with "also pause seeding", Resume and removal by hand are in Settings → Services → Improving accounts: a page runs its plugin's operations as the plugin, and the registry refuses a plugin every `admin` operation, so the owner's controls are in the web app itself, which runs them as the owner.
 
 ## 3. Mock-ups
 

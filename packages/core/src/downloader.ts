@@ -15,11 +15,14 @@ export type Downloader = Provider<typeof DOWNLOADER>;
 /** Reelix's own marks on a transfer: it looks after it, and it has been filed. */
 export const MARK = "reelix";
 export const MARK_FILED = "reelix-filed";
+/** The tracker strategy's own torrents (docs/tracker-strategy.md): never in `downloads`, never a standing approval's (docs/standing-approvals.md §7). */
+export const MARK_STRATEGY = "reelix-strategy";
+
+/** A downloader by its id, active or not, or nothing when it is not running (or no server runs the plugins). */
+export const downloaderById = (app: Reelix, id: string): Downloader | undefined => (app.plugins ? app.seams.provider(DOWNLOADER, id) : undefined);
 
 /** The active downloader, or nothing when it is not running (or no server runs the plugins). */
-export function activeDownloader(app: Reelix): Downloader | undefined {
-	return app.plugins ? app.seams.provider(DOWNLOADER, app.config.downloader) : undefined;
-}
+export const activeDownloader = (app: Reelix): Downloader | undefined => downloaderById(app, app.config.downloader);
 
 /** The active downloader. When it is not running, a clear error; Reelix never switches to another by itself. */
 export function downloader(app: Reelix): Downloader {

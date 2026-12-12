@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startPlugins } from "@reelix/plugin-testing";
@@ -35,4 +36,21 @@ export function insertTitle(app: Reelix, t: { id: string; kind: "movie" | "tv"; 
 	app.db
 		.prepare("INSERT INTO titles (id, kind, tmdb_id, media_class, name, original_name, folder_name, year, runtime_min, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))")
 		.run(t.id, t.kind, t.tmdb_id ?? null, t.media_class ?? (t.kind === "movie" ? "movie" : "show"), t.name, t.folder_name ?? t.name, t.folder_name ?? t.name, t.year ?? null, t.runtime_min ?? null);
+}
+
+/** Remove tables from recent migrations when a fixture rewinds a new database to before them. */
+export function dropRecentTables(db: DatabaseSync): void {
+	db.exec(`
+		DROP TABLE IF EXISTS strategy_steps;
+		DROP TABLE IF EXISTS strategy_torrents;
+		DROP TABLE IF EXISTS strategy_plans;
+		DROP TABLE IF EXISTS strategy_sites;
+		DROP TABLE film_night_attempts;
+		DROP TABLE film_night_invites;
+		DROP TABLE film_night_candidates;
+		DROP TABLE film_nights;
+		DROP TABLE mcp_asks;
+		DROP TABLE mcp_calls;
+		DROP TABLE mcp_clients;
+	`);
 }

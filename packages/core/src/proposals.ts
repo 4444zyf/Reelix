@@ -6,14 +6,16 @@ import { json } from "./db.ts";
 import { tr } from "./i18n.ts";
 import { addInbox, dismissInbox, recordAnswer } from "./inbox.ts";
 import { INSTRUCTION_TEXT_LIMIT } from "./outside.ts";
-import { type Effect, type Operation, defineOperation, prepareInput, runOperation } from "./registry.ts";
+import { type Effect, type Operation, callerChain, defineOperation, prepareInput, runOperation } from "./registry.ts";
+import { STANDING_OPERATION, hasActiveRule, originMayUse, proposalStanding, standingGate } from "./standing.ts";
 import { ReelixError, errorMessage, humanBytes, newId, nowIso } from "./util.ts";
 
 /**
  * Proposals (docs/plugins.md §10.3): a plugin asks the owner to approve a list of operations. Reelix
  * writes what the owner sees from each step's preview; the plugin's title and reason are only quoted.
  * Approved steps run through the ledger under `plugin:<id>`, each on an approval record of its own,
- * after their preview has been made again.
+ * after their preview has been made again. Steps a standing approval covers run at once, before the
+ * rest becomes the card (docs/standing-approvals.md §6).
  */
 const MAX_STEPS = 50;
 const DEFAULT_DAYS = 7;
@@ -36,8 +38,9 @@ export type ProposalView = {
 	title: string;
 	why: string;
 	status: "open" | Exclude<ProposalOutcome["status"], "dropped">;
-	steps: (StoredStep & { result?: ProposalStepResult })[];
-	/** Reelix's own words: what approving every step would do. */
+	/** `standing`: the standing approval the step ran under, without a card. */
+	steps: (StoredStep & { result?: ProposalStepResult; standing?: { id: string; words: string } })[];
+	/** Reelix's own words: what approving every step the owner decides on would do. */
 	summary: string;
 	destructive: number;
 	created_at: string;
@@ -81,7 +84,11 @@ async function previewOf(app: Reelix, op: Operation, input: unknown, plugin: str
 
 function view(app: Reelix, r: Row): ProposalView {
 	const steps = json<StoredStep[]>(r.steps_json, []);
-	const results = json<ProposalStepResult[] | null>(r.results_json, null);
+	const results = json<(ProposalStepResult | null)[] | null>(r.results_json, null);
+	const standing = proposalStanding(app, r.id);
+	// The steps the owner decides on; when a standing approval covered all, what they were.
+	const covered = steps.filter((_, i) => !standing.has(i));
+	const decided = covered.length ? covered : steps;
 	return {
 		id: r.id,
 		plugin: r.plugin,
@@ -89,9 +96,9 @@ function view(app: Reelix, r: Row): ProposalView {
 		title: r.title,
 		why: r.why,
 		status: r.status,
-		steps: steps.map((s, i) => ({ ...s, result: results?.[i] })),
-		summary: tr(app, "proposal.summary", { plugin: r.plugin, count: steps.length, totals: proposalTotals(app, steps.map((s) => s.preview)) || tr(app, "proposal.noTotals") }),
-		destructive: steps.filter((s) => s.effect === "destructive").length,
+		steps: steps.map((s, i) => ({ ...s, result: results?.[i] ?? undefined, standing: standing.get(i) })),
+		summary: tr(app, "proposal.summary", { plugin: r.plugin, count: decided.length, totals: proposalTotals(app, decided.map((s) => s.preview)) || tr(app, "proposal.noTotals") }),
+		destructive: decided.filter((s) => s.effect === "destructive").length,
 		created_at: r.created_at,
 		expires_at: r.expires_at,
 		decided_at: r.decided_at ?? undefined,
@@ -109,7 +116,7 @@ export function getProposal(app: Reelix, id: string): ProposalView {
 	return view(app, r);
 }
 
-const proposalOutcome = (v: ProposalView): ProposalOutcome => ({ id: v.id, status: v.status === "open" ? "expired" : v.status, steps: v.steps.map((s) => s.result ?? { operation: s.operation, status: "expired" }) });
+export const proposalOutcome = (v: ProposalView): ProposalOutcome => ({ id: v.id, status: v.status === "open" ? "expired" : v.status, steps: v.steps.map((s) => s.result ?? { operation: s.operation, status: "expired" }) });
 
 /** Close a proposal for good, telling whoever waits on it. */
 function close(app: Reelix, r: Row, status: Exclude<ProposalOutcome["status"], "dropped">, results: ProposalStepResult[], by?: string): ProposalView {
@@ -119,17 +126,25 @@ function close(app: Reelix, r: Row, status: Exclude<ProposalOutcome["status"], "
 	return v;
 }
 
+/** Every step's result: the one it has (it ran under a standing approval), else `status`. */
+function resultsOr(r: Row, status: ProposalStepResult["status"]): ProposalStepResult[] {
+	const had = json<(ProposalStepResult | null)[] | null>(r.results_json, null) ?? [];
+	return json<StoredStep[]>(r.steps_json, []).map((s, i) => had[i] ?? { operation: s.operation, status });
+}
+
 /** Proposals past their time are closed as expired. */
 export function expireProposals(app: Reelix): void {
 	const rows = app.db.prepare("SELECT * FROM proposals WHERE status = 'open' AND expires_at <= ?").all(nowIso()) as Row[];
 	for (const r of rows) {
-		close(app, r, "expired", json<StoredStep[]>(r.steps_json, []).map((s) => ({ operation: s.operation, status: "expired" })));
+		close(app, r, "expired", resultsOr(r, "expired"));
 		if (r.inbox_id) dismissInbox(app, r.inbox_id);
 	}
 }
 
 /** A plugin's proposal (§10.3). `runs`: the core operations its manifest lists. Refused as a whole when anything is wrong. */
 export async function createProposal(app: Reelix, plugin: string, runs: string[], p: Proposal): Promise<ProposalView> {
+	// Who set this off: a standing approval covers the plugin's own proposals only (docs/standing-approvals.md §7).
+	const origin = callerChain();
 	if (typeof p?.key !== "string" || !p.key || p.key.length > KEY_LIMIT) throw refuse(`key must be 1 to ${KEY_LIMIT} characters`);
 	if (typeof p.title !== "string" || !p.title.trim() || p.title.length > TITLE_LIMIT) throw refuse(`title must be 1 to ${TITLE_LIMIT} characters`);
 	if (typeof p.why !== "string" || p.why.length > WHY_LIMIT) throw refuse(`why must be at most ${WHY_LIMIT} characters`);
@@ -152,21 +167,50 @@ export async function createProposal(app: Reelix, plugin: string, runs: string[]
 
 	expireProposals(app);
 	for (const old of app.db.prepare("SELECT * FROM proposals WHERE status = 'open' AND plugin = ? AND key = ?").all(plugin, p.key) as Row[]) {
-		close(app, old, "replaced", json<StoredStep[]>(old.steps_json, []).map((s) => ({ operation: s.operation, status: "not_approved" })));
+		close(app, old, "replaced", resultsOr(old, "not_approved"));
 		if (old.inbox_id) dismissInbox(app, old.inbox_id);
 	}
 
 	const id = newId("prop_");
 	const title = outsideLine(app.redact(p.title), TITLE_LIMIT);
 	const why = app.redact(p.why).split("\n").map((l) => outsideLine(l, WHY_LIMIT)).join("\n").trim();
-	app.db.prepare("INSERT INTO proposals (id, plugin, key, title, why, steps_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)").run(id, plugin, p.key, title, why, app.redact(JSON.stringify(steps)), nowIso(), expiresAt);
+	// Steps a standing approval covers run first, so the proposal is never seen open with them still to decide.
+	const ran = await runCovered(app, id, plugin, steps, origin);
+	app.db.prepare("INSERT INTO proposals (id, plugin, key, title, why, steps_json, status, results_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)").run(id, plugin, p.key, title, why, app.redact(JSON.stringify(steps)), ran.length ? JSON.stringify(ran) : null, nowIso(), expiresAt);
+	const covered = ran.filter(Boolean).length;
+	// Every step ran under a standing approval: nothing is left for the owner to decide.
+	if (covered === steps.length) return close(app, getRow(app, id)!, "approved", resultsOr(getRow(app, id)!, "not_approved"), "standing");
+
 	const v = view(app, getRow(app, id)!);
 	// What reaches the Inbox and the owner's devices is Reelix's summary; the plugin's words come last, quoted.
 	const quote = [title, ...why.split("\n").filter(Boolean)].map((l) => `> ${l}`).join("\n");
-	const body = [...v.steps.map((s) => `- ${s.preview.text}`), "", tr(app, "proposal.quoted", { plugin }), quote, "", tr(app, "proposal.openToDecide")].join("\n");
+	const body = [...v.steps.filter((s) => !s.result).map((s) => `- ${s.preview.text}`), ...(covered ? ["", tr(app, "proposal.covered", { count: covered })] : []), "", tr(app, "proposal.quoted", { plugin }), quote, "", tr(app, "proposal.openToDecide")].join("\n");
 	const item = addInbox(app, { kind: "proposal", title: v.summary, body, payload: { proposal: id, urgent: true }, source: `plugin:${plugin}` });
 	app.db.prepare("UPDATE proposals SET inbox_id = ? WHERE id = ?").run(item.id, id);
 	return { ...v, inbox_id: item.id };
+}
+
+/**
+ * Steps a standing approval covers run now, under the plugin's name (docs/standing-approvals.md §6.1); the gate in
+ * `runRegistered` decides each. A step it does not cover stays for the card. Returns each step's result, or null.
+ */
+async function runCovered(app: Reelix, id: string, plugin: string, steps: StoredStep[], origin: readonly string[]): Promise<(ProposalStepResult | null)[]> {
+	if (!originMayUse(plugin, origin) || !steps.some((s) => s.operation === STANDING_OPERATION) || !hasActiveRule(app, plugin, STANDING_OPERATION)) return [];
+	const gate = standingGate(app);
+	const results: (ProposalStepResult | null)[] = [];
+	for (const [i, s] of steps.entries()) {
+		if (s.operation !== STANDING_OPERATION) {
+			results.push(null);
+			continue;
+		}
+		try {
+			const out = await runOperation(app, s.operation, s.input, { actor: `plugin:${plugin}`, requestId: `proposal:${id}:${i}`, standing: gate });
+			results.push({ operation: s.operation, status: "succeeded", text: out.text });
+		} catch (e) {
+			results.push(e instanceof ReelixError && e.code === "approval_required" ? null : { operation: s.operation, status: "failed", text: app.redact(errorMessage(e)) });
+		}
+	}
+	return results.some(Boolean) ? results : [];
 }
 
 /** The owner's decision. Approved steps run now, one after another; the result of each is returned. */
@@ -175,13 +219,15 @@ async function decideProposal(app: Reelix, id: string, d: { approve: boolean; st
 	if (current.status !== "open") throw new ReelixError("proposal_closed", `This proposal is no longer open: ${current.status}.`);
 	const r = getRow(app, id)!;
 	const steps = json<StoredStep[]>(r.steps_json, []);
+	const had = json<(ProposalStepResult | null)[] | null>(r.results_json, null) ?? [];
 	if (!d.approve) {
-		const v = close(app, r, "declined", steps.map((s) => ({ operation: s.operation, status: "declined" })), actor);
+		const v = close(app, r, "declined", resultsOr(r, "declined"), actor);
 		if (r.inbox_id) recordAnswer(app, r.inbox_id, tr(app, "proposal.declined"), actor);
 		return v;
 	}
-	const ticked = new Set(d.steps ?? steps.map((_, i) => i));
+	const ticked = new Set(d.steps ?? steps.map((_, i) => i).filter((i) => !had[i]));
 	for (const i of ticked) if (!Number.isInteger(i) || i < 0 || i >= steps.length) throw new ReelixError("invalid_input", `There is no step ${i}.`);
+	for (const i of ticked) if (had[i]) throw new ReelixError("invalid_input", `Step ${i} already ran under a standing approval.`);
 	if (!ticked.size) throw new ReelixError("invalid_input", "Tick at least one step, or decline the proposal.");
 	// Closed first, so a second click cannot run anything twice.
 	const taken = app.db.prepare("UPDATE proposals SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND status = 'open'").run(nowIso(), actor, id);
@@ -189,6 +235,11 @@ async function decideProposal(app: Reelix, id: string, d: { approve: boolean; st
 
 	const results: ProposalStepResult[] = [];
 	for (const [i, s] of steps.entries()) {
+		const done = had[i];
+		if (done) {
+			results.push(done);
+			continue;
+		}
 		if (!ticked.has(i)) {
 			results.push({ operation: s.operation, status: "not_approved" });
 			continue;

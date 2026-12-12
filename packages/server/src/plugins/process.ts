@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PluginContext, PluginDefinition } from "@reelix/plugin";
-import { type Catalog, type Language, ReelixError } from "@reelix/core";
+import { type Catalog, type Language, ReelixError, unattributed } from "@reelix/core";
 import { ISOLATION, pluginCommand, pluginFolderAccess } from "../isolation.ts";
 import { Channel, FrameReader, frame } from "./channel.ts";
 
@@ -195,6 +195,8 @@ export async function startProcess(o: ProcessOptions): Promise<PluginProcess> {
 			}
 		},
 		revive: (w) => new ReelixError(w.code ?? "plugin_error", w.message, w.data),
+		// A timer or a listener in the plugin's process: nobody in Reelix set it off (docs/standing-approvals.md §6.1).
+		unprompted: unattributed,
 	});
 	child.unref();
 	for (const h of handles) h?.unref();

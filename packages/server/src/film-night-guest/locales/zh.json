@@ -1,0 +1,23 @@
+{
+	"self": "中文",
+	"title": "电影之夜",
+	"language": "语言",
+	"loading": "正在加载…",
+	"heading": "电影之夜，{{date}}",
+	"intro": "勾选每一部你愿意看的电影，并给最想看的一部点星。",
+	"closes": "投票截止：{{closes}}。",
+	"tick": "我愿意看这部",
+	"favourite": "最想看",
+	"name": "你的名字（可不填）",
+	"send": "提交",
+	"thanks": "谢谢，{{name}}。投票截止前（最晚 {{closes}}）都可以修改。",
+	"thanksNoName": "谢谢。投票截止前（最晚 {{closes}}）都可以修改。",
+	"closed": "投票已截止。",
+	"winner": "选定的电影：{{title}}",
+	"votes": "票数：{{count}}",
+	"minutes": "{{n}} 分钟",
+	"dead": "此邀请已失效。",
+	"broken": "链接不完整。请打开你收到的完整链接。",
+	"busy": "尝试次数过多。请稍等一分钟再试。",
+	"failed": "出了点问题。请重试。"
+}

@@ -38,6 +38,18 @@ import type {
 	TitleFind,
 	TitleShow,
 	SeasonInfo,
+	StandingMatches,
+	StandingRule,
+	CollectionFindings,
+	CullCheck,
+	Programme,
+	ProgrammeListItem,
+	CastEntry,
+	FilmNight,
+	WatchAnswer,
+	WatchAskInput,
+	WatchRecap,
+	WatchSession,
 } from "./types";
 import { newRequestId } from "./utils";
 
@@ -61,7 +73,7 @@ export const UNAUTHORIZED_EVENT = "reelix:unauthorized";
 export async function api<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
 	const headers: Record<string, string> = { accept: "application/json", ...init.headers };
 	let body: BodyInit | undefined;
-	if (init.body instanceof FormData) body = init.body;
+	if (init.body instanceof FormData || init.body instanceof Blob) body = init.body;
 	else if (init.body !== undefined) {
 		headers["content-type"] = "application/json";
 		body = JSON.stringify(init.body);
@@ -130,6 +142,10 @@ export const endpoints = {
 	allowChannelApproval: (id: string, allowed: boolean) => op<ChatChannelInfo>("channel.allow_approval", { id, allowed }),
 	unlinkChannel: (id: string) => op<ChatChannelInfo>("channel.unlink", { id }),
 
+	/** A recording (16 kHz mono WAV) in, its words out (docs/voice.md §6.1). Nothing is sent to the agent. */
+	voiceListen: (wav: Uint8Array, threadId?: string) =>
+		api<{ text: string }>(`/api/voice/listen${threadId ? `?thread=${encodeURIComponent(threadId)}` : ""}`, { method: "POST", body: new Blob([wav as BlobPart], { type: "audio/wav" }), headers: { "content-type": "audio/wav" } }),
+
 	upload: (file: File) => {
 		const form = new FormData();
 		form.append("file", file);
@@ -149,7 +165,33 @@ export const endpoints = {
 	releaseSearch: (input: { title_id?: string; query?: string; season?: number; episode?: number; sort?: string; limit?: number }) => op<ReleaseSearch>("release.search", input),
 	downloads: (all = false, title_id?: string) => op<Download[]>("download.status", { ...(all ? { all: true } : {}), ...(title_id ? { title_id } : {}) }),
 	download: (hash: string) => op<Download[]>("download.status", { hash }),
-	activity: (input: { limit?: number; title_id?: string; status?: string } = {}) => op<LedgerRow[]>("activity", input),
+	activity: (input: { limit?: number; title_id?: string; status?: string; standing?: string; action_id?: number } = {}) => op<LedgerRow[]>("activity", input),
+	standing: () => op<StandingRule[]>("standing.list"),
+	standingRule: (id: string) => op<{ rule: StandingRule; matches: StandingMatches }>("standing.show", { id }),
+	/** approve, pause, resume, revoke (a draft's decline) */
+	changeStanding: (action: "approve" | "pause" | "resume" | "revoke", id: string) => op<StandingRule>(`standing.${action}`, { id }),
+	watchNow: () => op<{ sessions: WatchSession[]; note?: string }>("watch.now"),
+	watchAsk: (input: WatchAskInput) => op<WatchAnswer>("watch.ask", input),
+	watchRecap: (input: { title_id: string; season?: number; episode?: number; user?: string }) => op<WatchRecap>("watch.recap", input),
+	watchSummarise: (input: { title_id: string; season: number; episode: number }) => op<{ job: string }>("watch.summarise", input),
+	watchCast: (input: { title_id: string; season?: number; episode?: number }) => op<CastEntry[]>("watch.cast", input),
+	filmNight: (id: string) => op<FilmNight>("film_night.show", { id }),
+	openFilmNight: (id: string, revision: number) => op<{ id: string; invitations: number }>("film_night.open", { id, revision }),
+	closeFilmNight: (id: string) => op<FilmNight>("film_night.close", { id }),
+	cancelFilmNight: (id: string) => op<{ id: string; kept_downloads: string[] }>("film_night.cancel", { id }),
+	voteFilmNight: (id: string, ticks: number[], favourite?: number) => op<unknown>("film_night.vote", { id, ticks, favourite }),
+	clearFilmNightBallot: (id: string, number: number) => op<unknown>("film_night.remove_ballot", { id, number }),
+	/** New invitations, replacing the old ones: a signed-in route, never an operation (docs/film-night.md §5.1). */
+	filmNightInvitations: (id: string) => api<{ invitations: { number: number; url: string }[] }>(`/api/film-night/${encodeURIComponent(id)}/invitations`, { method: "POST" }),
+	programme: (id?: string) => op<Programme>("programme.show", id ? { id } : {}),
+	programmes: () => op<ProgrammeListItem[]>("programme.list"),
+	makeProgramme: () => op<Programme>("programme.make"),
+	collection: () => op<CollectionFindings>("collection.findings", { all: true }),
+	lookAtCollection: () => op<{ counted: boolean; shown: string[]; text: string }>("collection.check"),
+	dismissFinding: (key: string, scope?: boolean) => op<{ dismissed: string }>("collection.dismiss", { key, scope }),
+	restoreFinding: (key: string) => op<{ restored: string; shown: boolean }>("collection.restore", { key }),
+	cullCheck: (key: string) => op<CullCheck>("collection.cull_check", { key }),
+	restoreRemoved: (ids: number[]) => op<{ restored: string[]; failed: { dest: string; error: string }[] }>("library.restore", { ids }),
 	doctor: (quick = false) => op<DoctorCheck[]>("doctor", { quick }),
 	folderChecks: (path: string) => op<FolderCheck[]>("media.folder_checks", { path }),
 	secrets: () => op<SecretInfo[]>("secret.list"),

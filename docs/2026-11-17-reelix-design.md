@@ -434,7 +434,11 @@ One scheduled job each night:
 
 1. **By code:** back up the database and config to `/data/backups`; empty expired trash; re-check downloads Reelix believes are stalled, missing or unfiled; check free space and indexer health.
 2. **By the agent, only if step 1 found something:** look into each problem and either fix it or prepare a question.
-3. **One summary** to the Inbox, and one Telegram message if anything needs the owner: what arrived, what was filed, what is waiting, each with a one-tap choice where possible.
+3. **One summary** to the Inbox every night, and one Telegram message if anything needs the owner: what arrived, what was filed, what is waiting, each with a one-tap choice where possible. A quiet summary stays in the Inbox; only one with problems or something waiting (`payload.urgent`) reaches the owner's devices (decided 2026-12-08, [weekly-programme.md](weekly-programme.md) §5). When a second run in the same day finds a problem after a quiet first one, the day's summary becomes the urgent one and is sent once.
+
+Once a week a **programme** adds what the owner may look forward to: what arrived, what airs next week, one pick, what leaves the trash ([weekly-programme.md](weekly-programme.md)). It is sent to the owner's devices once.
+
+Also once a week, at 04:30 after the nightly job, the **collection curator** looks at the shelf as a collection: films missing from a series or by a director the owner keeps, missing seasons, and films nobody has played for two years with the space they would free. Code works out every finding; one model call chooses up to five and comments on them; they wait on the Library's Collection tab, never in the Inbox, and nothing is downloaded or removed without the owner ([collection-curator.md](collection-curator.md)).
 
 ## 6. Data and records
 
@@ -574,7 +578,7 @@ Today this is the `telegram` plugin on the `notifier` and `chat.channel` seams (
 
 Reelix runs a Telegram bot that the owner creates and whose token goes in the secrets file. It does three things:
 
-- **Notices with pictures.** Anything that needs the owner (verification, a plan to approve, a failed download) and the morning summary. A QR code or a screenshot is sent as an image. Routine progress is not sent.
+- **Notices with pictures.** Anything that needs the owner (verification, a plan to approve, a failed download), a morning summary with a problem or something waiting, and the weekly programme ([weekly-programme.md](weekly-programme.md) §6.3). A QR code or a screenshot is sent as an image. Routine progress and a quiet morning summary are not sent.
 - **Answers.** Inbox items arrive with buttons (Approve, Skip, Try another source), and a reply to a notice is taken as its answer, so a verification code can be typed straight back.
 - **Chat.** Any other message goes to one standing thread, "Telegram", which is an ordinary chat thread with the same powers as one in the web UI. It also appears in the web UI's thread list.
 
@@ -613,7 +617,9 @@ A real Chromium runs in the container with a **saved profile**, so cookies and l
 
 The owner chose soft limits. **(agreed)**
 
-**In the prompt (soft), for every session:**
+**Outside agents.** [Reelix's MCP server](mcp-server.md) uses a separate bearer token per client. Each ask runs with a restricted tool list and enforces its grants, limits, and deadline in code. An outside agent needs a target-bound owner approval to remove a download.
+
+**In the prompt (soft), for owner sessions:**
 - When the owner asks for something, including deletion, do it and report exactly what was removed.
 - When a destructive step is the agent's own idea, say what it intends and wait.
 - Do not open `secrets.yaml`; use the `reelix` command, which uses secrets without printing them.

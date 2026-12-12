@@ -89,3 +89,12 @@ export function episodeLabel(eps: { season: number; episode: number }[] | undefi
 export function titleLabel(t: { name?: string | null; original_name?: string | null; year?: number | null }): string {
 	return `${t.name ?? t.original_name ?? i18n.t("common:untitled")}${t.year ? ` (${t.year})` : ""}`;
 }
+
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+export const weekdays = () => [...WEEKDAYS.slice(1), WEEKDAYS[0]!];
+
+/** A weekly schedule's day ("mon") in the UI language ("Monday"): 4 January 2026 was a Sunday. */
+export function weekdayName(day: string): string {
+	const i = WEEKDAYS.indexOf(day);
+	return i < 0 ? day : new Intl.DateTimeFormat(intlLocale(), { weekday: "long" }).format(new Date(2026, 0, 4 + i));
+}

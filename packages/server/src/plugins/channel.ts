@@ -79,6 +79,8 @@ type ChannelOptions = {
 	revive?(w: WireError): Error | undefined;
 	/** How many calls of this side wait for an answer, whenever that changes. */
 	waiting?(count: number): void;
+	/** Runs what the other side calls on its own, answering no call of this side: nothing of where this side happens to be belongs to it. */
+	unprompted?<R>(fn: () => R): R;
 };
 
 const isPlainObject = (v: object) => {
@@ -202,7 +204,7 @@ export class Channel {
 			return fn(...(this.unmarshal(m.args, carried) as unknown[]));
 		};
 		const pending = m.k === "call" && m.via !== undefined ? this.pending.get(m.via) : undefined;
-		const within = <R>(fn: () => R) => (pending ? pending.context(fn) : fn());
+		const within = <R>(fn: () => R) => (pending ? pending.context(fn) : this.o.unprompted ? this.o.unprompted(fn) : fn());
 		try {
 			const value = await within(() => (m.k === "call" ? this.serving.run(m.id, run) : run()));
 			if (m.k === "call") this.answer({ k: "result", id: m.id, value: this.marshal(value) });

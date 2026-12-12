@@ -30,7 +30,11 @@
 		"downloaderUnreachableBody": "已持续超过一小时：{{error}}",
 		"downloaderBack": "{{name}} 已恢复连接。",
 		"removedTitle": "有下载在 Reelix 之外被删除",
-		"removedBody": "{{name}} 在入库之前就从 {{downloader}} 中被删除了。"
+		"removedBody": "{{name}} 在入库之前就从 {{downloader}} 中被删除了。",
+		"mcpFilingTitle": "{{client}} 发起的下载需要手动入库",
+		"mcpFilingBody": "{{name}} 已下载完成，但 Reelix 无法用代码自动入库：{{problems}}\n\n它是由另一个智能体（{{client}}）发起的，所以没有为它启动后台任务。请在聊天中让助手入库。",
+		"mcpStalledTitle": "{{client}} 发起的下载已停滞",
+		"mcpStalledBody": "{{name}} 已有 {{hours}} 小时没有进度。它是由另一个智能体（{{client}}）发起的，所以 Reelix 没有自行寻找替代资源。请在聊天中让助手更换或删除它。"
 	},
 	"jobs": {
 		"capTitle": "后台花费已达上限",
@@ -193,7 +197,8 @@
 		"openToDecide": "在 Reelix 的收件箱里取消勾选不需要的步骤，然后批准或拒绝。",
 		"declined": "已拒绝",
 		"approved_other": "已批准：{{count}} 个步骤中完成了 {{done}} 个",
-		"changed": "已跳过：提议之后情况有变。现在：{{now}}"
+		"changed": "已跳过：提议之后情况有变。现在：{{now}}",
+		"covered_other": "已有 {{count}} 个步骤按常设批准完成。"
 	},
 	"limits": {
 		"tokens": "{{n}} 个 token",
@@ -210,5 +215,328 @@
 		"adopted": "它保存在 {{where}}。Reelix 无法从那里归档：请先在 {{downloader}} 中移动它。",
 		"filing": "文件位于 {{where}}。请在下载器中把任务移到下载文件夹，然后再次归档。",
 		"scan": "文件位于 {{where}}；{{downloader}} 中的位置是 {{theirs}}。请先在 {{downloader}} 中把任务移到下载文件夹。"
+	},
+	"standing": {
+		"refused": {
+			"unknown": "Reelix 没有记录这个种子",
+			"gone": "它已不在下载器中",
+			"strategy": "它属于站点策略的种子",
+			"seeding": "下载器没有提供做种时长",
+			"ratio": "下载器没有提供分享率",
+			"metadata": "还不知道它包含哪些文件",
+			"unreadable": "无法读取：{{error}}"
+		},
+		"say": {
+			"openData": "插件 **{{plugin}}** 可以在以下条件全部满足时**移除种子并删除其文件**：",
+			"openKeep": "插件 **{{plugin}}** 可以在以下条件全部满足时**从下载器移除种子；文件保留在磁盘上**：",
+			"openAny": "插件 **{{plugin}}** 可以**从下载器移除 Reelix 记录的任何种子；文件保留在磁盘上**。",
+			"and": "；",
+			"stop": "。",
+			"extras": "种子中的其他文件（样片、花絮）会一并删除。",
+			"limits_other": "每天最多 **{{count}} 个种子**、**{{size}}**。",
+			"until": "有效期至 **{{date}}**。",
+			"filed": {
+				"yes": "Reelix 从中入库的所有文件**仍在媒体库中**",
+				"no": "Reelix 从中入库的文件**并非全部**仍在媒体库中"
+			},
+			"seeding_days": {
+				"ge_other": "已做种 **{{count}} 天或更久**",
+				"le_other": "已做种**不超过 {{count}} 天**",
+				"eq_other": "已做种**正好 {{count}} 天**"
+			},
+			"ratio": {
+				"ge": "分享率**不低于 {{value}}**",
+				"le": "分享率**不高于 {{value}}**",
+				"eq": "分享率**正好为 {{value}}**"
+			},
+			"bytes": {
+				"ge": "大小**不小于 {{size}}**",
+				"le": "大小**不超过 {{size}}**",
+				"eq": "大小**正好为 {{size}}**"
+			}
+		},
+		"notice": {
+			"approvedTitle": "常设批准已生效：{{words}}",
+			"approvedBody": "{{restatement}}\n\n可随时在“设置 → 常设批准”中暂停或撤销。",
+			"firstUseTitle": "常设批准首次使用：{{words}}",
+			"firstUseBody": "{{plugin}} 第一次使用了它。此后每次使用都会记录在“活动”中并计入早间摘要，不再逐条通知。\n\n{{restatement}}",
+			"limitTitle": "常设批准已达今日上限：{{words}}",
+			"limitBody": "今天已达到 {{max}} 个种子或 {{size}} 的上限。之后的步骤会留在提案卡片上等你决定；上限在午夜重置。",
+			"failuresTitle": "常设批准已暂停：{{words}}",
+			"failuresBody": "连续两次使用失败或结果未知，因此已暂停。请查看“活动”，若一切正常，可在“设置 → 常设批准”中恢复。",
+			"pluginChangedTitle": "常设批准已暂停：{{words}}",
+			"pluginChangedBody": "插件 {{plugin}} 已更新或其文件已改变，你信任的代码已不是正在运行的代码。如果你信任新版本，请在“设置 → 常设批准”中恢复。"
+		},
+		"nightly": "常设批准：{{rules}}。",
+		"nightlyRule_other": "{{words}}：移除了 {{count}} 个种子，{{size}}",
+		"approveQuestion": "批准这项常设批准吗？\n\n{{restatement}}\n\n{{matches}}",
+		"matches_other": "按今天的情况，它会允许 {{count}} 个种子，共 {{size}}。",
+		"noMatches": "按今天的情况，下载器中没有它会允许的种子。"
+	},
+	"programme": {
+		"plainHeadline": "节目单：{{date}} 这一周",
+		"quiet": "平静的一周",
+		"digest": {
+			"arrived_other": "新到：{{count}} 部",
+			"airs": "{{day}}：{{name}} {{episode}}",
+			"pick": "为你挑选：{{name}}",
+			"leaving_other": "{{date}} 起离开回收站：{{count}} 个文件，约 {{size}}",
+			"trackers_other": "站点账号：{{count}} 个需要你处理",
+			"collection_other": "收藏：{{count}} 条新发现"
+		}
+	},
+	"watch": {
+		"nothing": "计入观看记录的人现在没有在播放。",
+		"unavailable": "读不到正在播放的内容：{{note}}",
+		"usage": "用 /watch 加问题来问，例如：/watch 那是谁？\n告诉我看到哪里：/watch at 1:02:30 那是谁？\n同时有几个在播放时，先写编号：/watch 2 那是谁？\n生成前面剧集缺少的摘要：/watch summarise",
+		"notFiled": "正在播放，但不是 Reelix 归档过的作品",
+		"cannotAsk": "这不是 Reelix 归档过的作品，所以没法问。",
+		"several": "有几个在同时播放。请先写编号：/watch 2 你的问题",
+		"confirm": "播放器上次报告的位置是 {{position}}，在 {{minutes}} 分钟前。还在这里吗？请发送 /watch at {{position}} {{question}}（或更早的时间）。",
+		"confirmNever": "播放器没有报告位置。请发送 /watch at 1:02:30 {{question}}，写上你看到的位置。",
+		"cut": "（只根据 {{position}} 之前说过的内容回答）",
+		"noDialogue": "没有可读的对白（{{why}}）：这个回答只来自前面的剧集。",
+		"nothingToAnswer": "没有可以作答的材料：{{why}}。",
+		"as": "{{actor}} 饰 {{character}}",
+		"missing": "还有 {{n}} 集前面的剧集没有摘要（约 {{tokens}} 个 token）。发送 /watch summarise 来生成。",
+		"summariseMovie": "摘要只用于剧集；电影只根据它自己的对白回答。",
+		"summariseStarted": "正在后台为 {{name}} 生成 S{{season}}E{{episode}} 之前缺少的摘要。几分钟后再问吧。",
+		"failed": "没法回答：{{message}}",
+		"jobTitle": "剧集摘要：{{name}}",
+		"limitTitle": "剧集摘要因每日上限而停止",
+		"limitBody": "{{name}} 已生成 {{made}} 份摘要，还剩 {{left}} 份：今天的后台上限（{{cap}}）已到。明天再开始吧。"
+	},
+	"voice": {
+		"noService": "语音消息需要语音识别服务：在“设置 → 插件 → speech-api”中设置，再在“设置 → 模型”中选择它。",
+		"tooLong": "录音太长：最多 {{seconds}} 秒。",
+		"heard": "听到：{{text}}",
+		"send": "发送",
+		"discard": "丢弃",
+		"nothingHeard": "没有听到任何话。请再说一遍，或直接输入。",
+		"failed": "无法把这条语音转成文字：{{message}} 请改为输入。",
+		"unreadable": "无法读取这条语音：{{message}}"
+	},
+	"film_night": {
+		"indexersMissing": "无法检查：{{total}} 个站点中有 {{failed}} 个未响应",
+		"indexersNone": "无法检查：未配置索引站点",
+		"indexersError": "无法检查：{{error}}",
+		"overMinutes": "超过 {{minutes}} 分钟",
+		"missingRuntime": "TMDB 没有片长数据",
+		"excludedGenre": "类型为 {{genre}}",
+		"whyCancelled": "已取消",
+		"whyOwnerCancelled": "主人已取消",
+		"whyOwned": "已在媒体库",
+		"whyOutOfTime": "时间已到",
+		"whyCap": "时间已到：后台任务因每日限额而等待",
+		"whyNoDownload": "任务结束时没有添加下载",
+		"whyTooSlow": "速度太慢，无法在电影之夜开始前一小时完成",
+		"whyEnded": "电影之夜已结束",
+		"whyExpiredDraft": "草稿保留了 7 天但未开启投票",
+		"whyDownload": {
+			"stalled": "下载已停滞",
+			"gone": "下载已丢失",
+			"needs_agent": "下载需要处理",
+			"removed": "下载已移除"
+		},
+		"jobTitle": "电影之夜：获取《{{name}}》",
+		"decidedTitle": "电影之夜：《{{name}}》胜出",
+		"decidedBody": "《{{name}}》胜出：{{ballots}} 张选票中有 {{ticks}} 张勾选了它。Reelix 正在准备。",
+		"nobodyVoted": "没有人投票，我选了排第一的那部。Reelix 正在准备。",
+		"allVotedTitle": "电影之夜：所有人都投票了",
+		"allVotedBody": "所有选票都已收到。投票会一直开放到截止时间，选票仍可修改；你也可以现在就截止。",
+		"closeNow": "现在截止",
+		"fellBackTitle": "电影之夜：改为《{{name}}》",
+		"fellBackBody": "《{{from}}》来不及准备好（{{why}}），由《{{to}}》代替。",
+		"downloadKept": "已为第一部电影开始的下载保持原样。",
+		"nothingWhy": "没有电影能及时准备好。",
+		"nothingTitle": "电影之夜：没有电影能准备好",
+		"nothingBody": "《{{name}}》无法准备好（{{why}}），投票中的其他电影也来不及。请从片库里挑一部，或在聊天中继续。",
+		"capTitle": "电影之夜：被每日限额挡住",
+		"capBody": "获取《{{name}}》的任务一直卡在今天的后台工作限额（{{limit}}），直到来不及。限额没有被绕过。",
+		"readyTitle": "电影之夜：《{{name}}》已准备好",
+		"readySubtitle": "《{{name}}》已在片库中，并有你的语言的字幕。",
+		"readyNoSubtitle": "《{{name}}》已在片库中。还没有你的语言的字幕。",
+		"subtitleTitle": "电影之夜：《{{name}}》的字幕",
+		"subtitleBody": "《{{name}}》现在有你的语言的字幕了。",
+		"approveTitle": "电影之夜：由你决定",
+		"decision": {
+			"vote": "记录你在电影之夜 {{id}} 的投票：电影 {{ticks}}。",
+			"close": "现在截止电影之夜 {{id}} 的投票并决定结果。",
+			"cancel": "取消电影之夜 {{id}}：它的邀请将失效。",
+			"remove_ballot": "清除电影之夜 {{id}} 的第 {{number}} 张选票。"
+		}
+	},
+	"mcp": {
+		"approvalTitle": "{{client}}（其他智能体）请求删除一个下载",
+		"revoked": "所有者已撤销此客户端的访问权限。",
+		"askDisabled": "此客户端无法再向助手发出请求。",
+		"deadline": "此请求已用完 10 分钟的工作时间。",
+		"backgroundCap": "Reelix 的后台工作已达到每日上限。",
+		"clientCap": "此客户端已达到模型使用的每日上限。",
+		"interrupted": "任务已中断。",
+		"unanswered": "所有者未在 24 小时内回复。",
+		"declined": "所有者已拒绝。",
+		"askCap": "此客户端已达到每日请求上限（{{limit}}）。",
+		"toolCap": "此请求已用完 {{limit}} 次工具调用。",
+		"runDownloadCap": "此请求已启动 {{limit}} 次下载，达到上限。",
+		"dayDownloadCap": "此客户端已启动 {{limit}} 次下载，达到每日上限。"
+	},
+	"strategy": {
+		"held": "这个种子属于站点策略：它从不是媒体，Reelix 不会把它当作下载来接管、归档、暂停、继续或删除。请在“站点账号”页查看。",
+		"folder": {
+			"outsideMedia": "策略的文件夹 {{folder}} 必须位于媒体文件夹 {{root}} 之内。",
+			"clash": "策略的文件夹 {{folder}} 必须与下载文件夹和所有媒体库文件夹分开；它与 {{other}} 重叠。"
+		},
+		"refused": {
+			"onlyPlugin": "{{op}} 只供“站点账号”插件使用。",
+			"webOnly": "站点策略的计划只能由主人在网页应用里、在收件箱的卡片中决定。",
+			"switchOn": "只有主人能为站点开启策略：设置 → 服务 → 改善账号。",
+			"site": "请以源地址给出站点，例如 https://tracker.example。",
+			"noPlan": "没有策略计划 {{id}}。",
+			"noStep": "没有策略步骤 {{id}}。",
+			"notHeld": "策略没有持有这个种子。",
+			"early": "{{name}} 已做种 {{hours}} 小时，需要 {{required}} 小时（站点规则：完成后 {{days}} 天内做种 {{min}} 小时）。现在删除可能算作 H&R；要照做，请确认提前删除。",
+			"limitNotSet": "{{downloader}} 没有确认上传限速，所以没有开始这个种子。",
+			"otherDownloader": "这个种子在下载器“{{downloader}}”中，不在当前使用的下载器中。",
+			"vanished": "{{downloader}} 接受了种子，但它不见了。",
+			"off": "主人设置 {{missing}} 之前，站点策略是关闭的（设置 → 服务 → 改善账号）。",
+			"stopped": "站点策略已停止（{{why}}）。只有主人能恢复它。",
+			"siteOff": "{{site}} 的策略已关闭。",
+			"openPlan": "这个站点已有一个未决定的计划。",
+			"daily": "这个站点在过去 24 小时内已有计划：每天最多一个。",
+			"downloading": "有一个策略种子正在下载：一次只下载一个。",
+			"steps": "一个计划有 1 到 {{max}} 个种子。",
+			"full": "预算或种子数量已用完：请先释放种子。",
+			"untimed": "第 {{n}} 个种子：优惠没有写明结束时间，此版本拒绝。",
+			"endsSoon": "第 {{n}} 个种子：优惠在 24 小时内结束。",
+			"torrentId": "第 {{n}} 个种子：它的编号不是站点的种子编号，或重复列出。",
+			"size": "第 {{n}} 个种子：大小不是字节数。",
+			"tooLarge": "第 {{n}} 个种子有 {{size}}，超过预算剩余的 {{room}}。",
+			"rule": "第 {{n}} 个种子：做种规则缺失或未确认。",
+			"cannotReach": "第 {{n}} 个种子无法在规则的 {{days}} 天内做满 Reelix 要求的 {{required}} 小时。",
+			"alreadyHeld": "第 {{n}} 个种子已由策略持有。",
+			"decided": "这个计划已经{{state}}。",
+			"budget": "这些种子需要 {{size}}，但预算只剩 {{room}}。",
+			"maxTorrents": "最多可持有 {{max}} 个种子；已持有或已批准 {{held}} 个。",
+			"used": "这个步骤已经用过：每个只用一次。",
+			"expired": "这个步骤已过期。",
+			"notApproved": "这个步骤未获批准。",
+			"cardChanged": "计划制定后，站点的规则卡已改变。",
+			"notFree": "种子页面不再显示免费。",
+			"earlierEnd": "优惠现在比批准时更早结束，或读不出结束时间。",
+			"largerSeen": "页面现在显示的大小比批准的大，或没有显示大小。",
+			"hnrNew": "这个种子现在带有原先没有的 H&R 标记。",
+			"noUploadLimit": "{{downloader}} 不能限制上传速度，而已设置上传限速。",
+			"noTorrent": "站点没有给出 .torrent 文件。",
+			"largerTorrent": ".torrent 有 {{size}}，超过批准的 {{approved}}。",
+			"freeUnknown": "无法测量 {{folder}} 的剩余空间。",
+			"disk": "文件夹剩余 {{free}}；放入 {{size}} 后剩余将少于 {{keep}}。",
+			"isMedia": "这个种子是主人的下载之一。",
+			"wrongFolder": "{{downloader}} 把种子放在 {{where}}，不在 {{folder}}；已删除（未删文件）。",
+			"stoppedMeanwhile": "添加种子期间策略被停止；种子已再次删除。",
+			"removeOutside": "{{name}} 不在策略的文件夹中或没有策略的标记，所以 Reelix 不删除它的文件。",
+			"pathMap": "{{folder}} 不在 {{downloader}} 的路径映射中，Reelix 无法告诉它保存到哪里。",
+			"wrongFolderKept": "{{downloader}} 把种子放在 {{where}}，不在 {{folder}}，而且无法删除。记录已保留，文件未动：请在 {{downloader}} 中删除它。",
+			"notPaused": "{{downloader}} 没有以暂停状态添加种子。它已被停止，Reelix 不会启动它；记录已保留。",
+			"stoppedStarting": "种子启动期间策略被停止。它已再次停止，记录已保留。",
+			"adding": "{{name}} 仍在添加中。Reelix 会在 {{minutes}} 分钟内与下载器核对；之后再删除。",
+			"pauseSeeding": "只有主人能暂停已完成的策略种子：设置 → 服务 → 改善账号。"
+		},
+		"stopWhy": {
+			"owner": "主人停止了它",
+			"assistant": "助手停止了它",
+			"disk": "策略文件夹的剩余空间低于要保留的空间",
+			"unreachable": "有种子在下载时，下载器 15 分钟没有回应",
+			"missing": "一个持有的种子从下载器中消失了",
+			"misplaced": "一个持有的种子被移出了策略文件夹",
+			"unmarked": "一个持有的种子丢失了 reelix-strategy 标记",
+			"downloader_changed": "当前使用的下载器变了",
+			"not_free": "它的页面不再显示免费",
+			"ending": "免费时间结束前 30 分钟它仍在下载",
+			"slow": "它无法在剩余免费时间的一半内完成",
+			"tripwire": "站点的警报线",
+			"interrupted": "添加过程被重启中断",
+			"failed": "添加失败"
+		},
+		"state": {
+			"adding": "正在添加",
+			"downloading": "下载中",
+			"stopped": "已停止",
+			"seeding": "做种中",
+			"missing": "不见了",
+			"removed": "已删除"
+		},
+		"planState": {
+			"open": "待决定",
+			"approved": "已批准",
+			"declined": "已拒绝",
+			"withdrawn": "已撤回",
+			"expired": "已过期"
+		},
+		"plan": {
+			"title": "{{site}}：做种免费种子的计划",
+			"body": "Reelix 在 {{site}} 找到值得做种的免费种子（种子数：{{n}}，{{size}}；预算剩余 {{room}}）。请在网页应用中批准或取消勾选。"
+		},
+		"release": {
+			"title": "释放已做满的种子（{{n}}）",
+			"body": {
+				"goal": "账号目标已达成。这些种子已做满做种时间：删除它们可腾出 {{size}}。",
+				"idle": "这些种子早已做满做种时间，且一周没有上传：删除它们可腾出 {{size}}。"
+			}
+		},
+		"outcome": {
+			"already": "下载器里已经有它；没有对它做任何改变。",
+			"started": "一个策略种子开始下载。",
+			"removed": "已连同文件删除。",
+			"notReleasable": "未删除：它的做种时间已不再满足。"
+		},
+		"trip": {
+			"downloaded": "警报线停止了 {{site}}：策略开启期间，账号的下载量从 {{before}} 增加到 {{after}}。",
+			"warned": "警报线停止了 {{site}}：账号被警告。",
+			"hnr": "警报线停止了 {{site}}：H&R 数从 {{before}} 增加到 {{after}}。"
+		},
+		"report": {
+			"torrent": "{{name}}：{{state}}，已做种 {{hours}} / {{required}} 小时；{{stop}}",
+			"stopped": "已停止",
+			"stopPending": "停止尚未生效",
+			"seeding": "继续做种",
+			"none": "没有持有的种子。",
+			"space": "占用空间：{{space}}。",
+			"todo": "没有删除任何东西。已完成的种子继续做种。可在 设置 → 服务 → 改善账号 删除种子，并在原因解决后恢复。"
+		},
+		"notice": {
+			"stop": {
+				"title": "站点策略已停止"
+			},
+			"trip": {
+				"title": "站点策略：{{site}} 已关闭"
+			},
+			"stopped": {
+				"title": "一个策略下载已停止",
+				"body": "{{name}} 已停止，因为{{why}}。Reelix 不会再启动它：请在 设置 → 服务 → 改善账号 删除它，或保留它。"
+			},
+			"stopFailing": {
+				"title": "一个策略种子停不下来",
+				"body": "{{name}} 应当停止，但 {{downloader}} 仍显示它在运行。Reelix 会继续请求；如可以，请在 {{downloader}} 中停止它。"
+			},
+			"deadline": {
+				"title": "一个策略种子可能做不满做种时间",
+				"body": "{{name}} 已做种 {{hours}} / {{required}} 小时，站点的期限是 {{when}}。请保持下载器运行。"
+			},
+			"stranger": {
+				"title": "一个带有策略标记的种子",
+				"body": "{{downloader}} 中的 {{name}} 带有 reelix-strategy 标记，但 Reelix 没有它的记录。不会动它。"
+			},
+			"unsure": {
+				"title": "一个策略种子不确定是否已添加",
+				"body": "Reelix 无法确定 {{downloader}} 是否接受了 {{name}}。它在预算中的位置已保留，在 Reelix 再次核对期间（最多 {{minutes}} 分钟）不会启动其他策略种子。如果它出现，会保持停止并通知你。"
+			}
+		}
+	},
+	"download": {
+		"removePreview": {
+			"keepFiles": "从下载器移除种子 {{torrent}}；文件保留在磁盘上",
+			"deleteFiles": "移除种子 {{torrent}} 并删除其文件"
+		}
 	}
 }

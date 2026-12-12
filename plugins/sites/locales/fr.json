@@ -187,6 +187,82 @@
 			"search_ok": "Dernière recherche réussie",
 			"needs_auth": "Reconnectez-vous pour rechercher",
 			"unavailable": "Échec de la dernière recherche"
+		},
+		"strategy": {
+			"title": "Améliorer ce compte",
+			"not_verified": "Ce site n'est pas sur la liste des sites dont Reelix a vérifié les pages : il ne peut pas améliorer ce compte.",
+			"line": "Amélioration de {{accounts}} comptes · {{torrents}} torrents · {{used}} sur {{budget}}",
+			"stopped_line": "L'amélioration des comptes est arrêtée : {{why}}.",
+			"stop": "Arrêter",
+			"tripped": "Le déclencheur a désactivé la stratégie pour ce site : {{kind}}. Vous seul la réactivez.",
+			"trip": {
+				"downloaded": "le volume téléchargé du compte a augmenté",
+				"warned": "le compte a reçu un avertissement",
+				"hnr": "son nombre de H&R a augmenté"
+			},
+			"stop_why": {
+				"owner": "vous l'avez arrêtée",
+				"assistant": "l'assistant l'a arrêtée",
+				"disk": "le dossier manquait d'espace",
+				"unreachable": "le client ne répondait pas",
+				"missing": "un torrent a disparu du client",
+				"misplaced": "un torrent a été déplacé",
+				"unmarked": "un torrent a perdu sa marque",
+				"downloader_changed": "le client a changé"
+			},
+			"goal_title": "Objectif",
+			"goal_ratio": "Ratio {{target}} ; actuellement {{now}}",
+			"goal_upload": "{{target}} Go d'envoi en plus ; gagné {{now}}",
+			"no_goal": "Pas encore d'objectif",
+			"card": {
+				"title_confirmed": "Carte de règles, version {{version}}, confirmée le {{date}}",
+				"title_draft": "Carte de règles : non confirmée",
+				"none": "Pas encore rédigée. Reelix lit les règles et la FAQ du site et remplit la carte ; vous la vérifiez à côté des citations et la confirmez.",
+				"hours": "Partager {{hours}} heures dans les {{days}} jours après la fin",
+				"applies_all": "S'applique à chaque torrent",
+				"applies_marked": "S'applique aux torrents marqués (traités comme tous)",
+				"fits_yes": "Les règles suivent la seule forme que Reelix comprend",
+				"fits_no": "Les règles ne conviennent pas : pas de stratégie pour ce site",
+				"automation_allowed": "L'automatisation est permise",
+				"automation_not_stated": "Les règles ne parlent pas d'automatisation : vous en prenez le risque",
+				"automation_forbidden": "Les règles interdisent l'automatisation : pas de stratégie",
+				"new_draft": "Une nouvelle lecture des règles vous attend"
+			},
+			"card_problem": {
+				"no_card": "Confirmez la carte de règles avant d'activer.",
+				"not_fits": "Les règles ne suivent pas la seule forme que Reelix comprend : pas de stratégie pour ce site.",
+				"forbidden": "Le site interdit l'automatisation : pas de stratégie.",
+				"old": "La carte a plus de 90 jours : relisez les règles et confirmez-la.",
+				"stale": "Une nouvelle lecture des règles diffère : vérifiez la carte et confirmez-la de nouveau."
+			},
+			"on": "Activée pour ce site",
+			"off": "Désactivée pour ce site",
+			"plan_now": "Planifier maintenant",
+			"open_plan": "Un plan attend votre décision dans la boîte de réception.",
+			"to_inbox": "Ouvrir le plan",
+			"last_plan": "Dernier examen {{when}} : {{outcome}}",
+			"space": "Espace du budget : {{used}} sur {{budget}}.",
+			"risks": "Risques : certains sites interdisent l'automatisation ; un téléchargement peut être compté si une promotion finit entre deux lectures (le déclencheur vous prévient après) ; le gain attendu est une estimation ; supprimer un torrent trop tôt peut causer un Hit-and-Run. Chaque plan est approuvé par vous, dans cette application.",
+			"no_torrents": "Aucun torrent détenu pour ce site.",
+			"col": {
+				"name": "Torrent",
+				"size": "Taille",
+				"state": "État",
+				"free_until": "Gratuit jusqu'à",
+				"hours": "Partagé",
+				"uploaded": "Envoyé"
+			},
+			"hours_of": "{{hours}} sur {{required}} h",
+			"stop_pending": "arrêt en attente",
+			"state": {
+				"adding": "En cours d'ajout",
+				"downloading": "En téléchargement",
+				"stopped": "Arrêté",
+				"seeding": "En partage",
+				"missing": "Disparu",
+				"removed": "Supprimé"
+			},
+			"owner_hint": "L'objectif, la carte de règles et l'interrupteur de ce site se règlent par vous dans Réglages → Services → Améliorer les comptes."
 		}
 	},
 	"status": {
@@ -218,5 +294,43 @@
 		"download_unsupported": "Le téléchargement est indisponible avec ce logiciel de tracker.",
 		"reference": "La référence de la version sur le tracker est invalide.",
 		"setup": "La recherche n’est plus configurée pour ce tracker."
+	},
+	"strategy": {
+		"errors": {
+			"no_site": "Aucun site « {{site}} ».",
+			"not_verified": "{{site}} n'est pas sur la liste des sites dont Reelix a vérifié les pages pour améliorer un compte : pas de stratégie.",
+			"read": "Impossible de lire {{site}} : {{why}}.",
+			"model": "Le modèle n'a pas pu répondre : {{why}}.",
+			"card_unreadable": "La réponse du modèle n'était pas une carte de règles. Réessayez, ou remplissez-la à la main.",
+			"goal": "Donnez le type d'objectif (ratio ou envoi) et sa cible."
+		},
+		"why": {
+			"not_verified": "pas sur la liste vérifiée",
+			"off": "la stratégie est désactivée : son dossier, son budget et l'espace à garder ne sont pas réglés",
+			"stopped": "la stratégie est arrêtée",
+			"switched_off": "la stratégie est désactivée pour ce site",
+			"no_goal": "aucun objectif",
+			"goal_reached": "l'objectif est atteint",
+			"card_no_card": "la carte de règles du site n'est pas confirmée",
+			"card_not_fits": "les règles du site ne suivent pas la seule forme que Reelix comprend",
+			"card_forbidden": "les règles du site interdisent l'automatisation",
+			"card_old": "la carte a plus de 90 jours ; relisez les règles et confirmez-la",
+			"card_stale": "une nouvelle lecture des règles diffère de la carte confirmée ; confirmez-la de nouveau",
+			"open_plan": "un plan attend déjà",
+			"downloading": "un torrent de la stratégie se télécharge",
+			"full": "le budget est épuisé",
+			"site_downloading": "le site montre le compte en train de télécharger",
+			"no_candidates": "aucun torrent gratuit ne convient pour l'instant",
+			"no_picks": "le modèle n'a rien choisi d'utilisable",
+			"none_free": "aucune page choisie ne disait gratuit avec une fin à plus de 24 heures",
+			"offered": "un plan de {{n}} torrents est dans la boîte de réception",
+			"tripped": "le déclencheur a arrêté le site",
+			"already": "{{name}} : le client l'avait déjà",
+			"started": "{{name}} a démarré"
+		},
+		"notice": {
+			"card_changed": "{{site}} : ses règles se lisent autrement",
+			"card_changed_body": "Une nouvelle lecture des règles diffère de la carte que vous avez confirmée. Plus de nouveaux plans tant que vous ne l'avez pas revue et confirmée dans Réglages → Services → Améliorer les comptes."
+		}
 	}
 }

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { Type } from "typebox";
 import { LANGUAGES, LOCALE_TAGS, Reelix, changedPaths, fetchTitle, kvGet, kvSet, listInbox, runOperation } from "@reelix/core";
 import { startFakeTmdb } from "../../core/test/fakes/tmdb.ts";
-import { insertTitle, tempApp } from "../../core/test/helpers.ts";
+import { dropRecentTables, insertTitle, tempApp } from "../../core/test/helpers.ts";
 import { socketApp } from "../src/http.ts";
 import { JobRunner } from "../src/jobs.ts";
 import { PluginManager } from "../src/plugins/manager.ts";
@@ -391,7 +391,8 @@ test("metadata-refresh: the stored language moves once from the core store to th
 	const data = app.paths.root;
 	app.close();
 	const db = new DatabaseSync(join(data, "reelix.db"));
-	db.exec("ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; UPDATE schema_version SET v = 2; DELETE FROM kv WHERE k LIKE 'plugin:%'; DROP TABLE approvals; DROP TABLE provider_outcomes; CREATE TABLE site_state (site TEXT PRIMARY KEY, state_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)");
+	dropRecentTables(db);
+	db.exec("DROP INDEX inbox_programme; ALTER TABLE job_runs DROP COLUMN due_at; ALTER TABLE inbox ADD COLUMN telegram_message_id INTEGER; DROP TABLE notice_deliveries; DROP TABLE chat_channels; DROP TABLE reasons; DROP TABLE proposals; DROP TABLE trial_results; ALTER TABLE downloads DROP COLUMN downloader; ALTER TABLE titles DROP COLUMN ratings_json; ALTER TABLE titles ADD COLUMN douban_rating REAL; ALTER TABLE titles DROP COLUMN original_language; ALTER TABLE titles DROP COLUMN origin_country_json; ALTER TABLE titles DROP COLUMN genres_json; ALTER TABLE titles DROP COLUMN library_choice; ALTER TABLE job_runs DROP COLUMN models_json; ALTER TABLE inbox DROP COLUMN summary; DROP TABLE tmdb_seasons; DROP TABLE standing_approvals; DROP TABLE standing_uses; DROP TABLE programmes; DROP TABLE episode_recaps; DROP TABLE curator_findings; UPDATE schema_version SET v = 2; DELETE FROM kv WHERE k LIKE 'plugin:%'; DROP TABLE approvals; DROP TABLE provider_outcomes; CREATE TABLE site_state (site TEXT PRIMARY KEY, state_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)");
 	db.prepare("INSERT INTO kv (k, v) VALUES ('metadata.locale', 'zh-CN')").run();
 	db.prepare("INSERT INTO job_runs (id, kind, payload_json, state, created_at) VALUES ('old', 'metadata_refresh', '{}', 'queued', 'now')").run();
 	db.close();

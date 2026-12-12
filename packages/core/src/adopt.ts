@@ -3,13 +3,15 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
 import { json, kvGet, kvSet } from "./db.ts";
-import { MARK, downloader, ourPath } from "./downloader.ts";
+import type { Transfer } from "@reelix/plugin";
+import { MARK, MARK_STRATEGY, downloader, ourPath } from "./downloader.ts";
 import { markFiled, outsideDownloads } from "./downloads.ts";
 import { addInbox } from "./inbox.ts";
 import { type Plan, applyPlan, plannedByReelix, planToText } from "./organiser.ts";
 import { parseReleaseName } from "./parser.ts";
 import { tr } from "./i18n.ts";
 import { defineOperation } from "./registry.ts";
+import { assertNotStrategy, heldHash, inStrategyFolder } from "./strategy.ts";
 import { findTitle, requireTitle } from "./titles.ts";
 import { ReelixError, errorMessage, newId, nowIso, sleep } from "./util.ts";
 
@@ -52,7 +54,9 @@ export async function adoptScan(app: Reelix, opts: { limit?: number } = {}): Pro
 	const d = downloader(app);
 	const all = await d.call("list", [{}]);
 	const tracked = new Set((app.db.prepare("SELECT hash FROM downloads").all() as { hash: string }[]).map((r) => r.hash));
-	const candidates = all.filter((t) => !tracked.has(t.id) && !t.marks.includes(MARK)).slice(0, opts.limit ?? 300);
+	// The tracker strategy's torrents are never offered: by its record, its mark or its folder (docs/tracker-strategy.md §3).
+	const strategy = (t: Transfer) => !!heldHash(app, t.id) || t.marks.includes(MARK_STRATEGY) || inStrategyFolder(app, ourPath(app, d.id, t.folder));
+	const candidates = all.filter((t) => !tracked.has(t.id) && !t.marks.includes(MARK) && !strategy(t)).slice(0, opts.limit ?? 300);
 	const rows: AdoptRow[] = [];
 	let n = 0;
 	for (const t of candidates) {
@@ -124,6 +128,11 @@ export async function adoptApply(app: Reelix, scanId: string | undefined, ns: nu
 			continue;
 		}
 		try {
+			// Rows and plan items given by hand are checked too: nothing of the strategy is filed.
+			assertNotStrategy(app, { hash: row.hash, path: row.content_path });
+			for (const it of row.plan.items) assertNotStrategy(app, { path: it.source });
+			const live = await d.call("get", [row.hash]);
+			if (live) assertNotStrategy(app, { path: ourPath(app, d.id, live.folder), marks: live.marks });
 			await d.call("addMark", [[row.hash], MARK]);
 			app.db.prepare("INSERT INTO downloads (hash, title_id, name, release_json, reason, state, progress, content_path, added_at, completed_at, downloader) VALUES (?, ?, ?, ?, 'adopted', 'complete', 1, ?, ?, ?, ?) ON CONFLICT(hash) DO UPDATE SET title_id = excluded.title_id").run(row.hash, row.title_id, row.name, JSON.stringify({ title: row.name, adopted: true }), row.content_path, nowIso(), nowIso(), d.id);
 			const results = applyPlan(app, row.plan);

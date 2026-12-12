@@ -12,8 +12,15 @@ import "../library-register.ts";
 import "../themes.ts";
 import "../plugins.ts";
 import "../proposals.ts";
+import "../standing.ts";
+import "../programme.ts";
+import "../curator.ts";
+import "../film-night.ts";
+import "../strategy.ts";
 import "./metadata.ts";
 import "./translate.ts";
+import "../voice.ts";
 import "../magpie.ts";
+import "../mcp.ts";
 
 export const CORE_OPERATIONS = sealCoreOperations();

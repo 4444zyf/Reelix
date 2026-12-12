@@ -105,11 +105,11 @@
 		"items": [
 			{
 				"title": "Discutez de partout",
-				"text": "Sur le web, dans le terminal et dans Telegram. Le même agent, avec la même note sur vos goûts."
+				"text": "Sur le web, dans le terminal et dans Telegram, au clavier ou à la voix : maintenez le micro une fois votre propre service de reconnaissance vocale connecté. Le même agent, avec la même note sur vos goûts."
 			},
 			{
 				"title": "Comptes sur les trackers",
-				"text": "Recherchez et téléchargez sur vos sites privés en complément de Jackett. Gérez les sites dans le chat et saisissez les identifiants dans un champ secret."
+				"text": "Une visite et un pointage quotidiens gardent vos comptes de trackers privés en vie, avec une alerte avant qu'un ratio trop bas ou un H&R ne vous en coûte un. Recherchez et téléchargez sur ces sites en complément de Jackett."
 			},
 			{
 				"title": "Des sous-titres dans toutes les langues",
@@ -120,12 +120,32 @@
 				"text": "Les tendances, les animes en cours de diffusion et des choix d'après ce que vous avez regardé dans Jellyfin."
 			},
 			{
+				"title": "Un programme chaque semaine",
+				"text": "Le jour de votre choix, une courte page de magazine : ce qui est arrivé, ce qui sera diffusé la semaine suivante, un choix pour vous et ce qui va quitter la corbeille."
+			},
+			{
+				"title": "Un regard sur votre collection",
+				"text": "Une fois par semaine, Reelix regarde la bibliothèque comme une collection : le volet manquant d'une saga, une saison absente, les films que personne n'a regardés depuis deux ans. Rien n'est téléchargé ni supprimé sans vous."
+			},
+			{
+				"title": "Demandez pendant le film",
+				"text": "Pendant une lecture dans Jellyfin, demandez qui est ce personnage ou ce que vous avez manqué. Le modèle ne reçoit que les sous-titres jusqu'à l'endroit où vous en êtes."
+			},
+			{
+				"title": "Soirée cinéma",
+				"text": "Décrivez la soirée en une phrase. Reelix propose trois films, chaque invité vote depuis un lien, sans compte, et le film gagnant est prêt avant la soirée."
+			},
+			{
 				"title": "Une boîte de réception qui vous trouve",
 				"text": "Questions et plans arrivent en notification sur votre téléphone ou dans Telegram. Répondez d'où vous êtes."
 			},
 			{
 				"title": "Il adopte ce que vous avez déjà",
 				"text": "Les téléchargements existants sont examinés puis rangés dans la bibliothèque, une fois le plan approuvé."
+			},
+			{
+				"title": "Ouvert aux autres agents",
+				"text": "Claude Code ou un autre client MCP peut consulter votre bibliothèque et vos téléchargements. Vous choisissez quels clients peuvent interroger Reelix ou lancer un téléchargement."
 			},
 			{
 				"title": "À votre image",
@@ -151,6 +171,16 @@
 				"id": "library",
 				"name": "Bibliothèque",
 				"caption": "Votre collection en mur d'affiches : films, séries, animes, et ce que vous suivez."
+			},
+			{
+				"id": "collection",
+				"name": "Collection",
+				"caption": "Ce que le regard hebdomadaire a remarqué : ici, le volet manquant d'une saga, avec la raison en une phrase."
+			},
+			{
+				"id": "programme",
+				"name": "Programme",
+				"caption": "La semaine en une courte page : ce qui est arrivé et un choix pour vous."
 			},
 			{
 				"id": "title",
@@ -225,7 +255,7 @@
 		"items": [
 			{
 				"title": "Un oui ne sert qu'une fois",
-				"text": "Les actions destructrices demandent votre accord. Un accord est lié à la demande exacte et ne peut pas être rejoué."
+				"text": "Les actions destructrices demandent votre accord. Un accord est lié à la demande exacte et ne peut pas être rejoué. Vous seul pouvez donner un accord permanent : un plugin, un type d'action, des limites quotidiennes et une date de fin."
 			},
 			{
 				"title": "Le texte extérieur est une donnée",

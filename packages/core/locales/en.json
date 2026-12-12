@@ -30,7 +30,11 @@
 		"downloaderUnreachableBody": "For over an hour: {{error}}",
 		"downloaderBack": "{{name}} is reachable again.",
 		"removedTitle": "A download was removed outside Reelix",
-		"removedBody": "{{name}} was removed from {{downloader}} before it was filed."
+		"removedBody": "{{name}} was removed from {{downloader}} before it was filed.",
+		"mcpFilingTitle": "A download started by {{client}} needs filing by hand",
+		"mcpFilingBody": "{{name}} finished, but Reelix could not file it by code: {{problems}}\n\nAnother agent ({{client}}) started it, so no background job was started for it. Ask the assistant in chat to file it.",
+		"mcpStalledTitle": "A download started by {{client}} has stalled",
+		"mcpStalledBody": "{{name}} has made no progress for {{hours}} hours. Another agent ({{client}}) started it, so Reelix did not look for a replacement by itself. Ask the assistant in chat to swap or remove it."
 	},
 	"jobs": {
 		"capTitle": "Background spending cap reached",
@@ -205,7 +209,9 @@
 		"declined": "Declined",
 		"approved_one": "Approved: {{done}} of {{count}} step done",
 		"approved_other": "Approved: {{done}} of {{count}} steps done",
-		"changed": "Skipped: this changed after the proposal was made. Now: {{now}}"
+		"changed": "Skipped: this changed after the proposal was made. Now: {{now}}",
+		"covered_one": "{{count}} step was already done under a standing approval.",
+		"covered_other": "{{count}} steps were already done under a standing approval."
 	},
 	"limits": {
 		"tokens": "{{n}} tokens",
@@ -222,5 +228,338 @@
 		"adopted": "It is saved in {{where}}. Reelix cannot file it from there: move it in {{downloader}} first.",
 		"filing": "The files are at {{where}}. Move the transfer into the download folder in the downloader, then file it again.",
 		"scan": "The files are at {{where}}; {{downloader}} has them in {{theirs}}. Move the transfer into the download folder in {{downloader}} first."
+	},
+	"standing": {
+		"refused": {
+			"unknown": "Reelix did not record this torrent",
+			"gone": "it is no longer in the downloader",
+			"strategy": "it belongs to the tracker strategy",
+			"seeding": "the downloader does not say how long it has seeded",
+			"ratio": "the downloader does not give its ratio",
+			"metadata": "its files are not known yet",
+			"unreadable": "it could not be read: {{error}}"
+		},
+		"say": {
+			"openData": "The plugin **{{plugin}}** may **remove a torrent and delete its files** when all of this is true:",
+			"openKeep": "The plugin **{{plugin}}** may **remove a torrent from the downloader; its files stay on disk** when all of this is true:",
+			"openAny": "The plugin **{{plugin}}** may **remove any torrent Reelix recorded from the downloader; its files stay on disk**.",
+			"and": "; ",
+			"stop": ".",
+			"extras": "Other files of the torrent (samples, extras) are deleted with it.",
+			"limits_one": "At most **{{count}} torrent a day** and **{{size}} a day**.",
+			"limits_other": "At most **{{count}} torrents a day** and **{{size}} a day**.",
+			"until": "Until **{{date}}**.",
+			"filed": {
+				"yes": "everything Reelix filed from it **is still in the library**",
+				"no": "**not** everything Reelix filed from it is still in the library"
+			},
+			"seeding_days": {
+				"ge_one": "it has seeded for **{{count}} day or more**",
+				"ge_other": "it has seeded for **{{count}} days or more**",
+				"le_one": "it has seeded for **{{count}} day or less**",
+				"le_other": "it has seeded for **{{count}} days or less**",
+				"eq_one": "it has seeded for **exactly {{count}} day**",
+				"eq_other": "it has seeded for **exactly {{count}} days**"
+			},
+			"ratio": {
+				"ge": "its ratio is **{{value}} or more**",
+				"le": "its ratio is **{{value}} or less**",
+				"eq": "its ratio is **exactly {{value}}**"
+			},
+			"bytes": {
+				"ge": "it is **{{size}} or larger**",
+				"le": "it is **{{size}} or smaller**",
+				"eq": "it is **exactly {{size}}**"
+			}
+		},
+		"notice": {
+			"approvedTitle": "Standing approval in force: {{words}}",
+			"approvedBody": "{{restatement}}\n\nPause or revoke it at any time in Settings → Standing approvals.",
+			"firstUseTitle": "First use of your standing approval: {{words}}",
+			"firstUseBody": "{{plugin}} used it for the first time. From now on its uses are listed in Activity and counted in the morning summary, without a notice each time.\n\n{{restatement}}",
+			"limitTitle": "Standing approval at its daily limit: {{words}}",
+			"limitBody": "Today's limit of {{max}} torrents or {{size}} was reached. Further steps wait on the proposal's card for your decision; the limit resets at midnight.",
+			"failuresTitle": "Standing approval paused: {{words}}",
+			"failuresBody": "Two uses in a row failed or ended with an unknown outcome, so it was paused. Look at Activity, then resume it in Settings → Standing approvals if all is well.",
+			"pluginChangedTitle": "Standing approval paused: {{words}}",
+			"pluginChangedBody": "The plugin {{plugin}} was updated or its files changed, so the code you trusted is not the code that runs. Resume it in Settings → Standing approvals if you trust the new version."
+		},
+		"nightly": "Standing approvals: {{rules}}.",
+		"nightlyRule_one": "{{words}}: {{count}} torrent removed, {{size}}",
+		"nightlyRule_other": "{{words}}: {{count}} torrents removed, {{size}}",
+		"approveQuestion": "Approve this standing approval?\n\n{{restatement}}\n\n{{matches}}",
+		"matches_one": "Today it would allow {{count}} torrent, {{size}}.",
+		"matches_other": "Today it would allow {{count}} torrents, {{size}}.",
+		"noMatches": "Today it would allow nothing among the torrents in the downloader."
+	},
+	"programme": {
+		"plainHeadline": "Programme: the week of {{date}}",
+		"quiet": "A quiet week",
+		"digest": {
+			"arrived_one": "Arrived: {{count}} title",
+			"arrived_other": "Arrived: {{count}} titles",
+			"airs": "{{day}}: {{name}} {{episode}}",
+			"pick": "One for you: {{name}}",
+			"leaving_one": "Leaving the trash from {{date}}: {{count}} file, about {{size}}",
+			"leaving_other": "Leaving the trash from {{date}}: {{count}} files, about {{size}}",
+			"trackers_one": "Tracker accounts: {{count}} needs you",
+			"trackers_other": "Tracker accounts: {{count}} need you",
+			"collection_one": "Collection: {{count}} new",
+			"collection_other": "Collection: {{count}} new"
+		}
+	},
+	"watch": {
+		"nothing": "Nothing is playing for the people whose playback counts.",
+		"unavailable": "Cannot read what is playing: {{note}}",
+		"usage": "Ask with /watch and a question, for example: /watch who is that?\nTo give where you are: /watch at 1:02:30 who is that?\nWith several playing, put the number first: /watch 2 who is that?\nTo make the missing summaries of earlier episodes: /watch summarise",
+		"notFiled": "playing, but not a title Reelix has filed",
+		"cannotAsk": "This is not a title Reelix has filed, so it cannot be asked about.",
+		"several": "Several things are playing. Put the number first: /watch 2 your question",
+		"confirm": "The player last reported {{position}}, {{minutes}} min ago. Still there? Send /watch at {{position}} {{question}} (or an earlier time).",
+		"confirmNever": "The player has not reported a position. Send /watch at 1:02:30 {{question}} with where you are.",
+		"cut": "(answered from what was said up to {{position}})",
+		"noDialogue": "No dialogue could be read ({{why}}): this comes from the earlier episodes only.",
+		"nothingToAnswer": "There is nothing to answer from: {{why}}.",
+		"as": "{{actor}} as {{character}}",
+		"missing": "{{n}} earlier episode(s) are not summarised yet (about {{tokens}} tokens). Send /watch summarise to make them.",
+		"summariseMovie": "Summaries are for shows; a film is answered from its own dialogue.",
+		"summariseStarted": "Making the missing summaries of {{name}} before S{{season}}E{{episode}} in the background. Ask again in a few minutes.",
+		"failed": "Could not answer: {{message}}",
+		"jobTitle": "Episode summaries: {{name}}",
+		"limitTitle": "Episode summaries stopped at the daily limit",
+		"limitBody": "{{made}} summaries of {{name}} were made and {{left}} are left: today's background limit ({{cap}}) is reached. Start them again tomorrow."
+	},
+	"voice": {
+		"noService": "Voice messages need a speech service: set one up in Settings → Plugins → speech-api and choose it in Settings → Models.",
+		"tooLong": "The recording is too long: at most {{seconds}} seconds.",
+		"heard": "Heard: {{text}}",
+		"send": "Send",
+		"discard": "Discard",
+		"nothingHeard": "No words were heard. Say it again, or type it.",
+		"failed": "The voice message could not be turned into words: {{message}} Type it instead.",
+		"unreadable": "This voice message could not be read: {{message}}"
+	},
+	"film_night": {
+		"indexersMissing": "could not be checked: {{failed}} of {{total}} sites did not answer",
+		"indexersNone": "could not be checked: no indexers are configured",
+		"indexersError": "could not be checked: {{error}}",
+		"overMinutes": "over {{minutes}} minutes",
+		"missingRuntime": "no running time in TMDB",
+		"excludedGenre": "genre {{genre}}",
+		"whyCancelled": "cancelled",
+		"whyOwnerCancelled": "cancelled by the owner",
+		"whyOwned": "already in the library",
+		"whyOutOfTime": "out of time",
+		"whyCap": "out of time: the daily limit for background work held its job",
+		"whyNoDownload": "the job ended without a download",
+		"whyTooSlow": "too slow to finish an hour before the evening",
+		"whyEnded": "the evening is over",
+		"whyExpiredDraft": "a draft nobody opened in 7 days",
+		"whyDownload": {
+			"stalled": "the download is stalled",
+			"gone": "the download is gone",
+			"needs_agent": "the download needs attention",
+			"removed": "the download was removed"
+		},
+		"jobTitle": "Film night: fetch {{name}}",
+		"decidedTitle": "Film night: {{name}} won",
+		"decidedBody": "{{name}} won: {{ticks}} of {{ballots}} ballots ticked it. Reelix is making it ready.",
+		"nobodyVoted": "Nobody voted; I took my first pick. Reelix is making it ready.",
+		"allVotedTitle": "Film night: everyone has voted",
+		"allVotedBody": "Every ballot is in. Voting stays open until its deadline, so votes can still change; close it now if you like.",
+		"closeNow": "Close now",
+		"fellBackTitle": "Film night: {{name}} instead",
+		"fellBackBody": "{{from}} cannot be ready in time ({{why}}). {{to}} takes its place.",
+		"downloadKept": "The download already started for the first film is left as it is.",
+		"nothingWhy": "No film can be ready in time.",
+		"nothingTitle": "Film night: nothing will be ready",
+		"nothingBody": "{{name}} cannot be ready ({{why}}), and no other film of the vote can be ready in time. Choose something from the library, or continue in chat.",
+		"capTitle": "Film night: stopped by the daily limit",
+		"capBody": "The job to fetch {{name}} waited at today's limit for background work ({{limit}}) until it was too late. The limit was not gone around.",
+		"readyTitle": "Film night: {{name}} is ready",
+		"readySubtitle": "{{name}} is in the library, with a subtitle in your language.",
+		"readyNoSubtitle": "{{name}} is in the library. No subtitle in your language yet.",
+		"subtitleTitle": "Film night: subtitle for {{name}}",
+		"subtitleBody": "A subtitle in your language for {{name}} is there now.",
+		"approveTitle": "Film night: your decision",
+		"decision": {
+			"vote": "Record your own vote on film night {{id}}: films {{ticks}}.",
+			"close": "Close voting on film night {{id}} now and decide the winner.",
+			"cancel": "Cancel film night {{id}}: its invitations stop working.",
+			"remove_ballot": "Clear ballot {{number}} on film night {{id}}."
+		}
+	},
+	"mcp": {
+		"approvalTitle": "{{client}} (another agent) asks to remove a download",
+		"revoked": "The owner revoked this client's access.",
+		"askDisabled": "This client may no longer ask the assistant.",
+		"deadline": "The request used its 10 minutes of work.",
+		"backgroundCap": "Reelix's daily limit for background work is reached.",
+		"clientCap": "This client's daily model limit is reached.",
+		"interrupted": "The run was interrupted.",
+		"unanswered": "The owner did not answer within 24 hours.",
+		"declined": "The owner declined.",
+		"askCap": "This client reached its daily request limit ({{limit}}).",
+		"toolCap": "This request has used its {{limit}} tool calls.",
+		"runDownloadCap": "This request has started its {{limit}} downloads.",
+		"dayDownloadCap": "This client has started its {{limit}} downloads for today."
+	},
+	"strategy": {
+		"held": "This torrent belongs to the tracker strategy: it is never media, so Reelix does not adopt, file, pause, resume or remove it as a download. See it on the Tracker accounts page.",
+		"folder": {
+			"outsideMedia": "The strategy's folder {{folder}} must be a folder inside the media folder {{root}}.",
+			"clash": "The strategy's folder {{folder}} must be apart from the download folder and every library folder; it meets {{other}}."
+		},
+		"refused": {
+			"onlyPlugin": "{{op}} is used only by the Tracker accounts plugin.",
+			"webOnly": "A tracker strategy plan is decided by the owner in the web app only, in its card in the Inbox.",
+			"switchOn": "Only the owner switches the strategy on for a site, in Settings → Services → Improving accounts.",
+			"site": "Give the site as its origin, such as https://tracker.example.",
+			"noPlan": "There is no strategy plan {{id}}.",
+			"noStep": "There is no strategy step {{id}}.",
+			"notHeld": "The strategy does not hold this torrent.",
+			"early": "{{name}} has seeded {{hours}} of its {{required}} hours (the site's rule: {{min}} hours within {{days}} days of finishing). Removing it now can count as a Hit-and-Run; confirm early removal to do it anyway.",
+			"limitNotSet": "{{downloader}} did not confirm the upload limit, so the torrent was not started.",
+			"otherDownloader": "This torrent is in the downloader \"{{downloader}}\", not in the active one.",
+			"vanished": "{{downloader}} accepted the torrent, but it is gone.",
+			"off": "The tracker strategy is off until the owner sets {{missing}} (Settings → Services → Improving accounts).",
+			"stopped": "The tracker strategy is stopped ({{why}}). Only the owner resumes it.",
+			"siteOff": "The strategy is switched off for {{site}}.",
+			"openPlan": "This site already has an open plan.",
+			"daily": "This site had a plan in the last 24 hours: at most one a day.",
+			"downloading": "A strategy torrent is downloading: one at a time.",
+			"steps": "A plan has 1 to {{max}} torrents.",
+			"full": "The budget or the number of torrents is used up: release torrents first.",
+			"untimed": "Torrent {{n}}: its promotion has no stated end, which this version refuses.",
+			"endsSoon": "Torrent {{n}}: its promotion ends within 24 hours.",
+			"torrentId": "Torrent {{n}}: its id is not a site's torrent id, or it is listed twice.",
+			"size": "Torrent {{n}}: its size is not a number of bytes.",
+			"tooLarge": "Torrent {{n}} is {{size}}, more than the {{room}} left in the budget.",
+			"rule": "Torrent {{n}}: the seeding rule is missing or not confirmed.",
+			"cannotReach": "Torrent {{n}} could not seed the {{required}} hours Reelix keeps within the rule's {{days}} days.",
+			"alreadyHeld": "Torrent {{n}} is already held by the strategy.",
+			"decided": "This plan is already {{state}}.",
+			"budget": "These torrents take {{size}}, but only {{room}} of the budget is left.",
+			"maxTorrents": "At most {{max}} torrents may be held; {{held}} are held or approved.",
+			"used": "This step was already used: each is used once.",
+			"expired": "This step has expired.",
+			"notApproved": "This step is not approved.",
+			"cardChanged": "The site's rule card changed since the plan was made.",
+			"notFree": "The torrent's page no longer says it is free.",
+			"earlierEnd": "The promotion now ends earlier than when it was approved, or its end cannot be read.",
+			"largerSeen": "The page now shows a larger size than the one approved, or none.",
+			"hnrNew": "The torrent now carries a Hit-and-Run mark it did not have.",
+			"noUploadLimit": "{{downloader}} cannot cap upload speed, and an upload limit is set.",
+			"noTorrent": "The site did not give the .torrent file.",
+			"largerTorrent": "The .torrent is {{size}}, more than the {{approved}} approved.",
+			"freeUnknown": "The free space at {{folder}} cannot be measured.",
+			"disk": "{{free}} is free at the folder; after {{size}} less than {{keep}} would remain.",
+			"isMedia": "This torrent is one of the owner's downloads.",
+			"wrongFolder": "{{downloader}} put the torrent in {{where}}, not in {{folder}}; it was removed without its files.",
+			"stoppedMeanwhile": "The strategy was stopped while the torrent was being added; it was removed again.",
+			"removeOutside": "{{name}} is not in the strategy's folder with the strategy's mark, so Reelix does not delete its files.",
+			"pathMap": "{{folder}} is not in {{downloader}}'s path map, so Reelix cannot tell it where to save.",
+			"wrongFolderKept": "{{downloader}} put the torrent in {{where}}, not in {{folder}}, and it could not be removed. Its record is kept and its files are not touched: remove it in {{downloader}}.",
+			"notPaused": "{{downloader}} did not add the torrent paused. It was stopped and never started by Reelix; its record is kept.",
+			"stoppedStarting": "The strategy was stopped while the torrent was starting. It was stopped again and its record is kept.",
+			"adding": "{{name}} is still being added. Reelix compares it with the downloader within {{minutes}} minutes; remove it after that.",
+			"pauseSeeding": "Only the owner pauses finished strategy torrents, in Settings → Services → Improving accounts."
+		},
+		"stopWhy": {
+			"owner": "the owner stopped it",
+			"assistant": "the assistant stopped it",
+			"disk": "the strategy's folder fell below the free space to keep",
+			"unreachable": "the downloader did not answer for 15 minutes while a torrent was downloading",
+			"missing": "a held torrent disappeared from the downloader",
+			"misplaced": "a held torrent was moved out of the strategy's folder",
+			"unmarked": "a held torrent lost its reelix-strategy mark",
+			"downloader_changed": "the active downloader changed",
+			"not_free": "its page no longer said it was free",
+			"ending": "it was still downloading 30 minutes before its free time ended",
+			"slow": "it would not finish within half of its free time",
+			"tripwire": "the site's tripwire",
+			"interrupted": "its add was interrupted by a restart",
+			"failed": "its add failed"
+		},
+		"state": {
+			"adding": "being added",
+			"downloading": "downloading",
+			"stopped": "stopped",
+			"seeding": "seeding",
+			"missing": "missing",
+			"removed": "removed"
+		},
+		"planState": {
+			"open": "open",
+			"approved": "approved",
+			"declined": "declined",
+			"withdrawn": "withdrawn",
+			"expired": "expired"
+		},
+		"plan": {
+			"title": "{{site}}: a plan to seed free torrents",
+			"body": "Reelix found free torrents worth seeding on {{site}} (torrents: {{n}}, {{size}}; {{room}} of the budget is left). Approve or untick them in the web app."
+		},
+		"release": {
+			"title": "Release seeded torrents ({{n}})",
+			"body": {
+				"goal": "The account's goal is reached. These torrents have met their seeding hours: removing them frees {{size}}.",
+				"idle": "These torrents met their seeding hours long ago and uploaded nothing for a week: removing them frees {{size}}."
+			}
+		},
+		"outcome": {
+			"already": "The downloader already had it; nothing about it was changed.",
+			"started": "A strategy torrent started downloading.",
+			"removed": "Removed with its files.",
+			"notReleasable": "Not removed: its seeding hours are no longer met."
+		},
+		"trip": {
+			"downloaded": "The tripwire stopped {{site}}: the account's downloaded figure grew from {{before}} to {{after}} while its strategy was on.",
+			"warned": "The tripwire stopped {{site}}: the account is warned.",
+			"hnr": "The tripwire stopped {{site}}: its H&R count rose from {{before}} to {{after}}."
+		},
+		"report": {
+			"torrent": "{{name}}: {{state}}, {{hours}} of {{required}} hours; {{stop}}",
+			"stopped": "stopped",
+			"stopPending": "stop not yet taken effect",
+			"seeding": "keeps seeding",
+			"none": "No torrents are held.",
+			"space": "Space held: {{space}}.",
+			"todo": "Nothing was deleted. Finished torrents keep seeding. In Settings → Services → Improving accounts you can remove torrents, and resume when the cause is fixed."
+		},
+		"notice": {
+			"stop": {
+				"title": "The tracker strategy stopped"
+			},
+			"trip": {
+				"title": "Tracker strategy: {{site}} switched off"
+			},
+			"stopped": {
+				"title": "A strategy download was stopped",
+				"body": "{{name}} was stopped because {{why}}. Reelix never starts it again: remove it in Settings → Services → Improving accounts, or leave it."
+			},
+			"stopFailing": {
+				"title": "A strategy torrent does not stop",
+				"body": "{{name}} should stop, but {{downloader}} still shows it running. Reelix keeps asking; stop it in {{downloader}} if you can."
+			},
+			"deadline": {
+				"title": "A strategy torrent may not reach its seeding hours",
+				"body": "{{name}} has seeded {{hours}} of {{required}} hours and the site's deadline is {{when}}. Keep the downloader running."
+			},
+			"stranger": {
+				"title": "A torrent with the strategy's mark",
+				"body": "{{name}} in {{downloader}} carries the reelix-strategy mark, but Reelix has no record of it. It is left alone."
+			},
+			"unsure": {
+				"title": "A strategy torrent may or may not have been added",
+				"body": "Reelix could not tell whether {{downloader}} took {{name}}. Its place in the budget is kept and no other strategy torrent starts while Reelix looks again, for up to {{minutes}} minutes. If it appears, it is held stopped and you are told."
+			}
+		}
+	},
+	"download": {
+		"removePreview": {
+			"keepFiles": "Remove the torrent {{torrent}}; its files stay on disk",
+			"deleteFiles": "Remove the torrent {{torrent}} and delete its files"
+		}
 	}
 }

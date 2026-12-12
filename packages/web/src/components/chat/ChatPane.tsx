@@ -5,6 +5,7 @@ import { useChat } from "../../lib/chat";
 import { cn } from "../../lib/utils";
 import { ErrorState, Loading } from "../common/States";
 import { Button } from "../ui/button";
+import { WatchLine } from "../watch/WatchPanel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { AskPanel } from "./AskPanel";
@@ -158,6 +159,7 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 			</div>
 			<div className={cn("space-y-2 px-3 pb-3 pt-1", variant === "screen" && "mx-auto w-full max-w-3xl md:px-6")}>
 				{thread?.pending && <AskPanel ask={thread.pending} />}
+				<WatchLine />
 				<Composer attachments={attachments} compact={variant === "dock"} />
 			</div>
 

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { makeTorrent } from "../../../packages/core/test/fakes/bencode.ts";
 import { totp } from "../src/totp.ts";
 
 /** A one-pixel PNG: the captcha picture. */
@@ -21,7 +22,28 @@ export type FakeOptions = {
 	checkinLink?: boolean;
 	/** The user bar. */
 	bar?: string;
+	/** The tracker strategy's pages (docs/tracker-strategy.md §6.1): a free list, torrent pages, rules, the seeding record. */
+	strategy?: FakeStrategy;
 };
+
+/**
+ * A torrent of the fake site, as its pages show it. `until`: as the site writes it, without a zone. `listPromo`: what the
+ * free list shows when it differs from the torrent's own page (a list that lies, or a promotion that ended).
+ */
+export type FakeSiteTorrent = { name: string; gb: number; promo: "free" | "twoupfree" | "half" | "none"; listPromo?: "free"; until?: string; hnr?: boolean; seeders: number; leechers: number };
+export type FakeStrategy = {
+	torrents: Record<string, FakeSiteTorrent>;
+	rules: string;
+	/** The account's figures in the user bar; tests change them. */
+	account: { downloaded: number; downloading: number; hnr: number; warned?: boolean };
+	/** The seeding record: torrent id → seeded time as the site writes it. */
+	seeding: Record<string, string>;
+	/** Pages asked for, in order. */
+	hits: string[];
+};
+
+/** The .torrent of a fake site's torrent: its name and one file of its size. */
+export const siteTorrentBytes = (id: string, x: FakeSiteTorrent) => makeTorrent(x.name, [{ path: [`${x.name}.mkv`], length: Math.round(x.gb * 1024 ** 3) + Number(id) }]);
 
 export const FAKE_TORRENT = Buffer.from("d8:announce23:http://tracker/x?key=ok4:infod4:name4:testee");
 export const NEXUS_TITLE = "Sintel.2010.1080p.BluRay";
@@ -72,8 +94,11 @@ export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
 	/** Signed in with the password, waiting for the 2FA code. */
 	const halfway = new Set<string>();
 	let checkedToday = false;
-	const bar = o.bar ?? `欢迎回来, <a href="userdetails.php?id=1">${o.username}</a> [<a href="logout.php">退出</a>] 等级: 精英用户<br>分享率: 2.512 上传量: 1.250 TB 下载量: 509.55 GB 当前做种: 42 H&R: 0 魔力值 [使用]: 12,345.6 收件箱 (0)`;
+	const st = o.strategy;
+	const strategyBar = () => st && `欢迎回来, <a href="userdetails.php?id=1">${o.username}</a> [<a href="logout.php">退出</a>] 等级: 精英用户<br>分享率: 2.512 上传量: 1.250 TB 下载量: ${(st.account.downloaded / 1024 ** 3).toFixed(2)} GB 当前活动: 42 ${st.account.downloading} H&R: ${st.account.hnr} 魔力值 [使用]: 12,345.6 收件箱 (0)${st.account.warned ? " 您已被警告" : ""}`;
+	const bar0 = o.bar ?? `欢迎回来, <a href="userdetails.php?id=1">${o.username}</a> [<a href="logout.php">退出</a>] 等级: 精英用户<br>分享率: 2.512 上传量: 1.250 TB 下载量: 509.55 GB 当前做种: 42 H&R: 0 魔力值 [使用]: 12,345.6 收件箱 (0)`;
 	const f = await listen(async (req, res, f) => {
+		const bar = strategyBar() ?? bar0;
 		const url = new URL(req.url ?? "/", "http://x");
 		const path = url.pathname;
 		const sid = cookie(req, "c_secure_pass");
@@ -123,6 +148,31 @@ export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
 			checkedToday = true;
 			f.checkins++;
 			return html(res, `<title>签到</title>${bar}<p>签到成功，这是您的第 3 次签到，已连续签到 3 天，本次签到获得 10 个魔力值。</p>`);
+		}
+		if (st && signed) st.hits.push(`${path}${url.search}`);
+		if (st && signed && path === "/torrents.php" && url.searchParams.get("spstate") === "2") {
+			const marks = { free: '<img class="pro_free" alt="Free">', twoupfree: '<img class="pro_twoupfree" alt="2X Free">', half: '<img class="pro_50pctdown" alt="50%">', none: "" };
+			const rows = Object.entries(st.torrents).map(([id, x]) => `<tr><td><table class="torrentname"><tbody><tr><td><a href="details.php?id=${id}" title="${x.name}">${x.name}</a> ${marks[x.listPromo ?? x.promo]}</td></tr></tbody></table></td><td><span title="2026-12-01 10:00:00">1周</span></td><td>${x.gb.toFixed(2)} GB</td><td>${x.seeders}</td><td>${x.leechers}</td></tr>`).join("");
+			return html(res, `${bar}<table class="torrents"><thead><tr><th>Torrent</th><th>Added</th><th>Size</th><th>Seeders</th><th>Leechers</th></tr></thead><tbody>${rows}</tbody></table>`);
+		}
+		if (st && signed && path === "/details.php") {
+			const id = url.searchParams.get("id") ?? "";
+			const x = st.torrents[id];
+			if (!x) return html(res, `${bar}<p>没有该ID的种子</p>`);
+			// The torrent's own heading carries its promotion; a legend below, as sites print one, explains the marks with a
+			// free mark and a time of its own, on every torrent's page.
+			const promo = x.promo === "none" ? "" : ` <b><img class="pro_${x.promo === "half" ? "50pctdown" : x.promo}" alt="${x.promo}"></b>${x.until ? ` 剩余时间：<span title="${x.until}">2天</span>` : ""}`;
+			const legend = `<div class="legend"><img class="pro_free" alt="Free" title="免费"> 全站免费活动截止 <span title="2099-01-01 00:00:00">很久以后</span></div>`;
+			return html(res, `${bar}<h1 id="top">${x.name}${promo}</h1>${x.hnr ? '<img class="hitandrun" alt="H&R">' : ""}<table><tr><td>基本信息</td><td>大小：${x.gb.toFixed(2)} GB 类型: 电影</td></tr><tr><td>同伴</td><td>做种者: ${x.seeders} 下载者: ${x.leechers}</td></tr></table>${legend}`);
+		}
+		if (st && signed && path === "/download.php" && st.torrents[url.searchParams.get("id") ?? ""]) {
+			const id = url.searchParams.get("id")!;
+			return res.writeHead(200, { "content-type": "application/x-bittorrent" }).end(siteTorrentBytes(id, st.torrents[id]!));
+		}
+		if (st && signed && (path === "/rules.php" || path === "/faq.php")) return html(res, `${bar}<div>${path === "/rules.php" ? st.rules : "常见问题"}</div>`);
+		if (st && signed && path === "/getusertorrentlistajax.php") {
+			const rows = Object.entries(st.seeding).map(([id, time]) => `<tr><td><a href="details.php?id=${id}">${st.torrents[id]?.name ?? id}</a></td><td>1.00 GB</td><td>${time}</td></tr>`).join("");
+			return html(res, `<table><tr><td>标题</td><td>大小</td><td>做种时间</td></tr>${rows}</table>`);
 		}
 		if (path === "/torrents.php") {
 			if (!signed) return redirect(res, "/login.php");

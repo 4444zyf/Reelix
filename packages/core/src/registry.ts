@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { OperationPreview } from "@reelix/plugin";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
@@ -10,7 +11,7 @@ export type Effect = "read" | "write" | "destructive" | "admin";
 
 export type OpCtx = {
 	app: Reelix;
-	/** owner:web | owner:cli | owner:<chat channel> | agent:<thread> | agent:cli | agent:socket | job:<run> | plugin:<id> */
+	/** owner:web | owner:cli | owner:<chat channel> | agent:<thread> | agent:cli | agent:socket | job:<run> | plugin:<id> | mcp:<client>[:<run>] */
 	actor: string;
 	requestId: string;
 	signal?: AbortSignal;
@@ -117,10 +118,21 @@ export function effectLabel(op: Pick<Operation, "effect" | "agentMay">): string 
 	return "";
 }
 
+/**
+ * What an outside agent may run (docs/mcp-server.md §4.2, §5.2): set by `mcp.ts`, which declares its operations after
+ * this module is loaded. Until it is set, an `mcp:` actor runs nothing.
+ */
+type McpCheck = (app: Reelix, op: Operation, actor: string, input: unknown) => void;
+let mcpCheck: McpCheck | undefined;
+export function setMcpCheck(check: McpCheck): void {
+	mcpCheck = check;
+}
+
 /** Who may run what (docs/plugins.md §11.2). */
 function checkActor(op: Operation, actor: string): void {
 	if (op.effect !== "admin" || actor.startsWith("owner:")) return;
 	if (actor.startsWith("plugin:")) throw new ReelixError("owner_only", `${op.name} changes how Reelix is set up; plugins can never run it.`);
+	if (actor.startsWith("mcp:")) throw new ReelixError("owner_only", `${op.name} changes how Reelix is set up; other agents can never run it.`);
 	if (!op.agentMay) throw new ReelixError("owner_only", `${op.name} is for the owner only. Use the web UI, or run \`reelix ${op.name.replace(/\./g, " ")}\` yourself in a real terminal (commands from scripts, pipes and the agent's shell do not count).`);
 }
 
@@ -142,19 +154,52 @@ export function prepareInput(op: Operation, raw: unknown): unknown {
 	return v;
 }
 
-/** The approval for an agent-run plugin operation includes the target it showed to the owner. */
-export async function pluginDestructiveApproval(op: Operation, ctx: OpCtx, input: unknown) {
-	if (!op.plugin || op.effect !== "destructive" || ctx.actor.startsWith("owner:") || ctx.actor.startsWith("plugin:")) return;
-	const preview = await op.preview?.(ctx, input as never);
+/**
+ * The approval for an agent-run plugin operation includes the target it showed to the owner; so does any destructive
+ * operation an outside agent's ask runs (docs/mcp-server.md §5.3).
+ */
+export async function destructiveApproval(op: Operation, ctx: OpCtx, input: unknown) {
+	if ((!op.plugin && !ctx.actor.startsWith("mcp:")) || op.effect !== "destructive" || ctx.actor.startsWith("owner:") || ctx.actor.startsWith("plugin:")) return;
+	const preview = await runAs(ctx.actor, async () => op.preview?.(ctx, input as never));
 	return { target: preview?.target, text: preview?.text ?? op.summary };
 }
+
+/**
+ * A proposal's step that no approval record covers may still run under a standing approval (docs/standing-approvals.md §6).
+ * It is asked once the step's ledger row exists; what it grants holds until `release`, called once the run is settled.
+ */
+export type StandingGate = (actionId: number, operation: string, actor: string, input: unknown) => Promise<{ release(): void } | undefined>;
 
 /**
  * Run an operation by name. `write` and `destructive` operations are recorded in the ledger
  * before they run and settled afterwards (§6.2). Re-sending the same request ID returns the
  * first result instead of running again.
  */
-type RunOptions = { actor: string; requestId?: string; signal?: AbortSignal; progress?: (t: string) => void; request?: OpCtx["request"] };
+type RunOptions = { actor: string; requestId?: string; signal?: AbortSignal; progress?: (t: string) => void; request?: OpCtx["request"]; standing?: StandingGate };
+
+/**
+ * The actors of the operations running now, outermost first: whoever set off what a plugin does (docs/standing-approvals.md §6.1).
+ * A chain is the host's word and nobody else's: it starts where the host names an origin (`originatedBy`) or where
+ * someone other than a plugin runs an operation. Where there is none, nobody is known to stand behind what runs.
+ */
+const callers = new AsyncLocalStorage<readonly string[]>();
+
+export const callerChain = (): readonly string[] => callers.getStore() ?? [];
+
+/** In a chain where the host named nobody. It is no actor, so no check of a chain passes with it. */
+const UNATTRIBUTED = "unattributed";
+
+/** The host says whose work starts here: a plugin's own job, an agent's turn. Whatever led to it is left behind. */
+export const originatedBy = <T>(actor: string, fn: () => T): T => callers.run([actor], fn);
+
+/** The host says nobody stands behind what runs here: a plugin's code being loaded, a call of its process that answers no call of Reelix's. */
+export const unattributed = <T>(fn: () => T): T => callers.run([UNATTRIBUTED], fn);
+
+/** Run an operation's code, or a callback of it (its preview, its text), as `actor`. A plugin that acts where the host named no origin stays unattributed. */
+function runAs<T>(actor: string, fn: () => T): T {
+	const chain = callers.getStore();
+	return callers.run(chain ? [...chain, actor] : actor.startsWith("plugin:") ? [UNATTRIBUTED, actor] : [actor], fn);
+}
 
 export async function runOperation(app: Reelix, name: string, rawInput: unknown, opts: RunOptions): Promise<OpResult> {
 	const op = app.operations.get(name);
@@ -166,12 +211,17 @@ export async function runOperation(app: Reelix, name: string, rawInput: unknown,
 async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts: RunOptions): Promise<OpResult> {
 	checkActor(op, opts.actor);
 	const input = prepareInput(op, rawInput);
+	if (opts.actor.startsWith("mcp:")) {
+		opts.signal?.throwIfAborted();
+		if (!mcpCheck) throw new ReelixError("not_allowed", `${op.name} is not available to other agents.`);
+		mcpCheck(app, op, opts.actor, input);
+	}
 	const afterAnswer: (() => void)[] = [];
 	const ctx: OpCtx = { app, actor: opts.actor, requestId: opts.requestId ?? newId("req_"), signal: opts.signal, progress: opts.progress, request: opts.request, afterAnswer: (fn) => afterAnswer.push(fn) };
-	const textOf = async (o: unknown) => app.redact(op.toText ? await op.toText(o as never, input as never) : JSON.stringify(o, null, 1));
+	const textOf = async (o: unknown) => app.redact(op.toText ? await runAs(ctx.actor, async () => op.toText!(o as never, input as never)) : JSON.stringify(o, null, 1));
 
 	if (op.effect === "read") {
-		const output = await op.run(ctx, input as never);
+		const output = await runAs(ctx.actor, () => op.run(ctx, input as never));
 		return { output, text: await textOf(output) };
 	}
 
@@ -190,9 +240,9 @@ async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts
 	for (;;) {
 		const existing = read.get(ctx.requestId);
 		if (!existing) {
-			const recorded = op.recordInput ? await op.recordInput(input as never) : input;
+			const recorded = op.recordInput ? await runAs(ctx.actor, async () => op.recordInput!(input as never)) : input;
 			started = nowIso();
-			const inserted = claim.get(ctx.requestId, op.name, op.effect, ctx.actor, app.redact(JSON.stringify(recorded)), safeTitle(op, input), started);
+			const inserted = claim.get(ctx.requestId, op.name, op.effect, ctx.actor, app.redact(JSON.stringify(recorded)), safeTitle(op, ctx.actor, input), started);
 			if (!inserted) continue;
 			actionId = Number(inserted.id);
 			break;
@@ -211,25 +261,30 @@ async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts
 		}
 	}
 
+	let standing: { release(): void } | undefined;
 	try {
 		// Only the request that owns the ledger row can consume an approval.
 		try {
 			if (op.effect === "destructive" && ctx.actor.startsWith("plugin:") && !consumeApproval(app, op.name, input, ctx.actor)) {
-				throw new ReelixError("approval_required", `${op.name} is destructive; a plugin cannot run it without the owner's approval.`);
+				standing = await opts.standing?.(actionId, op.name, ctx.actor, input);
+				if (!standing) throw new ReelixError("approval_required", `${op.name} is destructive; a plugin cannot run it without the owner's approval.`);
 			}
-			const approval = await pluginDestructiveApproval(op, ctx, input);
+			const approval = await destructiveApproval(op, ctx, input);
+			if (ctx.actor.startsWith("mcp:")) ctx.signal?.throwIfAborted();
 			if (approval && !consumeApproval(app, op.name, input, ctx.actor, approval.target)) {
 				throw new ReelixError("approval_required", `${op.name} needs the owner's approval.`);
 			}
 		} catch (error) {
 			app.db.prepare("DELETE FROM actions WHERE id = ?").run(actionId);
+			standing?.release();
+			standing = undefined;
 			throw error;
 		}
 
 		app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: "pending", started_at: started } });
 		let output: unknown;
 		try {
-			output = await op.run(ctx, input as never);
+			output = await runAs(ctx.actor, () => op.run(ctx, input as never));
 		} catch (e) {
 			// A timeout or cancellation leaves the outcome unknown; a refusal is a failure.
 			const unknown = ctx.signal?.aborted || (e instanceof ReelixError && (e.code === "network_timeout" || e.code === "outcome_unknown"));
@@ -241,22 +296,23 @@ async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts
 
 		let outputJson = "null";
 		try {
-			const kept = op.recordOutput ? await op.recordOutput(output) : output;
+			const kept = op.recordOutput ? await runAs(ctx.actor, async () => op.recordOutput!(output)) : output;
 			outputJson = app.redact(JSON.stringify(kept ?? null));
 		} catch {
 			// A broken output recorder must not store values it would normally omit.
 		}
-		app.db.prepare("UPDATE actions SET status = 'succeeded', output_json = ?, finished_at = ?, title_id = COALESCE(?, title_id) WHERE id = ?").run(outputJson, nowIso(), safeTitle(op, input, output), actionId);
+		app.db.prepare("UPDATE actions SET status = 'succeeded', output_json = ?, finished_at = ?, title_id = COALESCE(?, title_id) WHERE id = ?").run(outputJson, nowIso(), safeTitle(op, ctx.actor, input, output), actionId);
 		app.emit({ type: "action", action: { id: actionId, op: op.name, actor: ctx.actor, status: "succeeded" } });
 		return { output, text: await render(output, json(outputJson, null)), actionId };
 	} finally {
+		standing?.release();
 		for (const fn of afterAnswer) setImmediate(fn);
 	}
 }
 
-function safeTitle(op: Operation, input: unknown, output?: unknown): string | null {
+function safeTitle(op: Operation, actor: string, input: unknown, output?: unknown): string | null {
 	try {
-		return op.titleOf?.(input as never, output as never) ?? null;
+		return runAs(actor, () => op.titleOf?.(input as never, output as never)) ?? null;
 	} catch {
 		return null;
 	}
@@ -273,7 +329,8 @@ export async function reconcileAction(app: Reelix, id: number): Promise<"succeed
 		return "unknown";
 	}
 	try {
-		const r = await op.reconcile({ app, actor: "system", requestId: row.request_id }, json(row.input_json, {}) as never);
+		// Under the actor the ledger recorded: an operation that belongs to one job finds that job again (film_night.fetch).
+		const r = await op.reconcile({ app, actor: row.actor, requestId: row.request_id }, json(row.input_json, {}) as never);
 		if (!r) {
 			app.db.prepare("UPDATE actions SET status = 'unknown' WHERE id = ?").run(id);
 			return "unknown";

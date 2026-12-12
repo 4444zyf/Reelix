@@ -60,8 +60,11 @@ function plainSummary(body: string): string | null {
 	return shorten(text) || null;
 }
 
-/** Anything that needs the owner goes to their phone; routine notices stay in the Inbox (§7.4). */
-export const inboxNeedsOwner = (it: Pick<InboxItem, "kind" | "payload">): boolean => it.kind !== "notice" || !!it.payload?.urgent;
+/**
+ * Anything that needs the owner goes to their phone; routine notices and quiet morning summaries stay in the Inbox
+ * (§5.9, §7.4). The weekly programme is sent once (docs/weekly-programme.md §5); a film night's notices all go (docs/film-night.md §1).
+ */
+export const inboxNeedsOwner = (it: Pick<InboxItem, "kind" | "payload">): boolean => (it.kind === "notice" || it.kind === "summary" ? !!it.payload?.urgent || !!it.payload?.programme || !!it.payload?.filmNight : true);
 
 function rowToItem(r: any): InboxItem {
 	const payload = json(r.payload_json, {} as { approval?: unknown });
@@ -69,14 +72,28 @@ function rowToItem(r: any): InboxItem {
 	return { ...r, options: json(r.options_json, []), payload, summary: r.summary ?? (payload.approval ? null : plainSummary(r.body ?? "")) };
 }
 
-/** `summary`: a short one its maker wrote (the nightly job); without it, a long body gets one built by code when read. */
+/**
+ * `summary`: a short one its maker wrote (the nightly job); without it, a long body gets one built by code when read.
+ * `dedupeKey`: while an item with this key is open no second one is added; the open one is returned.
+ */
 export function addInbox(app: Reelix, item: { kind: string; title: string; body?: string; summary?: string; options?: string[]; image_path?: string; payload?: unknown; source?: string; job_run_id?: string; dedupeKey?: string }): InboxItem {
+	const payload = { ...(item.payload as object), ...(item.dedupeKey ? { dedupeKey: item.dedupeKey } : {}) };
 	if (item.dedupeKey) {
 		const existing = app.db.prepare("SELECT * FROM inbox WHERE status = 'open' AND json_extract(payload_json, '$.dedupeKey') = ?").get(item.dedupeKey);
-		if (existing) return rowToItem(existing);
+		if (existing) {
+			const before = rowToItem(existing);
+			// A quiet item that stayed in the Inbox, and now the same thing needs the owner (a second nightly summary of the
+			// day, with a problem): it becomes the new one and goes to their devices, once, since the quiet one never went.
+			if (before.kind !== item.kind || inboxNeedsOwner(before) || !inboxNeedsOwner({ kind: item.kind, payload })) return before;
+			app.db
+				.prepare("UPDATE inbox SET title = ?, body = ?, summary = ?, options_json = ?, image_path = ?, payload_json = ? WHERE id = ?")
+				.run(item.title, app.redact(item.body ?? ""), item.summary ? app.redact(item.summary) : null, JSON.stringify(item.options ?? []), item.image_path ?? null, JSON.stringify(payload), before.id);
+			const raised = getInbox(app, before.id)!;
+			app.emit({ type: "inbox", id: raised.id, status: "open", item: raised });
+			return raised;
+		}
 	}
 	const id = newId("in_");
-	const payload = { ...(item.payload as object), ...(item.dedupeKey ? { dedupeKey: item.dedupeKey } : {}) };
 	app.db
 		.prepare("INSERT INTO inbox (id, kind, title, body, summary, options_json, image_path, payload_json, source, job_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 		.run(id, item.kind, item.title, app.redact(item.body ?? ""), item.summary ? app.redact(item.summary) : null, JSON.stringify(item.options ?? []), item.image_path ?? null, JSON.stringify(payload), item.source ?? "system", item.job_run_id ?? null, nowIso());
@@ -90,12 +107,14 @@ export function getInbox(app: Reelix, id: string): InboxItem | undefined {
 	return r ? rowToItem(r) : undefined;
 }
 
-/** The sender as the owner reads it (#25): a conversation's or a job's name, not the raw thread or run id; a plugin's id. */
+/** The sender as the owner reads it (#25): a conversation's or a job's name, not the raw thread or run id; a plugin's id; another agent's name. */
 function sourceName(app: Reelix, source: string | null): string | null {
 	const [, kind, id] = /^(\w+):(.+)$/.exec(source ?? "") ?? [];
-	if (!kind) return source;
+	// Reelix's own notices: its name, the same in every language, rather than the internal "system".
+	if (!kind) return source === "system" ? "Reelix" : source;
 	const thread = kind === "agent" ? "SELECT name FROM threads WHERE id = ?" : kind === "job" ? "SELECT name FROM threads WHERE job_run_id = ? ORDER BY created_at LIMIT 1" : undefined;
 	if (thread) return (app.db.prepare(thread).get(id) as { name: string } | undefined)?.name ?? source;
+	if (kind === "mcp") return (app.db.prepare("SELECT name FROM mcp_clients WHERE id = ?").get(id.split(":")[0]!) as { name: string } | undefined)?.name ?? source;
 	return kind === "plugin" ? id : source;
 }
 
@@ -108,14 +127,18 @@ export function listInbox(app: Reelix, opts: { status?: string; limit?: number }
 export const answeredByOwner = (by: unknown): boolean => typeof by === "string" && (by.startsWith("owner:") || by.startsWith("channel:"));
 
 /** A job, an approval, an adoption or a plugin's question goes on when this item is answered. */
-const someoneWaits = (it: InboxItem) => (!!it.job_run_id && it.kind !== "notice") || !!it.payload?.approval || !!it.payload?.adoptScan || !!it.payload?.registerScan || !!it.payload?.forPlugin;
+const someoneWaits = (it: InboxItem) => (!!it.job_run_id && it.kind !== "notice") || !!it.payload?.approval || !!it.payload?.adoptScan || !!it.payload?.registerScan || !!it.payload?.forPlugin || !!it.payload?.filmNightClose;
 
 /** Record an answer. Parked jobs listen for the `inbox` event and resume (§4.5). What something waits on is the owner's to answer. */
 export function answerInbox(app: Reelix, id: string, answer: string, by: string): InboxItem {
 	const it = getInbox(app, id);
 	if (!it) throw new ReelixError("not_found", `No inbox item ${id}`);
 	if (it.status !== "open") return it;
+	// Another agent never answers the Inbox, whatever the item (docs/mcp-server.md §5.3).
+	if (by.startsWith("mcp:")) throw new ReelixError("owner_only", "Another agent cannot answer the Inbox.");
 	if (it.payload?.pluginProposal) throw new ReelixError("use_proposal", `This is a proposed plugin: the owner approves or declines it on its screen, or with plugin.proposal_decide ${it.payload.pluginProposal}.`);
+	// A tracker strategy plan is decided in the web app only (docs/tracker-strategy.md §7.1).
+	if (it.payload?.strategyPlan) throw new ReelixError("use_strategy", `This is a tracker strategy plan: the owner decides it in its card in the web app (strategy.decide ${it.payload.strategyPlan}).`);
 	if (it.payload?.proposal) throw new ReelixError("use_proposal", `This is a plugin's proposal: approve or decline it in its card, or with proposal.decide ${it.payload.proposal}.`);
 	if (someoneWaits(it) && !answeredByOwner(by)) throw new ReelixError("owner_only", "This item is waiting for the owner's own answer.");
 	return recordAnswer(app, id, answer, by);

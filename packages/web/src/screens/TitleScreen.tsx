@@ -1,12 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Captions, CheckCircle2, History as HistoryIcon, Map as MapIcon, Rss, Download as DownloadIcon, FileVideo, NotebookPen, Search, Star, Trash2, TriangleAlert, Wrench } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { AskAbout, Why } from "../components/common/AskAbout";
 import { Badge, StateBadge } from "../components/common/Badge";
 import { LedgerEntry } from "../components/common/LedgerEntry";
-import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { Poster } from "../components/common/Poster";
 import { Screen } from "../components/common/Screen";
 import { ErrorState, Loading, Spinner } from "../components/common/States";
@@ -19,97 +18,13 @@ import { ApiError, endpoints, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { FollowsPanel } from "../components/media/Follows";
 import { SeasonsAndEpisodes } from "../components/media/Seasons";
+import { RemoveDialog } from "../components/media/RemoveDialog";
 import { SubtitlesPanel } from "../components/media/Subtitles";
 import type { PlayTarget, Title, TitleShow } from "../lib/types";
-import { cn, episodeLabel, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
+import { episodeLabel, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
 import { PlayButton } from "../components/media/PlayButton";
+import { WatchButton } from "../components/watch/WatchPanel";
 import { useShortPath } from "../lib/paths";
-
-type Level = "entry" | "torrent" | "data";
-
-const LEVELS: { level: Level }[] = [{ level: "entry" }, { level: "torrent" }, { level: "data" }];
-
-function parseEpisodes(s: string): number[] | undefined {
-	const out: number[] = [];
-	for (const part of s.split(/[,\s]+/).filter(Boolean)) {
-		const m = /^(\d+)(?:-(\d+))?$/.exec(part);
-		if (!m) return undefined;
-		const a = Number(m[1]);
-		const b = m[2] ? Number(m[2]) : a;
-		for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.push(i);
-	}
-	return out;
-}
-
-function RemoveDialog({ data, open, onOpenChange }: { data: TitleShow; open: boolean; onOpenChange: (o: boolean) => void }) {
-	const { t: tr } = useTranslation("library");
-	const qc = useQueryClient();
-	const navigate = useNavigate();
-	const [level, setLevel] = useState<Level>("entry");
-	const [season, setSeason] = useState("");
-	const [episodes, setEpisodes] = useState("");
-	const field = useId();
-	const t = data.title;
-	const isShow = t.kind === "tv" || t.media_class === "show" || t.media_class === "anime";
-	const eps = episodes.trim() ? parseEpisodes(episodes) : [];
-	const valid = eps !== undefined && (!episodes.trim() || season.trim() !== "");
-	return (
-		<ConfirmDialog
-			open={open}
-			onOpenChange={(o) => {
-				onOpenChange(o);
-				if (!o) {
-					setLevel("entry");
-					setSeason("");
-					setEpisodes("");
-				}
-			}}
-			title={tr("remove.title", { title: titleLabel(t) })}
-			description={season ? (episodes.trim() ? tr("remove.descEpisodes", { season, episodes: episodes.trim() }) : tr("remove.descSeason", { season })) : tr("remove.descWhole")}
-			destructive
-			disabled={!valid}
-			confirmLabel={level === "data" ? tr("remove.confirmData") : level === "torrent" ? tr("remove.confirmTorrent") : tr("remove.confirmEntry")}
-			onConfirm={async () => {
-				const r = await runOp("library.remove", { title_id: t.id, level, season: season ? Number(season) : undefined, episodes: eps?.length ? eps : undefined });
-				toast({ title: tr("remove.done"), description: r.text.slice(0, 300) });
-				await qc.invalidateQueries({ queryKey: ["title", t.id] });
-				qc.invalidateQueries({ queryKey: ["library"] });
-				qc.invalidateQueries({ queryKey: ["downloads"] });
-				if (!season && level !== "entry") navigate("/library");
-			}}
-		>
-			<div className="space-y-2">
-				{LEVELS.map((l) => (
-					<label key={l.level} className={cn("flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors", level === l.level ? (l.level === "data" ? "border-destructive-foreground/60 bg-destructive/15" : "border-primary/60 bg-primary/10") : "border-border hover:bg-surface-hover")}>
-						<input type="radio" name="level" className="mt-1 accent-[var(--color-primary)]" checked={level === l.level} onChange={() => setLevel(l.level)} />
-						<span>
-							<span className="block text-sm font-medium">{tr(`remove.levels.${l.level}.label`)}</span>
-							<span className="block text-xs text-muted-foreground">{tr(`remove.levels.${l.level}.detail`)}</span>
-						</span>
-					</label>
-				))}
-				{isShow && (
-					<div className="space-y-2 pt-1">
-						<div className="grid grid-cols-[100px_1fr] items-center gap-2 text-sm">
-							<label htmlFor={`${field}-season`} className="text-muted-foreground">
-								{tr("remove.season")}
-							</label>
-							<Input id={`${field}-season`} value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className="h-9" aria-describedby={`${field}-hint`} />
-							<label htmlFor={`${field}-episodes`} className="text-muted-foreground">
-								{tr("remove.episodes")}
-							</label>
-							<Input id={`${field}-episodes`} value={episodes} onChange={(e) => setEpisodes(e.target.value)} className="h-9" disabled={!season} aria-describedby={`${field}-hint`} />
-						</div>
-						<p id={`${field}-hint`} className="text-xs text-muted-foreground">
-							{tr("remove.scopeHint")}
-						</p>
-					</div>
-				)}
-				{eps === undefined && <p className="text-xs text-destructive-foreground">{tr("remove.episodesInvalid")}</p>}
-			</div>
-		</ConfirmDialog>
-	);
-}
 
 /** Run one operation for this title and show what it said. */
 function OpButton({ op, input, icon, label }: { op: string; input: object; icon: React.ReactNode; label: string }) {
@@ -306,6 +221,7 @@ export function TitleScreen() {
 	const { titleId = "" } = useParams();
 	const id = decodeURIComponent(titleId);
 	const { askAbout } = useChat();
+	const navigate = useNavigate();
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["title", id], queryFn: () => endpoints.titleShow(id) });
 	const play = useQuery({ queryKey: ["play", id], queryFn: () => endpoints.titlePlay(id), staleTime: 60_000 });
 	const history = useQuery({ queryKey: ["activity", { title_id: id }], queryFn: () => endpoints.activity({ title_id: id, limit: 20 }) });
@@ -390,6 +306,7 @@ export function TitleScreen() {
 							</Link>
 						</Button>
 						<AskAbout text={tr("title.aboutPrompt", { desc })} className="justify-start" />
+						{play.data?.in_library && <WatchButton title={t} season={play.data.season} episode={play.data.episode} />}
 						<Button variant="ghost" size="sm" className="h-8 justify-start px-2 text-muted-foreground" onClick={() => askAbout(tr("title.fixMatchPrompt", { desc }))}>
 							<Wrench /> {tr("title.fixMatch")}
 						</Button>
@@ -459,7 +376,7 @@ export function TitleScreen() {
 					</Section>
 				</div>
 			</div>
-			<RemoveDialog data={data} open={remove} onOpenChange={setRemove} />
+			<RemoveDialog title={data.title} open={remove} onOpenChange={setRemove} onRemoved={(level, whole) => whole && level !== "entry" && navigate("/library")} />
 		</Screen>
 	);
 }

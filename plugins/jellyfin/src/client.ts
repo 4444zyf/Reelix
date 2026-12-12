@@ -14,11 +14,23 @@ export type JellyfinItem = {
 	ParentIndexNumber?: number;
 	IndexNumber?: number;
 	UserData?: { PlayCount?: number; IsFavorite?: boolean; Played?: boolean; LastPlayedDate?: string };
+	/** Each version of the item, asked for with `Fields=MediaSources`. */
+	MediaSources?: { Id: string; Path?: string }[];
+	RunTimeTicks?: number;
+};
+
+/** A session as `/Sessions` gives it, in the parts Reelix reads (docs/watch-along.md §3.3). */
+export type JellyfinSession = {
+	Id: string;
+	UserId?: string;
+	LastPlaybackCheckIn?: string;
+	NowPlayingItem?: Pick<JellyfinItem, "Id" | "Type" | "SeriesId" | "ParentIndexNumber" | "IndexNumber" | "RunTimeTicks">;
+	PlayState?: { PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: string };
 };
 
 /** An answer of Jellyfin that is expected now and then: a refused key, or a refusal. */
 export class JellyfinError extends Error {
-	kind: "auth" | "refused";
+	kind: "auth" | "refused" | "partial";
 	constructor(kind: JellyfinError["kind"], message: string) {
 		super(message);
 		this.kind = kind;
@@ -73,13 +85,19 @@ export class JellyfinClient {
 		return (await this.request<JellyfinUser[]>("/Users", "Jellyfin users", { signal, missing: true })) ?? [];
 	}
 
-	/** One user's items. Jellyfin 10.9+ answers /Items?userId=; older servers only /Users/{id}/Items. */
-	async userItems(userId: string, params: Record<string, string | number>, signal?: AbortSignal): Promise<JellyfinItem[]> {
+	/**
+	 * One user's items. Jellyfin 10.9+ answers /Items?userId=; older servers only /Users/{id}/Items.
+	 * `whole`: the answer must be all of them, by Jellyfin's own count; a page shorter than the count, or no count, is refused.
+	 */
+	async userItems(userId: string, params: Record<string, string | number>, signal?: AbortSignal, whole = false): Promise<JellyfinItem[]> {
+		type Page = { Items?: JellyfinItem[]; TotalRecordCount?: number };
 		const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-		const modern = await this.request<{ Items: JellyfinItem[] }>(`/Items?userId=${encodeURIComponent(userId)}&${qs}`, "Jellyfin items", { signal, missing: true });
-		if (modern) return modern.Items ?? [];
-		const legacy = await this.request<{ Items: JellyfinItem[] }>(`/Users/${encodeURIComponent(userId)}/Items?${qs}`, "Jellyfin items", { signal, missing: true });
-		return legacy?.Items ?? [];
+		const page =
+			(await this.request<Page>(`/Items?userId=${encodeURIComponent(userId)}&${qs}`, "Jellyfin items", { signal, missing: true })) ??
+			(await this.request<Page>(`/Users/${encodeURIComponent(userId)}/Items?${qs}`, "Jellyfin items", { signal, missing: true }));
+		const items = page?.Items ?? [];
+		if (whole && page?.TotalRecordCount !== items.length) throw new JellyfinError("partial", `Jellyfin gave ${items.length} items of ${page?.TotalRecordCount ?? "an unknown number"}: not the whole answer.`);
+		return items;
 	}
 
 	/** The next episode to watch of each show this user has started. */
@@ -89,6 +107,11 @@ export class JellyfinClient {
 
 	async seriesEpisodes(seriesId: string, userId: string, signal?: AbortSignal): Promise<JellyfinItem[]> {
 		return (await this.request<{ Items: JellyfinItem[] }>(`/Shows/${encodeURIComponent(seriesId)}/Episodes?userId=${encodeURIComponent(userId)}`, "Jellyfin episodes", { signal, missing: true }))?.Items ?? [];
+	}
+
+	/** The sessions active in the last ten minutes, every user's (an API key sees them all). */
+	async sessions(signal?: AbortSignal): Promise<JellyfinSession[]> {
+		return (await this.request<JellyfinSession[]>("/Sessions?activeWithinSeconds=600", "Jellyfin sessions", { signal })) ?? [];
 	}
 
 	async virtualFolders(signal?: AbortSignal): Promise<{ Name: string; ItemId?: string; Locations: string[]; CollectionType?: string }[]> {
