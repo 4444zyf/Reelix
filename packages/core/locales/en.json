@@ -1,4 +1,8 @@
 {
+	"modelProvider": {
+		"failed": "Could not reach the provider or complete authentication. Check the connection and try again.",
+		"noDefault": "Set a shared proxy first or choose another connection."
+	},
 	"chat": {
 		"photo": "(photo)",
 		"secretInWeb": "Passwords and keys are entered in the web app's secret field: please answer this in the web app.",

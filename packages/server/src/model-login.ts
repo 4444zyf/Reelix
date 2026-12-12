@@ -1,5 +1,5 @@
 import type { AuthEvent, AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
-import { type Operation, ReelixError, errorMessage, newId } from "@reelix/core";
+import { type Operation, type Reelix, ReelixError, configChange, errorMessage, newId, tr } from "@reelix/core";
 import { Type } from "typebox";
 
 /**
@@ -15,7 +15,6 @@ export type LoginRuntime = {
 	isUsingOAuth?(providerId: string): boolean;
 	getModels?(): readonly ModelRecord[];
 	hasConfiguredAuth?(providerId: string): boolean;
-	login(providerId: string, type: "api_key" | "oauth", interaction: AuthInteraction): Promise<unknown>;
 	logout(providerId: string): Promise<void>;
 };
 
@@ -30,7 +29,7 @@ export type ModelView = { id: string; provider: string; name: string; context?: 
 type Question = { id: string; type: AuthPrompt["type"]; message: string; placeholder?: string; options?: { id: string; label: string; description?: string }[] };
 export type LoginView = { id: string; provider: string; type: "api_key" | "oauth"; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string };
 
-type Login = LoginView & { abort: AbortController; answer?: (value: string) => void; reject?: (e: Error) => void; at: number };
+type Login = LoginView & { abort: AbortController; answer?: (value: string) => void; reject?: (e: Error) => void; timer: NodeJS.Timeout };
 
 /** A login nobody answers is given up after this long. */
 const LOGIN_TTL_MS = 15 * 60_000;
@@ -38,8 +37,10 @@ const LOGIN_TTL_MS = 15 * 60_000;
 export class ProviderLogins {
 	private logins = new Map<string, Login>();
 	private runtime: () => LoginRuntime | undefined;
+	private signIn: (provider: string, type: LoginView["type"], interaction: AuthInteraction) => Promise<void>;
 
-	constructor(runtime: () => LoginRuntime | undefined) {
+	constructor(runtime: () => LoginRuntime | undefined, signIn: ProviderLogins["signIn"]) {
+		this.signIn = signIn;
 		this.runtime = runtime;
 	}
 
@@ -49,7 +50,7 @@ export class ProviderLogins {
 		return r;
 	}
 
-	/** The providers pi knows that can be signed in to here, and which are. */
+	/** Every provider pi knows. Only those with methods can be signed in to here. */
 	providers(): ProviderView[] {
 		const rt = this.rt();
 		return rt
@@ -62,7 +63,6 @@ export class ProviderLogins {
 				const via: Via | undefined = !status.configured ? undefined : rt.isUsingOAuth?.(p.id) ? "account" : status.source === "stored" || status.source === "runtime" ? "key" : "machine";
 				return { id: p.id, name: p.name, configured: status.configured, source: status.source, ...(via ? { via } : {}), models: p.getModels().length, methods };
 			})
-			.filter((p) => p.methods.length || p.configured)
 			.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
 	}
 
@@ -77,28 +77,41 @@ export class ProviderLogins {
 			});
 	}
 
-	start(provider: string, type: "api_key" | "oauth"): LoginView {
-		this.sweep();
+	start(provider: string, type: LoginView["type"], choice?: { app: Reelix; proxy: string | null }): LoginView {
 		const p = this.rt()
 			.getProviders()
 			.find((x) => x.id === provider);
 		if (!p) throw new ReelixError("not_found", `pi knows no provider "${provider}".`);
 		if (type === "oauth" ? !p.auth.oauth : !p.auth.apiKey?.login) throw new ReelixError("invalid_input", `${p.name} cannot be signed in to that way.`);
+		if (choice) {
+			const { app, proxy } = choice;
+			if (proxy === "default" && !app.config.proxy.default) throw new ReelixError("bad_value", tr(app, "modelProvider.noDefault"));
+			const models = { ...app.config.proxy.models, [provider]: proxy };
+			if (proxy === null) delete models[provider];
+			const { value } = configChange(app, { path: "proxy.models", value: models });
+			if (app.config.proxy.models[provider] !== (proxy ?? undefined)) app.setConfig("proxy.models", value);
+		}
 		for (const l of this.logins.values()) if (l.provider === provider && (l.status === "running" || l.status === "asking")) this.cancel(l.id);
-		const login: Login = { id: newId(), provider, type, status: "running", events: [], abort: new AbortController(), at: Date.now() };
+		const id = newId();
+		const timer = setTimeout(() => {
+			if (login.status === "running" || login.status === "asking") this.cancel(id);
+			else this.logins.delete(id);
+		}, LOGIN_TTL_MS).unref();
+		const login: Login = { id, provider, type, status: "running", events: [], abort: new AbortController(), timer };
 		this.logins.set(login.id, login);
 		const interaction: AuthInteraction = {
 			signal: login.abort.signal,
 			notify: (e) => {
 				login.events.push(e);
-				login.at = Date.now();
+				login.timer.refresh();
 			},
 			prompt: (q) =>
 				new Promise<string>((resolve, reject) => {
 					login.question = { id: newId(), type: q.type, message: q.message, ...("placeholder" in q && q.placeholder ? { placeholder: q.placeholder } : {}), ...(q.type === "select" ? { options: q.options.map((o) => ({ ...o })) } : {}) };
 					login.status = "asking";
-					login.at = Date.now();
+					login.timer.refresh();
 					const done = () => {
+						login.timer.refresh();
 						login.question = undefined;
 						login.answer = login.reject = undefined;
 						if (login.status === "asking") login.status = "running";
@@ -106,11 +119,13 @@ export class ProviderLogins {
 					login.answer = (v) => (done(), resolve(v));
 					login.reject = (e) => (done(), reject(e));
 					// The flow itself may settle the question (a callback that arrived first).
-					q.signal?.addEventListener("abort", () => login.reject?.(new Error("answered elsewhere")), { once: true });
+					const withdraw = login.reject;
+					q.signal?.addEventListener("abort", () => {
+						if (login.reject === withdraw) withdraw(new Error("answered elsewhere"));
+					}, { once: true });
 				}),
 		};
-		void this.rt()
-			.login(provider, type, interaction)
+		void this.signIn(provider, type, interaction)
 			.then(() => {
 				if (login.status !== "cancelled") login.status = "done";
 			})
@@ -121,7 +136,7 @@ export class ProviderLogins {
 			})
 			.finally(() => {
 				login.question = undefined;
-				login.at = Date.now();
+				login.timer.refresh();
 			});
 		return this.view(login);
 	}
@@ -160,18 +175,10 @@ export class ProviderLogins {
 	private view(l: Login): LoginView {
 		return { id: l.id, provider: l.provider, type: l.type, status: l.status, events: l.events, ...(l.question ? { question: l.question } : {}), ...(l.error ? { error: l.error } : {}) };
 	}
-
-	/** Logins that ended or that nobody answered for a while are forgotten. */
-	private sweep(): void {
-		const now = Date.now();
-		for (const [id, l] of this.logins) {
-			if (now - l.at < LOGIN_TTL_MS) continue;
-			if (l.status === "running" || l.status === "asking") this.cancel(id);
-			this.logins.delete(id);
-		}
-	}
 }
 
+// Sign-in links, one-time codes, prompts and provider responses stay out of the action ledger.
+const recordLogin = ({ id, provider, type, status }: LoginView) => ({ id, provider, type, status });
 const ID = Type.Object({ id: Type.String() });
 
 /** The operations of the web page's sign-in (owner only: `admin`, no `agentMay`). */
@@ -185,7 +192,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 			async run() {
 				return logins.providers();
 			},
-			toText: (o: ProviderView[]) => o.map((p) => `${p.configured ? "●" : "○"} ${p.id} (${p.name}): ${p.models} models${p.configured ? `, signed in (${p.source})` : `; sign in with ${p.methods.map((m) => m.name).join(" or ")}`}`).join("\n"),
+			toText: (o: ProviderView[]) => o.map((p) => `${p.configured ? "●" : "○"} ${p.id} (${p.name}): ${p.models} models${p.configured ? `, signed in (${p.source})` : p.methods.length ? `; sign in with ${p.methods.map((m) => m.name).join(" or ")}` : ""}`).join("\n"),
 		},
 		{
 			name: "model.list",
@@ -199,16 +206,19 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		},
 		{
 			name: "model.login",
+			recordOutput: recordLogin,
 			summary: "Start signing in to a model provider; its questions are answered with model.login_answer",
 			effect: "admin",
-			input: Type.Object({ provider: Type.String(), type: Type.Union([Type.Literal("api_key"), Type.Literal("oauth")]) }),
+			input: Type.Object({ provider: Type.String(), type: Type.Union([Type.Literal("api_key"), Type.Literal("oauth")]), proxy: Type.Optional(Type.Union([Type.String(), Type.Null()])) }),
 			positional: ["provider", "type"],
-			async run(_ctx, i: { provider: string; type: "api_key" | "oauth" }) {
-				return logins.start(i.provider, i.type);
+			recordInput: ({ provider, type }: Pick<LoginView, "provider" | "type">) => ({ provider, type }),
+			async run(ctx, i: { provider: string; type: "api_key" | "oauth"; proxy?: string | null }) {
+				return logins.start(i.provider, i.type, i.proxy === undefined ? undefined : { app: ctx.app, proxy: i.proxy });
 			},
 		},
 		{
 			name: "model.login_state",
+			recordOutput: recordLogin,
 			summary: "Where a sign-in is: what it says, what it asks",
 			effect: "admin",
 			input: ID,
@@ -219,6 +229,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		},
 		{
 			name: "model.login_answer",
+			recordOutput: recordLogin,
 			summary: "Answer the open question of a sign-in (a key, a code, a choice)",
 			effect: "admin",
 			input: Type.Object({ id: Type.String(), question: Type.String(), value: Type.String() }),
@@ -230,6 +241,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		},
 		{
 			name: "model.login_cancel",
+			recordOutput: recordLogin,
 			summary: "Stop a sign-in",
 			effect: "admin",
 			input: ID,

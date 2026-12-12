@@ -140,14 +140,14 @@
 			"other": "其他"
 		},
 		"models": "模型服务商",
-		"modelsHelp": "每个模型服务商的请求都可以走自己的代理。登录服务商时仍使用系统代理（如果有）。",
+		"modelsHelp": "登录前后均可为每个模型服务商选择连接方式。登录、令牌刷新和模型请求都会使用该设置。",
 		"modelFor": "{{name}} 的代理",
 		"addressFor": "{{name}} 的代理地址",
 		"direct": "直连",
 		"useDefault": "使用上方代理",
 		"ownAddress": "其他地址",
 		"noDefault": "上方未设置代理，因此会直连。",
-		"noProviders": "还没有登录任何模型服务商。",
+		"noProviders": "暂无可用的模型服务商。",
 		"badAddress": "请填写完整地址，例如 http://192.168.1.2:7890 或 socks5://192.168.1.2:7891。"
 	},
 	"models": {

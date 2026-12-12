@@ -69,6 +69,8 @@
 		"signOut": "Sign out",
 		"signOutTitle": "Sign out of {{name}}?",
 		"signOutBody": "Its models stop working here until you sign in again. Roles that list them use their next model.",
+		"connectThrough": "Connect through",
+		"saveContinue": "Save and continue",
 		"loginTitle": "Connect {{name}}",
 		"openSignIn": "Open the sign-in page",
 		"afterSignIn": "Sign in there; if it shows a code, paste it below.",

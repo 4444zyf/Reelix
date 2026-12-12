@@ -23,7 +23,7 @@ import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plug
 import { type Reelix, ReelixError, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
-import { proxyModelRequests } from "../model-proxy.ts";
+import { modelPaths, proxyModelRefresh, proxyModelRequests } from "../model-proxy.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
 import { SocketTokens } from "../socket-tokens.ts";
 import { fileToolRefusal } from "./file-paths.ts";
@@ -182,11 +182,9 @@ export class AgentHost {
 	}
 
 	async init(): Promise<void> {
-		this.runtime = await ModelRuntime.create({
-			authPath: join(this.opts.piDir, "auth.json"),
-			modelsPath: join(this.opts.piDir, "models.json"),
-			modelsStorePath: join(this.app.paths.pi, "models-store.json"),
-		});
+		const paths = modelPaths(this.app, this.opts.piDir);
+		this.runtime = await ModelRuntime.create(paths);
+		proxyModelRefresh(this.app, paths, this.runtime);
 		proxyModelRequests(this.app, this.runtime);
 		// Runs that were active when the process stopped are marked interrupted (§4.5).
 		this.app.db.prepare("UPDATE runs SET state = 'interrupted', finished_at = ? WHERE state = 'running'").run(nowIso());

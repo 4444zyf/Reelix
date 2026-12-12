@@ -70,6 +70,8 @@
 		"signOut": "Se déconnecter",
 		"signOutTitle": "Se déconnecter de {{name}} ?",
 		"signOutBody": "Ses modèles ne fonctionnent plus ici jusqu'à une nouvelle connexion. Les rôles qui les listent passent au modèle suivant.",
+		"connectThrough": "Se connecter via",
+		"saveContinue": "Enregistrer et continuer",
 		"loginTitle": "Connecter {{name}}",
 		"openSignIn": "Ouvrir la page de connexion",
 		"afterSignIn": "Connectez-vous là-bas ; si elle affiche un code, collez-le ci-dessous.",

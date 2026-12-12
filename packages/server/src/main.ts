@@ -16,7 +16,8 @@ import { agentSocketApp, socketApp, webApp } from "./http.ts";
 import { ISOLATION, isolateData } from "./isolation.ts";
 import { JobRunner } from "./jobs.ts";
 import { McpAsks } from "./mcp-ask.ts";
-import { type LoginRuntime, ProviderLogins, providerOperations } from "./model-login.ts";
+import { modelPaths, signIn } from "./model-proxy.ts";
+import { ProviderLogins, providerOperations } from "./model-login.ts";
 import { modelTestOperation } from "./models.ts";
 import { registerNightly } from "./nightly.ts";
 import { registerProgramme } from "./programme.ts";
@@ -94,7 +95,8 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 
 	// Operations that need the running server.
 	app.operations.add(modelTestOperation(host.router));
-	for (const o of providerOperations(new ProviderLogins(() => host.runtime as unknown as LoginRuntime | undefined))) app.operations.add(o);
+	const logins = new ProviderLogins(() => host.runtime, (provider, type, ui) => signIn(app, modelPaths(app, host.opts.piDir), host.runtime!, provider, type, ui));
+	for (const o of providerOperations(logins)) app.operations.add(o);
 	app.operations.add({
 		name: "job.run",
 		summary: "Start a background agent job now with a task in plain words",

@@ -1,4 +1,8 @@
 {
+	"modelProvider": {
+		"failed": "Impossible de joindre le fournisseur ou de terminer l’authentification. Vérifiez la connexion et réessayez.",
+		"noDefault": "Configurez d’abord un proxy commun ou choisissez une autre connexion."
+	},
 	"chat": {
 		"photo": "(photo)",
 		"secretInWeb": "Les mots de passe et les clés se saisissent dans le champ secret de l’application web : répondez-y dans l’application web.",

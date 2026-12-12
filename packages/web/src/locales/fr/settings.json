@@ -140,14 +140,14 @@
 			"other": "Autres"
 		},
 		"models": "Fournisseurs de modèles",
-		"modelsHelp": "Les requêtes de chaque fournisseur de modèles peuvent passer par leur propre proxy. La connexion à un fournisseur utilise toujours le proxy du système, s’il y en a un.",
+		"modelsHelp": "Choisissez une connexion pour chaque fournisseur avant ou après la connexion au compte. Elle sert aussi au renouvellement du jeton et aux requêtes des modèles.",
 		"modelFor": "Proxy pour {{name}}",
 		"addressFor": "Adresse du proxy pour {{name}}",
 		"direct": "Direct",
 		"useDefault": "Le proxy ci-dessus",
 		"ownAddress": "Une autre adresse",
 		"noDefault": "Aucun proxy n’est défini ci-dessus : la connexion est directe.",
-		"noProviders": "Aucun fournisseur de modèles n’est encore connecté.",
+		"noProviders": "Aucun fournisseur de modèles disponible.",
 		"badAddress": "Saisissez une adresse complète, par exemple http://192.168.1.2:7890 ou socks5://192.168.1.2:7891."
 	},
 	"models": {

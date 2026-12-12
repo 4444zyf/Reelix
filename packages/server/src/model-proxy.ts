@@ -1,4 +1,8 @@
-import { type Reelix, modelProxy, proxiedFetch } from "@reelix/core";
+import { fork } from "node:child_process";
+import { join } from "node:path";
+import type { AuthEvent, AuthInteraction, AuthPrompt, AuthType, OAuthCredential } from "@earendil-works/pi-ai";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { type Reelix, modelProxy, proxiedFetch, tr } from "@reelix/core";
 
 type Streaming = { stream(model: any, context: any, options?: any): any; streamSimple(model: any, context: any, options?: any): any };
 
@@ -15,4 +19,125 @@ export function proxyModelRequests(app: Reelix, runtime: Streaming): void {
 			return original(model, context, proxy ? { ...options, fetch: proxiedFetch(proxy) } : options);
 		};
 	}
+}
+
+export function modelPaths(app: Reelix, piDir: string) {
+	return { authPath: join(piDir, "auth.json"), modelsPath: join(piDir, "models.json"), modelsStorePath: join(app.paths.pi, "models-store.json") };
+}
+
+type Paths = ReturnType<typeof modelPaths>;
+type Job = { kind: "login"; type: AuthType } | { kind: "token"; credential: OAuthCredential } | { kind: "catalogue"; force?: boolean };
+export type WorkerInput =
+	| { kind: "start"; paths: Paths; provider: string; job: Job }
+	| { kind: "answer"; id: number; value: string }
+	| { kind: "cancel" };
+export type WorkerOutput =
+	| { kind: "prompt"; id: number; prompt: AuthPrompt }
+	| { kind: "withdraw"; id: number }
+	| { kind: "event"; event: AuthEvent }
+	| { kind: "token"; credential: OAuthCredential }
+	| { kind: "done" | "failed" };
+
+/** pi's auth and catalogue requests use global fetch. Only this child gets the provider's environment. */
+function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal?: AbortSignal, ui?: AuthInteraction): Promise<OAuthCredential | undefined> {
+	return new Promise((resolve, reject) => {
+		signal?.throwIfAborted();
+		const env = { ...process.env };
+		for (const name of Object.keys(env)) if (/^(?:(?:http|https|all|no)_proxy|node_use_env_proxy)$/i.test(name)) delete env[name];
+		const proxy = modelProxy(app.config, provider);
+		if (proxy) {
+			env.HTTP_PROXY = env.HTTPS_PROXY = proxy;
+			// Node fails at startup for SOCKS. The child pins its own fetch for all proxy types.
+			if (/^https?:/i.test(proxy)) env.NODE_USE_ENV_PROXY = "1";
+		}
+		const child = fork(new URL("./model-worker.ts", import.meta.url), {
+			env, execArgv: ["--disable-sigusr1"], stdio: ["ignore", "ignore", "ignore", "ipc"],
+		});
+		const fail = () => reject(new Error(tr(app, "modelProvider.failed")));
+		const send = (message: WorkerInput) => child.send(message, (error) => {
+			if (error && !signal?.aborted) fail();
+		});
+		let prompt: { id: number; controller: AbortController } | undefined;
+		let kill: NodeJS.Timeout | undefined;
+		const cancel = () => {
+			if (child.connected) send({ kind: "cancel" });
+			// Let pi unwind callbacks and release file locks. A stalled provider cannot keep a child alive.
+			kill = setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+			reject(signal?.reason);
+		};
+		signal?.addEventListener("abort", cancel, { once: true });
+		child.on("error", fail);
+		child.once("exit", () => {
+			clearTimeout(kill);
+			signal?.removeEventListener("abort", cancel);
+			prompt?.controller.abort();
+			fail(); // No effect if the worker already sent its result.
+		});
+		child.on("message", (message: WorkerOutput) => {
+			if (signal?.aborted) return;
+			switch (message.kind) {
+				case "event": return ui!.notify(message.event);
+				case "withdraw":
+					if (prompt?.id === message.id) prompt.controller.abort();
+					return;
+				case "prompt": {
+					const controller = new AbortController();
+					prompt = { id: message.id, controller };
+					void ui!.prompt({ ...message.prompt, signal: controller.signal }).then((value) => {
+						if (!signal?.aborted && child.connected) send({ kind: "answer", id: message.id, value });
+					}, () => { /* The page cancelled or the provider withdrew the question. */ });
+					return;
+				}
+				case "token": return resolve(message.credential);
+				case "done": return resolve(undefined);
+				case "failed": return fail();
+			}
+		});
+		send({ kind: "start", paths, provider, job });
+	});
+}
+
+export async function signIn(app: Reelix, paths: Paths, runtime: ModelRuntime, provider: string, type: AuthType, ui: AuthInteraction) {
+	await runWorker(app, paths, provider, { kind: "login", type }, ui.signal, ui);
+	const result = await runtime.refresh({ providers: [provider], allowNetwork: false });
+	if (result.errors.size || !runtime.hasConfiguredAuth(provider)) throw new Error(tr(app, "modelProvider.failed"));
+}
+
+/** Keep pi's expiry checks, double-checked credential lock and rotated-token write in the parent. */
+export function proxyModelRefresh(app: Reelix, paths: Paths, runtime: ModelRuntime) {
+	const getAuth = runtime.getAuth.bind(runtime);
+	// pi recomposes providers on a settings reload, so bind the exchange on the current provider.
+	runtime.getAuth = (model, options) => {
+		const id = typeof model === "string" ? model : model.provider;
+		const oauth = runtime.getProvider(id)?.auth.oauth;
+		if (oauth) {
+			oauth.refresh = async (credential, signal) => {
+				const refreshed = await runWorker(app, paths, id, { kind: "token", credential }, signal);
+				if (!refreshed) throw new Error(tr(app, "modelProvider.failed"));
+				return refreshed;
+			};
+		}
+		// pi overloads getAuth. A model also resolves its configured request headers.
+		return typeof model === "string" ? getAuth(id, options) : getAuth(model, options);
+	};
+
+	const refresh = runtime.refresh.bind(runtime);
+	runtime.refresh = async (options = {}) => {
+		if (options.allowNetwork === false || (options.allowNetwork === undefined && process.env.PI_OFFLINE !== undefined)) return refresh(options);
+		// Restore the cache first so we only start children for providers with credentials.
+		const local = await refresh({ ...options, allowNetwork: false });
+		const errors = new Map(local.errors);
+		for (const { id, refreshModels } of runtime.getProviders()) {
+			if (options.signal?.aborted) return { aborted: true, errors };
+			if (!refreshModels || !runtime.hasConfiguredAuth(id) || (options.providers && !options.providers.includes(id))) continue;
+			try {
+				await runWorker(app, paths, id, { kind: "catalogue", force: options.force }, options.signal);
+				const restored = await refresh({ providers: [id], allowNetwork: false });
+				for (const [key, error] of restored.errors) errors.set(key, error);
+			} catch (error) {
+				if (!options.signal?.aborted) errors.set(id, error as Error);
+			}
+		}
+		return { aborted: options.signal?.aborted ?? false, errors };
+	};
 }

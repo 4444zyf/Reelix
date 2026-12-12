@@ -68,6 +68,8 @@
 		"signOut": "退出登录",
 		"signOutTitle": "退出 {{name}}？",
 		"signOutBody": "在你重新登录之前，它的模型在这里无法使用。列出它们的角色会改用下一个模型。",
+		"connectThrough": "连接方式",
+		"saveContinue": "保存并继续",
 		"loginTitle": "连接 {{name}}",
 		"openSignIn": "打开登录页面",
 		"afterSignIn": "在那里登录；如果页面显示一个代码，把它粘贴到下面。",
