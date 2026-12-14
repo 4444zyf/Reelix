@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bell, Bot, CheckCircle2, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Popcorn, Puzzle, Search, Send, ShieldCheck, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
+import { AlertTriangle, Bell, Bot, CheckCircle2, ChevronRight, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Popcorn, Puzzle, Search, Send, ShieldCheck, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useStatus } from "../app/Sidebar";
 import { Badge } from "../components/common/Badge";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
+import { ProviderAvatar } from "../components/common/ModelAvatar";
 import { Screen } from "../components/common/Screen";
 import { AppearanceSection } from "../components/common/ThemePicker";
 import { ErrorState, Loading, Spinner } from "../components/common/States";
@@ -16,11 +17,11 @@ import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
 import { StandingApprovals } from "../components/settings/StandingApprovals";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
-import { ModelProxy, isProxyAddress } from "../components/settings/ModelProxy";
+import { ProxyAddressBar, ProxyItemChip, ProxyLegend, isProxyAddress } from "../components/settings/ProxyChoice";
 import { ModelSetup } from "../components/settings/ModelSetup";
-import { Providers } from "../components/settings/Providers";
+import { POPULAR_PROVIDERS, Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
-import { Checkbox, type ConfigDraft, Disclosure, GO_TO, LIST_BUTTON, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, getPath, goTo, useConfigDraft } from "../components/settings/form";
+import { type ConfigDraft, Disclosure, GO_TO, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, Technical, getPath, goTo, matchesQuery, useConfigDraft, useSettingsView } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NumberField } from "../components/ui/number-field";
@@ -364,115 +365,249 @@ function PlaybackSection({ config }: { config: Record<string, unknown> }) {
 
 type ProxyService = { id: string; label: string; group: string };
 
-type PerService = { service: string; proxy: string }[];
-const PROXY_GROUPS = ["metadata", "services", "subtitles", "messaging", "other"] as const;
+const PROXY_GROUPS = ["models", "metadata", "services", "subtitles", "messaging", "other"] as const;
 
+/**
+ * One list of everything that connects outside, grouped into scannable bands of one-click chips (docs/settings.md,
+ * "Proxy"). A service's choice is saved as proxy.use_for and proxy.per_service, a model provider's as proxy.models.
+ */
 function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
+	const pageQuery = useSettingsView().query.trim();
 	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
-	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
-	const draft = useConfigDraft(
-		config,
-		["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"],
-		{ "proxy.per_service": (v) => Object.fromEntries(((v as PerService | undefined) ?? []).filter((r) => r.service).map((r) => [r.service, r.proxy || "none"])) },
-		{ "proxy.models": (v) => (Object.values(v as Record<string, string>).every((x) => x === "default" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")) },
-	);
+	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean }[]>("model.providers"), retry: false });
+	const draft = useConfigDraft(config, ["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"], {}, {
+		"proxy.default": (v) => (isProxyAddress(String(v)) ? undefined : t("proxy.badAddress")),
+		"proxy.per_service": (v) => (Object.values(v as Record<string, string>).every((x) => x === "none" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")),
+		"proxy.models": (v) => (Object.values(v as Record<string, string>).every((x) => x === "default" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")),
+	});
+	const [editing, setEditing] = useState<{ id: string; tick: number }>();
+	const [providersOpen, setProvidersOpen] = useState(false);
+	const [providerFilter, setProviderFilter] = useState("");
+	const openEditor = (id: string, keepOpen = true) => setEditing((cur) => (!keepOpen && cur?.id === id ? undefined : { id, tick: (cur?.tick ?? 0) + 1 }));
+	const hasDefault = !!String(draft.get("proxy.default") ?? "").trim();
 	const useFor = (draft.get("proxy.use_for") as string[] | undefined) ?? [];
-	const known = services.data ?? [];
-	const listed: ProxyService[] = [...known, ...useFor.filter((s) => !known.some((k) => k.id === s)).map((id) => ({ id, label: id, group: "other" }))];
-	const setUseFor = (v: string[]) => draft.set("proxy.use_for", v);
-	// The per-service proxies as rows while they are edited; saved as the object config.yaml holds.
-	const raw = draft.get("proxy.per_service");
-	const rows: PerService = Array.isArray(raw) ? raw : Object.entries((raw as Record<string, string> | undefined) ?? {}).map(([service, proxy]) => ({ service, proxy: proxy === "none" ? "" : proxy }));
-	const setRows = (r: PerService) => draft.set("proxy.per_service", r);
-	// Model providers: absent connects directly, "default" is the proxy above, anything else its own address.
+	const perService = (draft.get("proxy.per_service") as Record<string, string> | undefined) ?? {};
 	const models = (draft.get("proxy.models") as Record<string, string> | undefined) ?? {};
-	const all = providers.data ?? [];
-	const hasDefault = !!draft.get("proxy.default");
-	const modelRows = [...all, ...Object.keys(models).filter((id) => !all.some((p) => p.id === id)).map((id) => ({ id, name: id }))];
-	const setModel = (id: string, v: string | undefined) => {
-		const rest = Object.fromEntries(Object.entries(models).filter(([k]) => k !== id));
-		draft.set("proxy.models", v === undefined ? rest : { ...rest, [id]: v });
+	const without = (o: Record<string, string>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
+	const isOwn = (v?: string): v is string => v !== undefined && v !== "default";
+
+	// A row's choice: undefined is direct, "default" the proxy above, anything else its own address.
+	type Entry = { id: string; label: string; group: string; configured?: boolean; value?: string; set: (v?: string) => void };
+	const service = (s: ProxyService): Entry => ({
+		id: s.id,
+		label: s.label,
+		group: (PROXY_GROUPS as readonly string[]).includes(s.group) && s.group !== "models" ? s.group : "other",
+		value: s.id in perService ? (perService[s.id] === "none" ? undefined : perService[s.id]) : useFor.includes(s.id) ? "default" : undefined,
+		set(v) {
+			draft.set("proxy.per_service", v === undefined || v === "default" ? without(perService, s.id) : { ...perService, [s.id]: v });
+			draft.set("proxy.use_for", v === "default" ? [...useFor.filter((x) => x !== s.id), s.id] : useFor.filter((x) => x !== s.id));
+		},
+	});
+	const provider = (m: { id: string; name: string; configured: boolean }): Entry => ({
+		id: m.id,
+		label: m.name,
+		group: "models",
+		configured: m.configured,
+		value: models[m.id],
+		set: (v) => draft.set("proxy.models", v === undefined ? without(models, m.id) : { ...models, [m.id]: v }),
+	});
+	// What the server names, then whatever the settings still hold for a service or provider it no longer names.
+	const known = services.data ?? [];
+	const named = providers.data ?? [];
+	const kept = (ids: string[], have: { id: string }[]) => [...new Set(ids)].filter((id) => !have.some((x) => x.id === id));
+	const entries = [
+		...named.map(provider),
+		...kept(Object.keys(models), named).map((id) => provider({ id, name: id, configured: false })),
+		...known.map(service),
+		...kept([...useFor, ...Object.keys(perService)], known).map((id) => service({ id, label: id, group: "other" })),
+	];
+	const setAll = (toProxy: boolean) => {
+		// "All through the proxy" leaves a row with an address of its own as it is.
+		const own = (v?: string) => toProxy && isOwn(v);
+		const rows = (isModels: boolean) => entries.filter((e) => (e.group === "models") === isModels);
+		draft.set("proxy.models", Object.fromEntries(rows(true).flatMap((e) => (own(e.value) ? [[e.id, e.value]] : toProxy ? [[e.id, "default"]] : []))));
+		draft.set("proxy.per_service", Object.fromEntries(rows(false).flatMap((e) => (own(e.value) ? [[e.id, e.value]] : []))));
+		draft.set("proxy.use_for", toProxy ? rows(false).filter((e) => !own(e.value)).map((e) => e.id) : []);
+		if (!toProxy) setEditing(undefined);
 	};
+	const rank = (id: string) => {
+		const i = POPULAR_PROVIDERS.indexOf(id);
+		return i === -1 ? POPULAR_PROVIDERS.length : i;
+	};
+	const byRank = (a: Entry, b: Entry) => rank(a.id) - rank(b.id) || a.label.localeCompare(b.label);
+	const needsBar = (e: Entry) => isOwn(e.value) && (editing?.id === e.id || !e.value || !isProxyAddress(e.value));
+	const chips = (list: Entry[], isModels: boolean, showUnconfiguredNote: boolean) => (
+		<div className="flex flex-wrap items-center gap-2">
+			{list.map((e) => (
+				<ProxyItemChip
+					key={e.id}
+					name={e.label}
+					value={e.value}
+					hasDefault={hasDefault}
+					icon={isModels ? <ProviderAvatar provider={e.id} className="size-4" /> : undefined}
+					note={showUnconfiguredNote && !e.configured ? t("proxy.notSignedIn") : undefined}
+					editing={editing?.id === e.id && isOwn(e.value)}
+					onChange={(v) => {
+						e.set(v);
+						if (!isOwn(v) && editing?.id === e.id) setEditing(undefined);
+					}}
+					onEditOwn={(keepOpen = true) => openEditor(e.id, keepOpen)}
+				/>
+			))}
+		</div>
+	);
+	const renderBars = (list: Entry[], groupError?: string) =>
+		list.filter(needsBar).map((e) => (
+			<ProxyAddressBar
+				key={e.id}
+				name={e.label}
+				value={e.value ?? ""}
+				hasDefault={hasDefault}
+				showError={!!groupError}
+				focusTick={editing?.id === e.id ? editing.tick : 0}
+				onChange={(v) => {
+					e.set(v);
+					if (!isOwn(v) && editing?.id === e.id) setEditing(undefined);
+				}}
+				onDone={() => setEditing((cur) => (cur?.id === e.id ? undefined : cur))}
+			/>
+		));
+	const unshownError =
+		draft.errors["proxy.use_for"] ??
+		(draft.errors["proxy.per_service"] && !entries.some((e) => e.group !== "models" && needsBar(e)) ? draft.errors["proxy.per_service"] : undefined) ??
+		(draft.errors["proxy.models"] && !entries.some((e) => e.group === "models" && needsBar(e)) ? draft.errors["proxy.models"] : undefined);
+
 	return (
 		<Section id="proxy" icon={<Globe />} title={t("proxy.title")} description={t("proxy.description")}>
 			<DraftForm draft={draft}>
 				<TextField draft={draft} path="proxy.default" label={t("proxy.url")} placeholder={t("proxy.urlPlaceholder")} />
-				<Row label={t("proxy.useFor")} help={t("proxy.useForHelpNamed")} technical="proxy.use_for" error={draft.errors["proxy.use_for"]} search={listed.map((s) => s.label)}>
-					<div className="space-y-3">
-						{/* Two actions, not a toggle: each says what it does to the boxes below. */}
-						<div className="flex flex-wrap gap-2">
-							<Button type="button" variant="outline" size="sm" disabled={listed.every((s) => useFor.includes(s.id))} onClick={() => setUseFor(listed.map((s) => s.id))}>
-								{t("proxy.all")}
-							</Button>
-							<Button type="button" variant="outline" size="sm" disabled={!useFor.length} onClick={() => setUseFor([])}>
-								{t("proxy.none")}
-							</Button>
-						</div>
-						{PROXY_GROUPS.map((g) => {
-							const inGroup = listed.filter((s) => (PROXY_GROUPS as readonly string[]).includes(s.group) ? s.group === g : g === "other");
-							if (!inGroup.length) return null;
-							return (
-								<fieldset key={g}>
-									<legend className="pb-1 text-xs font-semibold text-muted-foreground">{t(`proxy.group.${g}`)}</legend>
-									<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-x-3">
-										{inGroup.map((s) => (
-											<label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-												<Checkbox checked={useFor.includes(s.id)} onChange={(e) => setUseFor(e.target.checked ? [...useFor, s.id] : useFor.filter((x) => x !== s.id))} />
-												{s.label}
-											</label>
-										))}
-									</div>
-								</fieldset>
-							);
-						})}
-					</div>
-				</Row>
-				<Searchable text={[t("proxy.perService"), t("advanced.perServiceHelp")]}>
-					<Disclosure title={t("proxy.perService")} open={rows.length > 0}>
-						<Row label={t("proxy.perService")} help={t("advanced.perServiceHelp")} technical="proxy.per_service" error={draft.errors["proxy.per_service"]}>
-							<div className="space-y-2">
-								{rows.map((r, i) => (
-									<div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-										<Select
-											aria-label={t("advanced.service")}
-											value={r.service}
-											placeholder={t("advanced.chooseService")}
-											onValueChange={(v) => setRows(rows.map((x, n) => (n === i ? { ...x, service: v } : x)))}
-											options={[...known, ...(r.service && !known.some((s) => s.id === r.service) ? [{ id: r.service, label: r.service }] : [])].map((s) => ({ value: s.id, label: s.label }))}
-										/>
-										<Input aria-label={t("proxy.url")} value={r.proxy} placeholder={t("advanced.noProxy")} onChange={(e) => setRows(rows.map((x, n) => (n === i ? { ...x, proxy: e.target.value } : x)))} />
-										<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("pathMap.remove")} onClick={() => setRows(rows.filter((_, n) => n !== i))}>
-											<Trash2 />
-										</Button>
-									</div>
-								))}
-								<Button type="button" variant="outline" size="sm" onClick={() => setRows([...rows, { service: "", proxy: "" }])}>
-									{t("advanced.addService")}
-								</Button>
+				<Searchable
+					text={[
+						t("proxy.useFor"),
+						t("proxy.useForHelpNamed"),
+						"proxy.use_for",
+						"proxy.per_service",
+						"proxy.models",
+						...PROXY_GROUPS.map((g) => t(`proxy.group.${g}`)),
+						...entries.map((e) => e.label),
+						...entries.map((e) => e.id),
+					]}
+				>
+					<div id="field-proxy.use_for" className="scroll-mt-48 border-t border-line pt-5">
+						<div className="grid gap-y-3 pb-4 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:gap-x-6">
+							<div className="min-w-0">
+								<h3 className="text-sm font-medium text-foreground">{t("proxy.useFor")}</h3>
+								<Technical>proxy.use_for</Technical>
+								<p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("proxy.useForHelpNamed")}</p>
 							</div>
-						</Row>
-					</Disclosure>
-				</Searchable>
-				<Row label={t("proxy.models")} help={t("proxy.modelsHelp")} technical="proxy.models" error={draft.errors["proxy.models"]} search={modelRows.map((p) => p.name)}>
-					{modelRows.length ? (
-						<div className="space-y-2">
-							{modelRows.map((p) => {
-								const v = models[p.id];
-								const missing = v === "default" && !hasDefault;
+							<div className="min-w-0 space-y-2.5">
+								<div className="flex flex-wrap gap-2">
+									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={entries.every((e) => e.value === undefined)} onClick={() => setAll(false)}>
+										{t("proxy.allDirect")}
+									</Button>
+									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={!hasDefault || entries.every((e) => e.value !== undefined)} onClick={() => setAll(true)}>
+										{t("proxy.allProxy")}
+									</Button>
+								</div>
+								<ProxyLegend hasDefault={hasDefault} />
+							</div>
+						</div>
+						<div className="divide-y divide-line border-t border-line">
+							{PROXY_GROUPS.map((g) => {
+								const inGroup = entries.filter((e) => e.group === g);
+								if (!inGroup.length && g !== "models") return null;
+								const isModels = g === "models";
+								const groupError = isModels ? draft.errors["proxy.models"] : draft.errors["proxy.per_service"];
+								let shown = inGroup;
+								let folded: Entry[] = [];
+								let hasConnected = false;
+								if (isModels) {
+									const connected = inGroup.filter((e) => e.configured).sort(byRank);
+									const unconnected = inGroup.filter((e) => !e.configured).sort(byRank);
+									hasConnected = connected.length > 0;
+									if (hasConnected) {
+										const configured = unconnected.filter((e) => e.value !== undefined);
+										const custom = unconnected.filter((e) => isOwn(e.value));
+										const promoteConfigured = !providersOpen && configured.length > 0 && configured.length <= 6 && configured.length < unconnected.length;
+										const promoted = new Set((promoteConfigured ? configured : !providersOpen ? custom : []).map((e) => e.id));
+										shown = [...connected, ...unconnected.filter((e) => promoted.has(e.id))];
+										folded = unconnected.filter((e) => !promoted.has(e.id));
+									} else {
+										const nonPopular = unconnected.filter((e) => !POPULAR_PROVIDERS.includes(e.id));
+										const configured = nonPopular.filter((e) => e.value !== undefined);
+										const custom = nonPopular.filter((e) => isOwn(e.value));
+										const promoteConfigured = !providersOpen && configured.length > 0 && configured.length <= 6 && configured.length < nonPopular.length;
+										const promoted = new Set((promoteConfigured ? configured : !providersOpen ? custom : []).map((e) => e.id));
+										shown = unconnected.filter((e) => POPULAR_PROVIDERS.includes(e.id) || promoted.has(e.id));
+										folded = nonPopular.filter((e) => !promoted.has(e.id));
+									}
+								}
+								const matchesFolded = !!pageQuery && folded.some((e) => matchesQuery(pageQuery, e.label, e.id));
+								const showFolded = providersOpen || matchesFolded;
+								const q = providerFilter.trim() || (matchesFolded ? pageQuery : "");
+								const filteredFolded = q ? folded.filter((e) => matchesQuery(q, e.label, e.id)) : folded;
+								const foldedProxiedCount = folded.filter((e) => e.value !== undefined).length;
+								const hasMissingDefault = inGroup.some((e) => e.value === "default") && !hasDefault;
+
 								return (
-									<div key={p.id} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,12rem)_1fr]">
-										<span className="truncate text-sm font-medium">{p.name}</span>
-										<ModelProxy name={p.name} label={t("proxy.modelFor", { name: p.name })} value={v} hasDefault={hasDefault} onChange={(v) => setModel(p.id, v)} />
-										{missing && <p className="text-xs text-warning">{t("proxy.noDefault")}</p>}
+									<div key={g} role="group" aria-labelledby={`proxy-group-${g}`} className="grid gap-y-2.5 py-4 last:pb-0 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:gap-x-6">
+										<div className="min-w-0 md:pt-1.5">
+											<h4 id={`proxy-group-${g}`} className="text-sm font-medium text-foreground">
+												{t(`proxy.group.${g}`)}
+											</h4>
+											{isModels && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("proxy.modelsHelp")}</p>}
+										</div>
+										<div className="min-w-0">
+											{isModels && !inGroup.length && <p className="text-sm text-muted-foreground">{providers.isPending ? <Spinner /> : t("proxy.noProviders")}</p>}
+											{shown.length > 0 && chips(shown, isModels, hasConnected)}
+											{renderBars(shown, groupError)}
+											{isModels && folded.length > 0 && (
+												<div className="mt-2.5">
+													<button
+														type="button"
+														aria-expanded={showFolded}
+														aria-controls="proxy-folded-providers"
+														onClick={() => setProvidersOpen((o) => !o)}
+														className="-ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground transition-colors hover:text-foreground sm:min-h-9 pointer-coarse:min-h-11"
+													>
+														<ChevronRight aria-hidden className={cn("size-4 shrink-0 transition-transform duration-150", showFolded && "rotate-90")} />
+														<span>{t(hasConnected ? "proxy.notConnected" : "proxy.moreProviders", { n: folded.length })}</span>
+														{!showFolded && foldedProxiedCount > 0 && <Badge tone="primary">{t("proxy.countViaProxy", { count: foldedProxiedCount })}</Badge>}
+													</button>
+													{showFolded && (
+														<div id="proxy-folded-providers" className="mt-2.5 space-y-3 border-t border-line pt-3">
+															<div className="relative max-w-xs">
+																<Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+																<Input
+																	type="search"
+																	value={providerFilter}
+																	onChange={(e) => setProviderFilter(e.target.value)}
+																	placeholder={t("proxy.findProvider")}
+																	aria-label={t("proxy.findProvider")}
+																	className="h-9 pl-9 max-sm:h-11 pointer-coarse:h-11"
+																/>
+															</div>
+															{filteredFolded.length > 0 ? chips(filteredFolded, true, false) : <p className="text-sm text-muted-foreground">{t("proxy.noProvidersMatch")}</p>}
+															{renderBars(folded, groupError)}
+														</div>
+													)}
+												</div>
+											)}
+											{hasMissingDefault && (
+												<p className="mt-2 flex items-center gap-1.5 text-xs text-warning">
+													<AlertTriangle aria-hidden className="size-3.5 shrink-0" />
+													{t("proxy.noDefault")}
+												</p>
+											)}
+										</div>
 									</div>
 								);
 							})}
 						</div>
-					) : (
-						<p className="text-sm text-muted-foreground">{providers.isPending ? <Spinner /> : t("proxy.noProviders")}</p>
-					)}
-				</Row>
+						{unshownError && <p className="mt-3 text-xs text-destructive-foreground">{unshownError}</p>}
+					</div>
+				</Searchable>
 			</DraftForm>
 		</Section>
 	);

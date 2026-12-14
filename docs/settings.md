@@ -75,7 +75,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 | --- | --- | --- |
 | Overview | `/settings` | Status, Doctor |
 | Models | `/settings/models` | Models, Limits |
-| Connections | `/settings/connections` | Services, Proxy (with per-service proxies), Notifications |
+| Connections | `/settings/connections` | Services, Proxy (one choice per service and model provider), Notifications |
 | Library | `/settings/library` | Folders, Subtitles, Playback |
 | Plugins | `/settings/plugins` | Plugins, the hook order, Standing approvals |
 | You and system | `/settings/system` | Appearance, Assistant, Account, Advanced |
@@ -104,7 +104,7 @@ A live audit of `388e531` found the one long page (15 sections, 17 Save bars, ab
 
 **Standing approvals (2026-12-08, [standing-approvals.md](standing-approvals.md) §8.2).** A section of its own under Plugins, found by search (a rule by its name, plugin or restatement). Drafts waiting for the owner come first, each with Reelix's restatement, what it would allow today, **Approve** and **Decline**. Then one card per rule: the owner's words, the restatement, the plugin, a meter "6 of 20 today · 38 GB of 200 GB", total uses, last used, when it ends, the **In force** switch (pausing takes effect at once; switching it on again resumes), **Revoke** (asks once) and **Uses** (Activity filtered to the rule). There are no fields, so no Save. Paused and expired rules stay listed with their reason; revoked ones fold under **Past**. Empty: what a standing approval is, and a button that asks the assistant.
 
-**Proxy (#9).** "Use the proxy for" is grouped (Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each one's group), with **Select all** and **Clear all** (two actions, not a toggle). The per-service proxies move from Advanced into Proxy, as a folded **Per service** part.
+**Proxy (#9).** "Use it for" is one grouped list of clickable chips (Model providers first, then Metadata, Your services and trackers, Subtitle sites, Chat apps and notifications, Other; `proxy.services` gives each service's group), with two bulk actions above it, not a toggle. Since 2026-12-14 both the duplicated "Per service" block and the grid of twenty dropdowns are gone (see "Subtitles, proxy, playback").
 
 **Accessibility (#10).**
 - Every switch has a name: its label, or "Turn <plugin> on or off".
@@ -291,11 +291,15 @@ The editor checks each row:
 
 **Players.** The players from the `reelix:player@1` providers, named and reorderable. This needs a new listing operation, `library.players`; today the IDs appear only in help text.
 
-**Proxy.**
-- Address field.
-- **Use the proxy for** is a list of named services with checkboxes, built from TMDB, the browser, push and each running plugin that makes network requests, with their fetch `service` names (OpenSubtitles, SubHD…). It replaces typed IDs.
-- **Per service** (Advanced): rows of service, then address or "no proxy". It replaces the JSON.
-- **Model providers** (updated 2026-12-12) lists every provider pi knows, including providers the owner has yet to connect. A saved setting stays editable even if its provider disappears. Each row offers **Direct**, **The proxy above** when `proxy.default` is set, and **Another address** with an address field. The section's single Save writes `proxy.models`. Direct removes the provider id, the shared proxy stores `default`, and a separate proxy stores its address. See [Through a proxy](models.md#through-a-proxy-agreed-2026-12-12).
+**Proxy** (one list of chips, agreed 2026-12-14).
+- Address field (`proxy.default`).
+- **Use it for** is one list of everything that connects outside, split into clean category bands rather than twenty identical dropdowns. Model providers come first, then the named services in their groups (`model.providers` and `proxy.services`: TMDB, the browser, push and each running plugin that makes network requests).
+- Each item is a one-click chip rather than a form dropdown, because most owners want a glanceable switch between direct and the shared proxy rather than a wall of boxes to fill in. Clicking toggles between **Direct** (quiet neutral pill with a hollow ring) and **The proxy above** (primary tint with a check circle). A quiet trailing menu (`⋯`) offers all three states, including **Another address** (info tint with route icon), which opens a single full-width address bar right under that group's chips without breaking alignment or adding a second list.
+- When `proxy.default` is empty, Direct chips stay disabled and any item still set to **The proxy above** shows a warning icon and a note that it connects directly. Two bulk actions sit above a compact three-state legend: **All direct**, and **All through the proxy** (which keeps items with their own address untouched).
+- Both earlier layouts are gone: the separate **Per service** list repeated the items (an empty address meant the same as Direct), and a grid of twenty dropdowns read as a form to fill out rather than a routing state to read at a glance. **Connect through** in sign-in uses matching three-state radio pills (`ProxyChoice`).
+- What is saved keeps its meaning, so nothing in `config.yaml` changes. For a service, The proxy above puts its id in `proxy.use_for`, Another address writes `proxy.per_service.<id>`, and Direct removes both. A `none` written into `proxy.per_service` by hand shows as Direct. For a model provider it is `proxy.models`: Direct removes the provider id, the shared proxy stores `default`, and a separate proxy stores its address. See [Through a proxy](models.md#through-a-proxy-agreed-2026-12-12).
+- **Model providers** come first, each with its maker's mark, because they are what most owners need the proxy for, and below a folded part they were missed. When providers are connected, they show at the top along with up to six unconnected providers that already have a proxy set (marked "not signed in"); the rest stay in a searchable fold (**Not connected yet (n)**) with a count badge if any folded providers use the proxy. Before any provider is signed in, the well-known providers appear open right away and the rest fold under **More providers (n)**, so a new owner can route their provider before signing in without facing forty chips at once. Page search opens and filters the fold automatically, and a saved setting stays editable even if its provider disappears.
+- Chips wrap naturally to fit their labels on desktop and phone with no clipped names, and expand to 44 px touch targets on phones.
 
 **Finished-cleanup's "All"** (#2). A choice whose options come from an operation (`x-reelix-options-from`) shows "loading…" while the operation cannot answer. It never shows the raw value, which today appears as `all`. The example plugin's locales label the value "All media types".
 
@@ -521,7 +525,7 @@ Different from the text above, and why:
 - Proxy and Limits are sections of their own, and the nightly time and time zone are under Limits, not Advanced: the owner sets them, they are not tuning. A plugin's endpoint overrides, runtime and tools are under its card's Advanced and How it runs, where they belong to it, not under the page's Advanced.
 - The media folder has no Browse button: the folder picker browses inside the media folder, so it cannot choose it.
 - Lists are ordered with up and down buttons, not drag handles: the same on a phone and with a keyboard.
-- Models are not offered in "use the proxy for". Since 2026-12-03 they have their own block, Model providers, with a proxy per provider (above).
+- Models were not offered in "use the proxy for". From 2026-12-03 they had their own block, Model providers, with a proxy per provider; since 2026-12-14 they are the first group of the one chip list (above).
 - A stored secret's Remove is a button inside its field, not a menu: one click fewer, and still apart from Save.
 - Technical details is one switch for the page, not a disclosure per field: one disclosure per field doubled the clutter it was meant to remove.
 - The switch "main model reads images" is gone instead of becoming "Image reading": nothing read it (`models.main_reads_images` is dropped from old settings).

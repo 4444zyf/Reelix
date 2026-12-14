@@ -13,7 +13,7 @@ import { Input } from "../ui/input";
 import { Sheet } from "../ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { ProviderAvatar } from "../common/ModelAvatar";
-import { ModelProxy, isProxyAddress } from "./ModelProxy";
+import { ProxyChoice, isProxyAddress } from "./ProxyChoice";
 import { goTo, matchesQuery } from "./form";
 
 type ProxySettings = { default?: string; models: Record<string, string> };
@@ -29,7 +29,7 @@ type Login = { id: string; provider: string; status: "running" | "asking" | "don
 
 const POLL_MS = 1000;
 /** The providers most owners have an account with come first; the rest follow by name. */
-const FIRST = ["anthropic", "openai", "openai-codex", "google", "github-copilot", "openrouter", "deepseek", "qwen-token-plan", "moonshotai", "xai", "mistral", "groq"];
+export const POPULAR_PROVIDERS = ["anthropic", "openai", "openai-codex", "google", "github-copilot", "openrouter", "deepseek", "qwen-token-plan", "moonshotai", "xai", "mistral", "groq"];
 /** One address that reaches many makers' models: listed under "Gateway or local", not with the makers. */
 const GATEWAYS = new Set(["openrouter", "vercel-ai-gateway", "cloudflare-ai-gateway", "opencode", "opencode-go", "radius"]);
 type Kind = "account" | "key" | "gateway";
@@ -145,7 +145,7 @@ function Catalogue({ open, providers, proxy, onClose }: { open: boolean; proxy?:
 	const [find, setFind] = useState("");
 	const [login, setLogin] = useState<{ provider: Provider; method: Method }>();
 	const [changed, setChanged] = useState(false);
-	const rank = (p: Provider) => (FIRST.includes(p.id) ? FIRST.indexOf(p.id) : FIRST.length);
+	const rank = (p: Provider) => (POPULAR_PROVIDERS.includes(p.id) ? POPULAR_PROVIDERS.indexOf(p.id) : POPULAR_PROVIDERS.length);
 	const sorted = [...providers].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 	const kindOf = (p: Provider, m: Method): Kind => (GATEWAYS.has(p.id) ? "gateway" : m.type === "oauth" ? "account" : "key");
 	const q = find.trim();
@@ -296,7 +296,15 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 				{!login && (
 					<fieldset disabled={busy} className="space-y-2">
 						<legend className="font-medium">{t("providers.connectThrough")}</legend>
-						<ModelProxy name={provider.name} label={t("providers.connectThrough")} value={choice} hasDefault={!!proxy?.default} onChange={(v) => { setChoice(v); setError(undefined); }} />
+						<ProxyChoice
+							name={provider.name}
+							value={choice}
+							defaultUrl={proxy?.default}
+							onChange={(v) => {
+								setChoice(v);
+								setError(undefined);
+							}}
+						/>
 					</fieldset>
 				)}
 				{login?.events.map((e, i) =>
