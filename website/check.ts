@@ -33,6 +33,8 @@ const KINDS: { name: string; path: RegExp; magic?: (b: Buffer) => boolean; max: 
 	{ name: "font", path: /^fonts\/[\w.-]+\.woff2$/, magic: (b) => b.subarray(0, 4).toString("latin1") === "wOF2", max: MB },
 	{ name: "PNG", path: /^assets\/[\w./-]+\.png$/, magic: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), max: 3 * MB },
 	{ name: "WebP", path: /^assets\/[\w./-]+\.webp$/, magic: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP", max: 3 * MB },
+	// The introduction film (video/README.md). Cloudflare Pages takes no file over 25 MiB.
+	{ name: "video", path: /^assets\/video\/[\w.-]+\.mp4$/, magic: (b) => b.subarray(4, 8).toString("latin1") === "ftyp", max: 24 * MB },
 ];
 const TOTAL = 60 * MB;
 
@@ -103,7 +105,7 @@ export function checkSite(dir: string): string[] {
 		const size = statSync(file).size;
 		total += size;
 		if (!kind) {
-			problems.push(`${rel}: a file the site does not have (only pages, site.css, site.js, fonts and images)`);
+			problems.push(`${rel}: a file the site does not have (only pages, site.css, site.js, fonts, images and the film)`);
 			continue;
 		}
 		if (size > kind.max) problems.push(`${rel}: ${(size / MB).toFixed(1)} MB, over the ${kind.name} cap of ${(kind.max / MB).toFixed(1)} MB`);

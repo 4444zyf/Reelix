@@ -15,7 +15,7 @@ python3 -m http.server -d website/dist 8080       # look at it: http://localhost
 
 The check looks at what visitors would get, whatever source produced it, and fails on anything it does not expect, naming each problem:
 
-- **Only the expected files**: the four `index.html` pages, `site.css`, `site.js`, `fonts/*.woff2` and `assets/**/*.png|webp`, each with the right file signature and under a size cap. Anything else, such as a Cloudflare `_worker.js`, `_headers` or `_redirects`, fails the check.
+- **Only the expected files**: the four `index.html` pages, `site.css`, `site.js`, `fonts/*.woff2`, `assets/**/*.png|webp` and `assets/video/*.mp4`, each with the right file signature and under a size cap. Anything else, such as a Cloudflare `_worker.js`, `_headers` or `_redirects`, fails the check.
 - **Pages**: no scripts but those below; no `iframe`, `object`, `embed`, `form`, `base` or `meta http-equiv`; no `on…=` handlers; no `javascript:`, `data:` or `vbscript:` addresses; every link and resource either inside the site or on an allowed address (this repository on GitHub).
 - **Stylesheet**: no `@import`, and `url()` only inside the site.
 - **Scripts are pinned**: `site.js` and each inline script must match a SHA-256 listed in the check. A list of forbidden words can be dodged; a pinned hash cannot, so any change to what runs in a visitor's browser is a change to the check, reviewed by the owner.
@@ -34,6 +34,7 @@ The workflow needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token limit
 | `locales/<lang>.json` | Every string on the page. A new string goes into all four. |
 | `assets/brand/` | The Reelix mark (`reelix-icon.png`, the approved 1024 px master the app's icons are made from) and `social-preview.png` (1280 × 640), which is uploaded by hand in the GitHub repository's Settings → Social preview. |
 | `assets/shots/<lang>/<theme>/` | Screenshots of the real web UI, one set per language and built-in theme; the page shows the set matching its own language and theme, and the project README uses the English ones. |
+| `assets/video/` | The introduction film and its poster, shown under the hero. They are made in `video/` (its README says how) and copied here by `npm run site` there. The film is in English on every page, and each page says so. |
 | `shots.ts` | Retakes one language's screenshots, in both themes, from a fresh demo (`scripts/demo.ts`); its header says how. Poster art is drawn by the script, because the demo's TMDB has no pictures. |
 
-The conversation in the hero is an illustration written in HTML, and is labelled as one. The screens further down are real.
+The conversation in the hero is an illustration written in HTML, and is labelled as one. The film's chat scene is drawn the same way; its other scenes, and the screens further down the page, are real.
