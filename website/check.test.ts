@@ -49,6 +49,8 @@ test("website check: each kind of unwanted content is named", () => {
 		["an import in the stylesheet", (d) => appendFileSync(join(d, "site.css"), "\n@import url(https://evil.example/x.css);"), /site\.css: an @import/],
 		["a picture loaded from elsewhere", (d) => appendFileSync(join(d, "site.css"), "\nbody{background:url(https://evil.example/t.gif)}"), /site\.css: an address outside the site/],
 		["a page disguised as a picture", (d) => writeFileSync(join(d, "assets", "x.png"), "<html><script>alert(1)</script>"), /assets\/x\.png: not a PNG file/],
+		["a page disguised as the film", (d) => writeFileSync(join(d, "assets", "video", "x.mp4"), "<html><script>alert(1)</script>"), /assets\/video\/x\.mp4: not a video file/],
+		["a film outside its folder", (d) => writeFileSync(join(d, "assets", "x.mp4"), Buffer.from("\0\0\0\x20ftypisom")), /assets\/x\.mp4: a file the site does not have/],
 		["a missing page", (d) => rmSync(join(d, "fr", "index.html")), /fr\/index\.html: missing/],
 	];
 	for (const [what, edit, expected] of cases) {

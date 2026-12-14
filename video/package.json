@@ -1,0 +1,31 @@
+{
+  "name": "reelix-intro-video",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "The Reelix introduction video, made with Remotion. Not part of the app: see README.md.",
+  "scripts": {
+    "assets": "node --no-warnings scripts/assets.ts && node --no-warnings scripts/audio.ts",
+    "studio": "npm run assets && remotion studio src/index.ts",
+    "still": "remotion still src/index.ts ReelixIntro",
+    "stills": "npm run assets && node --no-warnings scripts/stills.ts",
+    "render": "npm run assets && remotion render src/index.ts ReelixIntro out/reelix-intro.mp4",
+    "probe": "remotion ffprobe -v error -show_entries stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,sample_rate,channels:format=duration,size,bit_rate -of default=noprint_wrappers=1 out/reelix-intro.mp4",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "site": "node --no-warnings scripts/site.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  }
+}

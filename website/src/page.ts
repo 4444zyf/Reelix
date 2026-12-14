@@ -141,6 +141,14 @@ ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${
 
 <div class="ticker" aria-hidden="true"><div>${[0, 1, 2, 3].map(() => t.ticker.map((w) => `<span>${e(w)}</span>`).join("")).join("")}</div></div>
 
+<section id="film" class="block wide film">
+	<header class="head"><h2>${e(t.film.title)}</h2><p>${e(t.film.lead)}</p></header>
+	<video controls playsinline preload="none" lang="en" width="1920" height="1080" poster="${base}assets/video/reelix-intro.webp" aria-label="${e(t.film.label)}">
+		<source src="${base}assets/video/reelix-intro.mp4" type="video/mp4">
+		<a href="${base}assets/video/reelix-intro.mp4">${e(t.film.label)}</a>
+	</video>
+</section>
+
 <section id="loop" class="block">
 	<header class="head"><h2>${e(t.loop.title)}</h2><p>${e(t.loop.lead)}</p></header>
 	<ol class="strip">

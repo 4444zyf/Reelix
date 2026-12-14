@@ -51,6 +51,11 @@
 		"Sous-titrer",
 		"Suivre"
 	],
+	"film": {
+		"title": "Reelix en 52 secondes",
+		"lead": "Une demande, toute la boucle, et ce qui vient avec. En anglais, avec le son.",
+		"label": "Vidéo de présentation"
+	},
 	"loop": {
 		"title": "Une phrase à l'entrée, un film rangé à la sortie",
 		"lead": "Tout le chemin d'un nom à un titre prêt à être lu, parcouru par un seul agent qui voit chaque étape.",

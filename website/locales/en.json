@@ -51,6 +51,11 @@
 		"Subtitle",
 		"Follow"
 	],
+	"film": {
+		"title": "Reelix in 52 seconds",
+		"lead": "One request, the whole loop, and what comes with it. With sound.",
+		"label": "Introduction video"
+	},
 	"loop": {
 		"title": "One sentence in, a filed film out",
 		"lead": "The whole path from a name to a title you can play, done by one agent that can see every step.",

@@ -15,3 +15,7 @@ magpie-config/
 qbittorrent-config/
 jackett-config/
 jellyfin-config/
+
+# the introduction film (video/README.md): copied from the repository and rendered, never kept
+video/public/
+video/out/

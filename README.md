@@ -266,6 +266,7 @@ A plugin that runs in the server process is trusted like Reelix itself. The sepa
 | `skills/` · `themes/` | Built-in agent skills and UI themes. |
 | `preflight/` · `docker/` | The NAS pre-flight check and the container entrypoint. |
 | `website/` | The project website (`website/README.md`). |
+| `video/` | The introduction film shown on the website, made in code with Remotion (`video/README.md`). On its own: not a workspace, not part of the app. |
 | `.claude/` | For coding agents: the installation skill and the hook that keeps the README, skills, website and screenshots in step with the code. |
 
 ## Development
