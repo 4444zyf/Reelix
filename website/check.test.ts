@@ -34,7 +34,11 @@ test("website check: the site as built passes", () => {
 
 test("website check: each kind of unwanted content is named", () => {
 	const cases: [string, (dir: string) => void, RegExp][] = [
-		["a Cloudflare worker", (d) => writeFileSync(join(d, "_worker.js"), "export default {}"), /_worker\.js: a file the site does not have/],
+		["another function at Cloudflare", (d) => writeFileSync(join(d, "_worker.js"), "export default {}"), /_worker\.js: not the reviewed function/],
+		["the function sent every request", (d) => writeFileSync(join(d, "_routes.json"), '{"version":1,"include":["/*"],"exclude":[]}'), /_routes\.json: not the reviewed routes/],
+		["the function without its routes", (d) => rmSync(join(d, "_routes.json")), /_routes\.json: missing/],
+		["a second function", (d) => writeFileSync(join(d, "assets", "_worker.js"), "export default {}"), /assets\/_worker\.js: a file the site does not have/],
+		["a headers file", (d) => writeFileSync(join(d, "_headers"), "/*\n  X-Robots-Tag: noindex"), /_headers: a file the site does not have/],
 		["a redirects file", (d) => writeFileSync(join(d, "_redirects"), "/* https://evil.example 302"), /_redirects: a file the site does not have/],
 		["a script from elsewhere", inPage('<script src="https://evil.example/x.js"></script>'), /a script from https:\/\/evil\.example/],
 		["an unreviewed inline script", inPage("<script>fetch('/x')</script>"), /an inline script not listed in the check/],

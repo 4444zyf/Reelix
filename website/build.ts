@@ -56,7 +56,8 @@ mkdirSync(join(dist, "fonts"), { recursive: true });
 for (const f of FONTS) cpSync(join(fontsource, f), join(dist, "fonts", f.split("/").pop()!));
 cpSync(join(here, "assets"), join(dist, "assets"), { recursive: true });
 cpSync(join(here, "..", "packages", "web", "public", "icons", "icon-192.png"), join(dist, "assets", "icon.png"));
-for (const f of ["site.css", "site.js"]) cpSync(join(here, "src", f), join(dist, f));
+// _worker.js and _routes.json are the film's function at Cloudflare (website/README.md); another host serves them as two unused files.
+for (const f of ["site.css", "site.js", "_worker.js", "_routes.json"]) cpSync(join(here, "src", f), join(dist, f));
 for (const lang of LANGS) {
 	const dir = lang === "en" ? dist : join(dist, lang);
 	mkdirSync(dir, { recursive: true });
