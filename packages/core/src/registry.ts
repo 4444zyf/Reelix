@@ -45,6 +45,8 @@ export type Operation<S extends TSchema = TSchema, O = unknown> = {
 	recordInput?(input: Static<S>): unknown;
 	/** What the ledger keeps of the output, when part of it must never be stored (a one-time code). */
 	recordOutput?(output: O): unknown;
+	/** What a repeat of the same request answers, where `recordOutput` kept less than the caller needs: made again from what was kept. */
+	replay?(ctx: OpCtx, kept: unknown): Promise<O>;
 	/** What it would do, without doing it: how a step of a proposal is shown and checked again (docs/plugins.md §10.3). */
 	preview?(ctx: OpCtx, input: Static<S>): Promise<OperationPreview>;
 	/** A plugin's card kind (`<plugin>.<kind>`) that shows its result in chat (docs/plugins.md §12.3). */
@@ -249,8 +251,9 @@ async function runRegistered(app: Reelix, op: Operation, rawInput: unknown, opts
 		}
 		const id = Number(existing.id);
 		if (existing.status === "succeeded") {
-			const output = json(typeof existing.output_json === "string" ? existing.output_json : null, null);
-			return { output, text: await render(output), actionId: id, repeated: true };
+			const kept = json(typeof existing.output_json === "string" ? existing.output_json : null, null);
+			const output = op.replay ? await runAs(ctx.actor, () => op.replay!(ctx, kept)) : kept;
+			return { output, text: await render(output, kept), actionId: id, repeated: true };
 		}
 		if (existing.status === "failed") throw new ReelixError("repeated_failure", `This request already ran and failed: ${existing.error}`);
 		if (existing.status === "pending") throw new ReelixError("in_progress", "This request is already running.");

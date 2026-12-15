@@ -701,6 +701,9 @@ export function toTheirs(maps: PathMapEntry[], ours: string): string {
 	return best ? (best.m.theirs.replace(/\/+$/, "") + best.rest || "/") : ours;
 }
 
+/** A proxy address as the summary shows it: a name and password written into it (`http://name:password@host`) are left out. */
+const withoutLogin = (address: string) => address.replace(/\/\/[^/@\s]*@/, "//[login]@");
+
 /**
  * Summary of settings for the system prompt and `reelix config show`. Never includes secrets. Each running
  * plugin describes itself in one line (its manifest's `describe`), marked as outside text (docs/plugins.md §10.7).
@@ -716,7 +719,7 @@ export function describeConfig(app: Reelix): string {
 		`players: ${c.players.join(" > ")}`,
 		`language: ${c.language ?? "not set (English for messages; the web UI follows the browser)"}; TMDB metadata in ${TMDB_LOCALES[c.language ?? "en"]}`,
 		`tmdb: key ${has("tmdb.api_key")}`,
-		`proxy: ${c.proxy.default ?? "none"} for [${c.proxy.use_for.join(", ")}]${Object.keys(c.proxy.models).length ? `; models: ${Object.entries(c.proxy.models).map(([p, v]) => `${p} → ${v}`).join(", ")}` : ""}`,
+		`proxy: ${c.proxy.default ? withoutLogin(c.proxy.default) : "none"} for [${c.proxy.use_for.join(", ")}]${Object.keys(c.proxy.models).length ? `; models: ${Object.entries(c.proxy.models).map(([p, v]) => `${p} → ${withoutLogin(v)}`).join(", ")}` : ""}`,
 		`subtitles: sources ${c.subtitles.sources.join(" > ")}; languages ${(c.subtitles.languages?.length ? c.subtitles.languages : ["(from the owner's language)"]).join(" > ")}`,
 		`models: ${MODEL_ROLES.map((r) => `${r}=${c.models.roles[r].length ? c.models.roles[r].join(" > ") : ROLE_PARENT[r] ? `(as ${ROLE_PARENT[r]})` : "(pi default)"}`).join("; ")}${c.magpie.url ? `; magpie at ${c.magpie.url} (key ${has("magpie.api_key")}, admin key ${has("magpie.admin_key")})` : ""}`,
 		`translator: ${c.translator}`,

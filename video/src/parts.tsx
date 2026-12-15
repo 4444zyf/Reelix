@@ -30,8 +30,8 @@ export const Canvas = () => {
 export const Grain = () => <AbsoluteFill style={{ backgroundImage: `url(${staticFile("grain.png")})`, opacity: 0.028, pointerEvents: "none" }} />;
 
 /** A line of text that rises out of a mask. `p` is 0 (hidden) to 1 (in place). */
-export const Reveal = ({ p, children, style }: { p: number; children: ReactNode; style?: CSSProperties }) => (
-	<div style={{ overflow: "hidden", paddingBottom: "0.2em", marginBottom: "-0.2em", ...style }}>
+export const Reveal = ({ p, children }: { p: number; children: ReactNode }) => (
+	<div style={{ overflow: "hidden", paddingBottom: "0.2em", marginBottom: "-0.2em" }}>
 		<div style={{ transform: `translateY(${(1 - p) * 112}%)`, opacity: p > 0 ? 1 : 0 }}>{children}</div>
 	</div>
 );
@@ -73,9 +73,9 @@ export const Brackets = ({
 };
 
 /** A tick that draws itself. */
-export const Check = ({ p, size = 20, color = C.success, stroke = 2.4 }: { p: number; size?: number; color?: string; stroke?: number }) => (
+export const Check = ({ p, size, stroke = 2.4 }: { p: number; size: number; stroke?: number }) => (
 	<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden style={{ flex: "none" }}>
-		<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} opacity={p > 0 ? 1 : 0} />
+		<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke={C.success} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} opacity={p > 0 ? 1 : 0} />
 	</svg>
 );
 

@@ -153,6 +153,7 @@
 		"noProvidersMatch": "没有匹配的服务商。",
 		"countViaProxy_other": "{{count}} 个走代理",
 		"noDefault": "上方未设置代理，因此会直连。",
+		"noDefaultChoose": "“设置 → 代理”中已没有代理。请选择直连或其他地址。",
 		"noDefaultHint": "先在上方填写代理地址即可在这里一键切换，或打开任意项的菜单设置单独地址。",
 		"noProviders": "暂无可用的模型服务商。",
 		"notConnected": "尚未连接（{{n}}）",

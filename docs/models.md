@@ -72,6 +72,12 @@ Gemini and Vertex need pi 1.8.0 or newer. Up to 1.7 their adapters refused a `fe
 
 Sign-in and OAuth token renewal use the same setting. Pi 1.8.0 uses global fetch for these exchanges. Reelix runs each in a short-lived child process with the chosen HTTP(S) proxy and `NODE_USE_ENV_PROXY=1`, or without inherited proxy settings for Direct. The child also uses Reelix's proxy fetch explicitly because importing undici can replace Node's environment dispatcher. For SOCKS, which Node's environment dispatcher rejects, the child uses that fetch alone. The browser that opens the provider's link still needs its own access. The sign-in child writes to the same pi credential store, then Reelix reloads that provider locally. Pi keeps the credential lock during renewal and saves any rotated token before releasing it.
 
+After a sign-in, a provider whose models only its own service lists has none on this machine yet. Reelix fetches that list once through the same connection, so the sign-in ends with models to choose; if the list does not arrive, the sign-in still stands.
+
+A cancelled child is given 20 seconds to finish before it is stopped: pi allows a token renewal 15 seconds, and a child stopped in the middle of one would lose the new token while the provider no longer takes the old one.
+
+A sign-in's links, codes and questions are never kept in the Activity ledger. A request repeated with the same request id is therefore answered from memory, with the sign-in as it is now; once the sign-in has been given up, it answers that there is no such sign-in.
+
 Reelix normally restores pi's bundled and cached catalogues locally. When pi is asked to refresh over the network, each configured provider refreshes in isolation through its own connection and Reelix reads the updated cache. The setting also covers magpie's address check (`/v1/models`). WebSocket connections are outside this routing. Setting `HTTPS_PROXY` alone does not reliably route Node's global fetch.
 
 ## How models are shown

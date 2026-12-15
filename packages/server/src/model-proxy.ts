@@ -38,6 +38,9 @@ export type WorkerOutput =
 	| { kind: "token"; credential: OAuthCredential }
 	| { kind: "done" | "failed" };
 
+/** How long a cancelled child may take to finish: pi gives a token renewal 15 seconds, and its write and unlock come after. */
+const UNWIND_MS = 20_000;
+
 /** pi's auth and catalogue requests use global fetch. Only this child gets the provider's environment. */
 function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal?: AbortSignal, ui?: AuthInteraction): Promise<OAuthCredential | undefined> {
 	return new Promise((resolve, reject) => {
@@ -61,8 +64,10 @@ function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal
 		let kill: NodeJS.Timeout | undefined;
 		const cancel = () => {
 			if (child.connected) send({ kind: "cancel" });
-			// Let pi unwind callbacks and release file locks. A stalled provider cannot keep a child alive.
-			kill = setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+			// Let pi unwind callbacks, write a token it has just renewed and release file locks: killed in the middle
+			// of a renewal, the child loses the new token and leaves the old one, which the provider no longer takes.
+			// A stalled provider cannot keep a child alive.
+			kill = setTimeout(() => child.kill("SIGKILL"), UNWIND_MS).unref();
 			reject(signal?.reason);
 		};
 		signal?.addEventListener("abort", cancel, { once: true });
@@ -99,8 +104,19 @@ function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal
 
 export async function signIn(app: Reelix, paths: Paths, runtime: ModelRuntime, provider: string, type: AuthType, ui: AuthInteraction) {
 	await runWorker(app, paths, provider, { kind: "login", type }, ui.signal, ui);
-	const result = await runtime.refresh({ providers: [provider], allowNetwork: false });
-	if (result.errors.size || !runtime.hasConfiguredAuth(provider)) throw new Error(tr(app, "modelProvider.failed"));
+	const reload = async () => (await runtime.refresh({ providers: [provider], allowNetwork: false })).errors.size === 0;
+	if (!(await reload()) || !runtime.hasConfiguredAuth(provider)) throw new Error(tr(app, "modelProvider.failed"));
+	// A provider whose models only its own service lists has none on this machine yet: fetch them through the same
+	// connection, so the sign-in ends with models to choose. Signed in is signed in, whether or not that list arrives.
+	const signedIn = runtime.getProviders().find((p) => p.id === provider);
+	if (!signedIn?.refreshModels || signedIn.getModels().length) return;
+	try {
+		await runWorker(app, paths, provider, { kind: "catalogue" }, ui.signal);
+	} catch {
+		ui.signal?.throwIfAborted();
+		return;
+	}
+	if (!(await reload())) throw new Error(tr(app, "modelProvider.failed"));
 }
 
 /** Keep pi's expiry checks, double-checked credential lock and rotated-token write in the parent. */

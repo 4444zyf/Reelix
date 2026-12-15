@@ -155,6 +155,7 @@
 		"countViaProxy_many": "{{count}} par le proxy",
 		"countViaProxy_other": "{{count}} par le proxy",
 		"noDefault": "Aucun proxy n’est défini ci-dessus : la connexion est directe.",
+		"noDefaultChoose": "Aucun proxy n’est plus défini dans Paramètres → Proxy. Choisissez Direct ou une autre adresse.",
 		"noDefaultHint": "Saisissez une URL de proxy ci-dessus pour basculer les éléments ici, ou ouvrez le menu d’un élément pour lui donner sa propre adresse.",
 		"noProviders": "Aucun fournisseur de modèles disponible.",
 		"notConnected": "Pas encore connectés ({{n}})",
