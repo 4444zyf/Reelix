@@ -19,6 +19,16 @@ export const SCRIPTS: Record<string, string> = {
 };
 
 /**
+ * The one thing that runs at Cloudflare, and the addresses it runs for, pinned the same way: the function that answers
+ * a request for part of the film (website/README.md, "The film's function"), and the routes file that sends it the
+ * film and nothing else.
+ */
+export const EDGE: Record<string, string> = {
+	"_worker.js": "560a89b6344ad81011123a96456a01cf0e1d4243bc79b1d2050b81187c38119c",
+	"_routes.json": "4e92df3dda99c618f2bfd5288dcef526cc5014b9d87d6caff5a57a4dfeb1a1d4",
+};
+
+/**
  * Addresses outside the site a page may link to: this repository on GitHub (its pages and its clone address), and an
  * address whose host is a placeholder for the reader's own machine, such as `http://<nas>:7878` in the install steps.
  */
@@ -34,6 +44,7 @@ const KINDS: { name: string; path: RegExp; magic?: (b: Buffer) => boolean; max: 
 	{ name: "PNG", path: /^assets\/[\w./-]+\.png$/, magic: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), max: 3 * MB },
 	{ name: "WebP", path: /^assets\/[\w./-]+\.webp$/, magic: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP", max: 3 * MB },
 	// The introduction film (video/README.md). Cloudflare Pages takes no file over 25 MiB.
+	{ name: "function", path: /^_(?:worker\.js|routes\.json)$/, max: MB / 4 },
 	{ name: "video", path: /^assets\/video\/[\w.-]+\.mp4$/, magic: (b) => b.subarray(4, 8).toString("latin1") === "ftyp", max: 24 * MB },
 ];
 const TOTAL = 60 * MB;
@@ -105,7 +116,7 @@ export function checkSite(dir: string): string[] {
 		const size = statSync(file).size;
 		total += size;
 		if (!kind) {
-			problems.push(`${rel}: a file the site does not have (only pages, site.css, site.js, fonts, images and the film)`);
+			problems.push(`${rel}: a file the site does not have (only pages, site.css, site.js, fonts, images, the film and its function)`);
 			continue;
 		}
 		if (size > kind.max) problems.push(`${rel}: ${(size / MB).toFixed(1)} MB, over the ${kind.name} cap of ${(kind.max / MB).toFixed(1)} MB`);
@@ -113,9 +124,11 @@ export function checkSite(dir: string): string[] {
 		if (kind.magic && !kind.magic(body)) problems.push(`${rel}: not a ${kind.name} file, whatever its name says`);
 		if (kind.name === "page") checkPage(rel, body.toString("utf8"), problems);
 		if (kind.name === "stylesheet") checkStylesheet(rel, body.toString("utf8"), problems);
+		if (kind.name === "function" && sha256(body) !== EDGE[rel]) problems.push(`${rel}: not the reviewed ${rel === "_worker.js" ? "function" : "routes"} (sha256 ${sha256(body)}); a change to it updates EDGE in website/check.ts`);
 		if (kind.name === "script" && sha256(body) !== SCRIPTS["site.js"]) problems.push(`${rel}: not the reviewed script (sha256 ${sha256(body)}); a change to it updates SCRIPTS in website/check.ts`);
 	}
-	for (const page of ["index.html", ...LANGS.filter((l) => l !== "en").map((l) => `${l}/index.html`)]) if (!all.some((f) => relative(dir, f).split(sep).join("/") === page)) problems.push(`${page}: missing`);
+	// Without its routes file the function would run for every request, so neither may go missing.
+	for (const needed of ["index.html", ...LANGS.filter((l) => l !== "en").map((l) => `${l}/index.html`), ...Object.keys(EDGE)]) if (!all.some((f) => relative(dir, f).split(sep).join("/") === needed)) problems.push(`${needed}: missing`);
 	if (total > TOTAL) problems.push(`the site is ${(total / MB).toFixed(1)} MB, over ${TOTAL / MB} MB`);
 	return problems;
 }
