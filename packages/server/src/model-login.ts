@@ -183,6 +183,8 @@ const ID = Type.Object({ id: Type.String() });
 
 /** The operations of the web page's sign-in (owner only: `admin`, no `agentMay`). */
 export function providerOperations(logins: ProviderLogins): Operation<any, any>[] {
+	// So a repeated request answers with the sign-in as it is now, from memory; one given up since says so ("No such sign-in").
+	const replay = async (_ctx: unknown, kept: unknown) => logins.state((kept as { id: string }).id);
 	return [
 		{
 			name: "model.providers",
@@ -207,6 +209,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		{
 			name: "model.login",
 			recordOutput: recordLogin,
+			replay,
 			summary: "Start signing in to a model provider; its questions are answered with model.login_answer",
 			effect: "admin",
 			input: Type.Object({ provider: Type.String(), type: Type.Union([Type.Literal("api_key"), Type.Literal("oauth")]), proxy: Type.Optional(Type.Union([Type.String(), Type.Null()])) }),
@@ -219,6 +222,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		{
 			name: "model.login_state",
 			recordOutput: recordLogin,
+			replay,
 			summary: "Where a sign-in is: what it says, what it asks",
 			effect: "admin",
 			input: ID,
@@ -230,6 +234,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		{
 			name: "model.login_answer",
 			recordOutput: recordLogin,
+			replay,
 			summary: "Answer the open question of a sign-in (a key, a code, a choice)",
 			effect: "admin",
 			input: Type.Object({ id: Type.String(), question: Type.String(), value: Type.String() }),
@@ -242,6 +247,7 @@ export function providerOperations(logins: ProviderLogins): Operation<any, any>[
 		{
 			name: "model.login_cancel",
 			recordOutput: recordLogin,
+			replay,
 			summary: "Stop a sign-in",
 			effect: "admin",
 			input: ID,

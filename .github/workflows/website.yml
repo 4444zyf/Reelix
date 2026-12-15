@@ -1,6 +1,8 @@
-# The product website: checked on every change, published from main (website/README.md, "Publishing: checked, then deployed").
-# The check runs the repository's code without secrets; the deploy job holds the Cloudflare token and runs none of it,
-# uploading only the files that passed. Actions are pinned to commits.
+# The product website: built and checked on every change, published from main (website/README.md, "Publishing: checked, then deployed").
+# Three jobs, each on a fresh machine. The build runs the repository's code and its packages, without secrets. The check
+# reads what the build made with website/check.ts from a checkout the build never touched, so nothing the build ran can
+# have changed the check. The deploy holds the Cloudflare token and runs none of the repository's code: it uploads the
+# files that passed. Actions are pinned to commits.
 name: Website
 
 on:
@@ -15,7 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,12 +29,28 @@ jobs:
       # No install scripts: the site needs the fonts' files, nothing that runs.
       - run: npm ci --ignore-scripts
       - run: npm run site:build
-      - run: node website/check.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: website/dist
           retention-days: 7
+
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: built
+      # The check needs nothing installed: it imports only Node's own modules.
+      - run: node website/check.ts built
 
   deploy:
     needs: check

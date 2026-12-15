@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Copy, FolderOpen, Plus, Trash2, Undo2 } from "lucid
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { op, runOp } from "../../lib/api";
+import { carry, same } from "../../lib/config-draft";
 import { cn } from "../../lib/utils";
 import { Badge } from "../common/Badge";
 import { Spinner } from "../common/States";
@@ -19,7 +20,6 @@ import { FolderPicker } from "./FolderPicker";
  */
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // ---------------------------------------------------------------- search and filter over the page
 
@@ -219,7 +219,7 @@ export function SaveBar({ dirty, busy, onSave, onDiscard, error, label }: { dirt
  * The draft of some settings of config.yaml, saved together with config.set (each path validated and recorded by
  * the server). `errors` is per path; `prepare` turns a path's draft into what is saved; `checks` say what is wrong
  * with a path's draft before anything is sent (a time, a time zone): once a save was refused for one, they follow the
- * typing.
+ * typing. Paths are saved in the order given, which a form may rely on (Settings → Proxy does).
  */
 export function useConfigDraft(config: Record<string, unknown>, paths: string[], prepare: Record<string, (v: unknown) => unknown> = {}, checks: Record<string, (v: unknown) => string | undefined> = {}) {
 	const { t } = useTranslation("settings");
@@ -230,7 +230,15 @@ export function useConfigDraft(config: Record<string, unknown>, paths: string[],
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [checked, setChecked] = useState(false);
 	const key = JSON.stringify(saved);
-	useEffect(() => setDraft(JSON.parse(key)), [key]);
+	// When what is saved moves under the form (another form saved, a sign-in chose its proxy), a path the owner is
+	// changing keeps their change (`carry`); a path this form has just sent, and they have not touched since, follows the save.
+	const followed = useRef<{ saved: Record<string, unknown>; sent: Record<string, unknown> }>({ saved, sent: {} });
+	useEffect(() => {
+		const now: Record<string, unknown> = JSON.parse(key);
+		const { saved: was, sent } = followed.current;
+		followed.current = { saved: now, sent: {} };
+		setDraft((d) => Object.fromEntries(paths.map((p) => [p, p in sent && same(d[p], sent[p]) ? now[p] : carry(was[p], now[p], d[p])])));
+	}, [key]);
 	const changed = paths.filter((p) => !same(draft[p], saved[p]));
 	const wrong = Object.fromEntries(changed.flatMap((p) => (checks[p] && draft[p] !== undefined && draft[p] !== "" ? [[p, checks[p](draft[p])]] : [])).filter(([, m]) => m)) as Record<string, string>;
 	return {
@@ -247,10 +255,13 @@ export function useConfigDraft(config: Record<string, unknown>, paths: string[],
 			setChecked(false);
 			setBusy(true);
 			const failed: Record<string, string> = {};
+			const sent: Record<string, unknown> = {};
+			followed.current.sent = sent;
 			for (const p of changed) {
 				try {
 					const v = prepare[p] ? prepare[p](draft[p]) : draft[p];
 					await runOp("config.set", { path: p, value: v === undefined || v === "" ? null : v });
+					sent[p] = draft[p];
 				} catch (e) {
 					failed[p] = message(e);
 				}

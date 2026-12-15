@@ -89,6 +89,13 @@ test("container: addresses from compose fill only empty settings, core's and tho
 		assert.match(described, /^plugin jackett: at http:\/\/192\.168\.1\.10:9117 \(api key missing\)$/m);
 		assert.match(described, /^plugin jellyfin: at \(not set\) \(api key missing\)$/m);
 
+		// A name and password written into a proxy address stay out of the summary, which the assistant reads.
+		app.setConfig("proxy.default", "http://owner:hunter2@192.168.1.2:7890");
+		app.setConfig("proxy.models", { openai: "default", anthropic: "socks5://key-only@10.0.0.9:1080" });
+		const proxied = describeConfig(app);
+		assert.match(proxied, /^proxy: http:\/\/\[login\]@192\.168\.1\.2:7890 for \[.*\]; models: openai → default, anthropic → socks5:\/\/\[login\]@10\.0\.0\.9:1080$/m);
+		assert.ok(!/hunter2|owner:|key-only/.test(proxied));
+
 		app.setConfig("magpie.url", "http://127.0.0.1:3425");
 		app.setConfig("plugins.jellyfin.url", "http://localhost:8096");
 		const bad = loopbackAddresses(app);

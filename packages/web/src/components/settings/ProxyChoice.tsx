@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, MoreHorizontal, Route } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { shownAddress } from "../../lib/proxy-choice";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
@@ -28,6 +29,8 @@ export function ProxyChoice({ name, value, defaultUrl, onChange }: { name: strin
 	const { t } = useTranslation("settings");
 	const mode = value === undefined ? "direct" : value === "default" ? "default" : "other";
 	const hasDefault = !!defaultUrl?.trim();
+	// A provider saved as "the proxy above" keeps that choice when the proxy above has been removed: the owner picks another, knowingly.
+	const missingDefault = mode === "default" && !hasDefault;
 	const groupName = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const prevMode = useRef(mode);
@@ -53,10 +56,10 @@ export function ProxyChoice({ name, value, defaultUrl, onChange }: { name: strin
 					<DirectDot selected={mode === "direct"} />
 					<span>{t("proxy.direct")}</span>
 				</label>
-				{hasDefault && (
-					<label className={cn(pill, mode === "default" ? "border-primary/70 bg-primary/10 font-medium text-foreground" : idle)}>
+				{(hasDefault || missingDefault) && (
+					<label className={cn(pill, missingDefault ? "border-warning/70 bg-warning/10 font-medium text-foreground" : mode === "default" ? "border-primary/70 bg-primary/10 font-medium text-foreground" : idle)}>
 						<input type="radio" name={groupName} value="default" checked={mode === "default"} onChange={() => onChange("default")} className="sr-only focus-visible:outline-none" />
-						{mode === "default" ? <ProxyCheckDot /> : <DirectDot />}
+						{missingDefault ? <AlertTriangle aria-hidden className="size-3.5 shrink-0 text-warning" /> : mode === "default" ? <ProxyCheckDot /> : <DirectDot />}
 						<span>{t("proxy.useDefault")}</span>
 					</label>
 				)}
@@ -66,7 +69,8 @@ export function ProxyChoice({ name, value, defaultUrl, onChange }: { name: strin
 					<span>{t("proxy.ownAddress")}</span>
 				</label>
 			</div>
-			{mode === "default" && hasDefault && <p className="break-all font-mono text-xs text-muted-foreground">{defaultUrl}</p>}
+			{mode === "default" && hasDefault && <p className="break-all font-mono text-xs text-muted-foreground">{shownAddress(defaultUrl!)}</p>}
+			{missingDefault && <p className="text-xs text-warning">{t("proxy.noDefaultChoose")}</p>}
 			{mode === "other" && (
 				<Input
 					ref={inputRef}
@@ -107,7 +111,8 @@ export function ProxyLegend({ hasDefault }: { hasDefault: boolean }) {
 
 /**
  * One service or model provider chip in Settings → Proxy: clicking toggles between direct and the shared proxy
- * (or opens the inline address editor when set to its own address); its quiet trailing menu offers all three states.
+ * (or opens and shuts the address field when it has an address of its own); its quiet trailing menu offers all three
+ * states. `editing` is whether its address field is showing; `onEditOwn(toggle)` opens it, or with `toggle` shuts an open one.
  */
 export function ProxyItemChip({
 	name,
@@ -116,6 +121,7 @@ export function ProxyItemChip({
 	icon,
 	note,
 	editing,
+	buttonRef,
 	onChange,
 	onEditOwn,
 }: {
@@ -125,8 +131,9 @@ export function ProxyItemChip({
 	icon?: ReactNode;
 	note?: string;
 	editing: boolean;
+	buttonRef: (el: HTMLButtonElement | null) => void;
 	onChange: (value?: string) => void;
-	onEditOwn: (keepOpen?: boolean) => void;
+	onEditOwn: (toggle: boolean) => void;
 }) {
 	const { t } = useTranslation("settings");
 	const skipCloseFocus = useRef(false);
@@ -140,13 +147,13 @@ export function ProxyItemChip({
 				: mode === "default"
 					? t("proxy.useDefault")
 					: value
-						? `${t("proxy.ownAddress")}: ${value}`
+						? `${t("proxy.ownAddress")}: ${shownAddress(value)}`
 						: t("proxy.ownAddress");
 
 	return (
 		<div
 			className={cn(
-				"inline-flex max-w-full items-center rounded-control border text-sm transition-colors",
+				"inline-flex max-w-full items-stretch rounded-control border text-sm transition-colors",
 				mode === "direct" && "border-border bg-surface text-muted-foreground",
 				mode === "default" && !missingDefault && "border-primary/70 bg-primary/10 text-foreground",
 				missingDefault && "border-warning/70 bg-warning/10 text-foreground",
@@ -155,6 +162,7 @@ export function ProxyItemChip({
 			)}
 		>
 			<button
+				ref={buttonRef}
 				type="button"
 				disabled={mode === "direct" && !hasDefault}
 				aria-pressed={mode === "other" ? undefined : mode === "default"}
@@ -163,37 +171,43 @@ export function ProxyItemChip({
 				onClick={() => {
 					if (mode === "direct") onChange("default");
 					else if (mode === "default") onChange(undefined);
-					else onEditOwn(false);
+					else onEditOwn(true);
 				}}
-				className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-l-[var(--radius-control)] pl-3 pr-1.5 text-left transition-colors enabled:hover:text-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card disabled:cursor-not-allowed sm:min-h-9 pointer-coarse:min-h-11"
+				className="inline-flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-l-[var(--radius-control)] py-1 pl-3 pr-1.5 text-left transition-colors enabled:hover:text-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card disabled:cursor-not-allowed sm:min-h-9 pointer-coarse:min-h-11"
 			>
-				{mode === "direct" ? (
-					<DirectDot />
-				) : missingDefault ? (
-					<AlertTriangle aria-hidden className="size-3.5 shrink-0 text-warning" />
-				) : mode === "default" ? (
-					<ProxyCheckDot />
-				) : (
-					<Route aria-hidden className="size-3.5 shrink-0 text-info" />
-				)}
-				{icon}
-				<span className={cn("truncate", mode !== "direct" && "font-medium")} title={name}>
-					{name}
+				{/* The name keeps the first line; on a narrow screen the note and the address go under it. */}
+				<span className="inline-flex min-w-0 max-w-full items-center gap-2">
+					{mode === "direct" ? (
+						<DirectDot />
+					) : missingDefault ? (
+						<AlertTriangle aria-hidden className="size-3.5 shrink-0 text-warning" />
+					) : mode === "default" ? (
+						<ProxyCheckDot />
+					) : (
+						<Route aria-hidden className="size-3.5 shrink-0 text-info" />
+					)}
+					{icon}
+					<span className={cn("truncate", mode !== "direct" && "font-medium")} title={name}>
+						{name}
+					</span>
 				</span>
-				{note && <span className="shrink-0 text-xs font-normal text-muted-foreground">· {note}</span>}
-				{mode === "other" && (
-					<>
-						<span aria-hidden className="text-muted-foreground">
-							·
-						</span>
-						{value ? (
-							<span className="max-w-[11rem] truncate font-mono text-xs text-info sm:max-w-[15rem]" title={value}>
-								{value}
+				{(note || mode === "other") && (
+					<span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs">
+						{note && <span className="shrink-0 font-normal text-muted-foreground">{note}</span>}
+						{note && mode === "other" && (
+							<span aria-hidden className="text-muted-foreground">
+								·
 							</span>
-						) : (
-							<span className="text-xs text-info">{t("proxy.ownAddress")}</span>
 						)}
-					</>
+						{mode === "other" &&
+							(value ? (
+								<span className="max-w-[11rem] truncate font-mono text-info sm:max-w-[15rem]" title={shownAddress(value)}>
+									{shownAddress(value)}
+								</span>
+							) : (
+								<span className="text-info">{t("proxy.ownAddress")}</span>
+							))}
+					</span>
 				)}
 			</button>
 			<DropdownMenu>
@@ -201,7 +215,7 @@ export function ProxyItemChip({
 					<button
 						type="button"
 						aria-label={t("proxy.modelFor", { name })}
-						className="inline-flex size-11 shrink-0 items-center justify-center rounded-r-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card sm:size-9 pointer-coarse:size-11"
+						className="inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-r-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card sm:min-h-9 sm:w-9 pointer-coarse:min-h-11 pointer-coarse:w-11"
 					>
 						<MoreHorizontal className="size-3.5" />
 					</button>
@@ -212,7 +226,7 @@ export function ProxyItemChip({
 						if (skipCloseFocus.current) {
 							skipCloseFocus.current = false;
 							e.preventDefault();
-							onEditOwn(true);
+							onEditOwn(false);
 						}
 					}}
 				>
@@ -228,8 +242,7 @@ export function ProxyItemChip({
 						className="relative min-h-11 pl-8 sm:min-h-9 pointer-coarse:min-h-11"
 						onSelect={() => {
 							skipCloseFocus.current = true;
-							if (mode !== "other") onChange("");
-							onEditOwn(true);
+							onEditOwn(false);
 						}}
 					>
 						{mode === "other" && <Check aria-hidden className="absolute left-2 size-4 text-primary" />}
@@ -241,7 +254,10 @@ export function ProxyItemChip({
 	);
 }
 
-/** Inline full-width editor shown right beneath a group's chips when configuring an item's own proxy address. */
+/**
+ * Inline full-width editor shown right beneath a group's chips when configuring an item's own proxy address.
+ * Escape, or Done with nothing typed, is `onCancel`: the row goes back to the choice it had.
+ */
 export function ProxyAddressBar({
 	name,
 	value,
@@ -250,6 +266,7 @@ export function ProxyAddressBar({
 	focusTick,
 	onChange,
 	onDone,
+	onCancel,
 }: {
 	name: string;
 	value: string;
@@ -258,6 +275,7 @@ export function ProxyAddressBar({
 	focusTick: number;
 	onChange: (value?: string) => void;
 	onDone: () => void;
+	onCancel: () => void;
 }) {
 	const { t } = useTranslation("settings");
 	const [triedDone, setTriedDone] = useState(false);
@@ -272,8 +290,7 @@ export function ProxyAddressBar({
 
 	const done = () => {
 		if (!value.trim()) {
-			onChange(undefined);
-			onDone();
+			onCancel();
 		} else if (!isProxyAddress(value)) {
 			setTriedDone(true);
 			inputRef.current?.focus();
@@ -332,8 +349,7 @@ export function ProxyAddressBar({
 					onKeyDown={(e) => {
 						if (e.key === "Escape") {
 							e.preventDefault();
-							if (!value.trim()) onChange(undefined);
-							onDone();
+							onCancel();
 						}
 					}}
 				/>

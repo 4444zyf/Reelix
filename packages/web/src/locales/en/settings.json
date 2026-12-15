@@ -172,6 +172,7 @@
 		"countViaProxy_one": "{{count}} via proxy",
 		"countViaProxy_other": "{{count}} via proxy",
 		"noDefault": "No proxy is set above, so this connects directly.",
+		"noDefaultChoose": "No proxy is set in Settings → Proxy any more. Choose Direct or another address.",
 		"noDefaultHint": "Enter a proxy URL above to switch items here, or open an item's menu for an address of its own.",
 		"noProviders": "No model providers are available.",
 		"notConnected": "Not connected yet ({{n}})",

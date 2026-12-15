@@ -1,7 +1,7 @@
 import { Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 
 /** The film's one curve: a crisp start that settles (cubic-bezier(0.22, 1, 0.36, 1)). */
-export const EASE = Easing.bezier(0.22, 1, 0.36, 1);
+const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 /** For things that leave: slow to start, then gone. */
 export const EASE_IN = Easing.bezier(0.64, 0, 0.78, 0);
 

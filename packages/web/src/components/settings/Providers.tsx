@@ -234,7 +234,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 	const { t } = useTranslation(["models", "common", "settings"]);
 	const qc = useQueryClient();
 	const saved = proxy?.models[provider.id];
-	const [choice, setChoice] = useState(saved === "default" && !proxy?.default ? undefined : saved);
+	const [choice, setChoice] = useState(saved);
 	const active = useRef<{ id?: string; closed?: boolean }>({});
 	const [login, setLogin] = useState<Login>();
 	const [error, setError] = useState<string>();
@@ -384,7 +384,8 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 				<Button size="sm" variant={login?.status === "done" ? "default" : "ghost"} onClick={onClose}>
 					{!login || running ? t("common:actions.cancel") : t("providers.close")}
 				</Button>
-				{!login && <Button size="sm" disabled={busy} onClick={start}>{busy && <Spinner />}{t("providers.saveContinue")}</Button>}
+				{/* "The proxy above" with no proxy above cannot continue: the pills say so, and the owner picks another. */}
+				{!login && <Button size="sm" disabled={busy || (choice === "default" && !proxy?.default)} onClick={start}>{busy && <Spinner />}{t("providers.saveContinue")}</Button>}
 			</div>
 		</div>
 	);

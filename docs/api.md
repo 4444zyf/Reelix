@@ -17,7 +17,7 @@ Film Night's separate guest listener serves `GET /`, `GET /vote`, `POST /vote` a
 
 ## Operations (one registry, three faces)
 - `GET /api/ops` → `[{ name, summary, description, effect: "read"|"write"|"destructive"|"admin", input: JSONSchema, tool?, positional?, agentMay?, plugin? }]` (every operation of the running server, plugins' included; the CLI lists and parses from this). `admin` operations answer 403 with code `owner_only` to a caller who may not run them (`docs/plugins.md` §11.2).
-- `POST /api/op/:name` body = the operation's input; header `x-request-id` (generate one per click; resending the same id returns the first result) → `{ output, text, actionId?, repeated? }`.
+- `POST /api/op/:name` body = the operation's input; header `x-request-id` (generate one per click; resending the same id returns the first result, or for a model sign-in the sign-in as it is now) → `{ output, text, actionId?, repeated? }`.
 
 Useful operations and their `output` shapes:
 - `title.find { query?, id?, kind?, year? }` → `{ resolved?: Title, how?, candidates: [{ id, kind, tmdb_id, name, original_name, year, overview, poster_path }], note? }`.

@@ -34,6 +34,7 @@ import { disablePush, enablePush, isIos, pushState, testPush, type PushState } f
 import { intlLocale } from "../lib/i18n";
 import { cn, formatNumber, timeAgo, weekdayName, weekdays } from "../lib/utils";
 import { modelLabel } from "../lib/models";
+import { serviceChoice, withServiceChoice, withoutEmpty } from "../lib/proxy-choice";
 import { readsAloud, setReadsAloud } from "../lib/speak";
 
 /** A dollar amount in the UI language's format (magpie limits are in USD). */
@@ -376,15 +377,18 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const pageQuery = useSettingsView().query.trim();
 	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
 	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean }[]>("model.providers"), retry: false });
-	const draft = useConfigDraft(config, ["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"], {}, {
+	// Saved in this order: the shared proxy's list before the addresses (lib/proxy-choice.ts says why).
+	const stored = (config.proxy ?? {}) as { per_service?: Record<string, string>; models?: Record<string, string> };
+	const draft = useConfigDraft({ ...config, proxy: { ...stored, per_service: withoutEmpty(stored.per_service), models: withoutEmpty(stored.models) } }, ["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"], {}, {
 		"proxy.default": (v) => (isProxyAddress(String(v)) ? undefined : t("proxy.badAddress")),
 		"proxy.per_service": (v) => (Object.values(v as Record<string, string>).every((x) => x === "none" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")),
 		"proxy.models": (v) => (Object.values(v as Record<string, string>).every((x) => x === "default" || isProxyAddress(x)) ? undefined : t("proxy.badAddress")),
 	});
-	const [editing, setEditing] = useState<{ id: string; tick: number }>();
+	// The address being typed: whose, a count that moves the focus into its field, and the choice it had before, which Escape goes back to.
+	const [editing, setEditing] = useState<{ id: string; tick: number; before?: string }>();
 	const [providersOpen, setProvidersOpen] = useState(false);
 	const [providerFilter, setProviderFilter] = useState("");
-	const openEditor = (id: string, keepOpen = true) => setEditing((cur) => (!keepOpen && cur?.id === id ? undefined : { id, tick: (cur?.tick ?? 0) + 1 }));
+	const chipButtons = useRef(new Map<string, HTMLButtonElement>());
 	const hasDefault = !!String(draft.get("proxy.default") ?? "").trim();
 	const useFor = (draft.get("proxy.use_for") as string[] | undefined) ?? [];
 	const perService = (draft.get("proxy.per_service") as Record<string, string> | undefined) ?? {};
@@ -398,10 +402,11 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 		id: s.id,
 		label: s.label,
 		group: (PROXY_GROUPS as readonly string[]).includes(s.group) && s.group !== "models" ? s.group : "other",
-		value: s.id in perService ? (perService[s.id] === "none" ? undefined : perService[s.id]) : useFor.includes(s.id) ? "default" : undefined,
+		value: serviceChoice({ useFor, perService }, s.id),
 		set(v) {
-			draft.set("proxy.per_service", v === undefined || v === "default" ? without(perService, s.id) : { ...perService, [s.id]: v });
-			draft.set("proxy.use_for", v === "default" ? [...useFor.filter((x) => x !== s.id), s.id] : useFor.filter((x) => x !== s.id));
+			const next = withServiceChoice({ useFor, perService }, s.id, v);
+			draft.set("proxy.use_for", next.useFor);
+			draft.set("proxy.per_service", next.perService);
 		},
 	});
 	const provider = (m: { id: string; name: string; configured: boolean }): Entry => ({
@@ -436,7 +441,18 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 		return i === -1 ? POPULAR_PROVIDERS.length : i;
 	};
 	const byRank = (a: Entry, b: Entry) => rank(a.id) - rank(b.id) || a.label.localeCompare(b.label);
+	// An address being typed, or one that cannot be saved as it is, shows its field.
 	const needsBar = (e: Entry) => isOwn(e.value) && (editing?.id === e.id || !e.value || !isProxyAddress(e.value));
+	// Opening the field for a row that has no address of its own yet starts one; `toggle` shuts a field that is open.
+	const openEditor = (e: Entry, toggle: boolean) => {
+		if (!isOwn(e.value)) e.set("");
+		setEditing((cur) => (toggle && cur?.id === e.id ? undefined : { id: e.id, tick: (cur?.tick ?? 0) + 1, before: cur?.id === e.id ? cur.before : e.value }));
+	};
+	// The field goes away with its focus, which returns to the row's chip.
+	const closeEditor = (e: Entry) => {
+		setEditing((cur) => (cur?.id === e.id ? undefined : cur));
+		chipButtons.current.get(e.id)?.focus();
+	};
 	const chips = (list: Entry[], isModels: boolean, showUnconfiguredNote: boolean) => (
 		<div className="flex flex-wrap items-center gap-2">
 			{list.map((e) => (
@@ -447,12 +463,13 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 					hasDefault={hasDefault}
 					icon={isModels ? <ProviderAvatar provider={e.id} className="size-4" /> : undefined}
 					note={showUnconfiguredNote && !e.configured ? t("proxy.notSignedIn") : undefined}
-					editing={editing?.id === e.id && isOwn(e.value)}
+					editing={needsBar(e)}
+					buttonRef={(el) => void (el ? chipButtons.current.set(e.id, el) : chipButtons.current.delete(e.id))}
 					onChange={(v) => {
 						e.set(v);
-						if (!isOwn(v) && editing?.id === e.id) setEditing(undefined);
+						if (editing?.id === e.id) setEditing(undefined);
 					}}
-					onEditOwn={(keepOpen = true) => openEditor(e.id, keepOpen)}
+					onEditOwn={(toggle) => openEditor(e, toggle)}
 				/>
 			))}
 		</div>
@@ -468,11 +485,18 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 				focusTick={editing?.id === e.id ? editing.tick : 0}
 				onChange={(v) => {
 					e.set(v);
-					if (!isOwn(v) && editing?.id === e.id) setEditing(undefined);
+					if (!isOwn(v)) closeEditor(e);
 				}}
-				onDone={() => setEditing((cur) => (cur?.id === e.id ? undefined : cur))}
+				onDone={() => closeEditor(e)}
+				onCancel={() => {
+					// Back to the choice it had when the field opened; a field nobody opened (an address that cannot be saved) has none.
+					e.set(editing?.id === e.id ? editing.before : e.value || undefined);
+					closeEditor(e);
+				}}
 			/>
 		));
+	// Before both lists have arrived, "all" would be only the rows already here.
+	const allListed = !!services.data && !!providers.data;
 	const unshownError =
 		draft.errors["proxy.use_for"] ??
 		(draft.errors["proxy.per_service"] && !entries.some((e) => e.group !== "models" && needsBar(e)) ? draft.errors["proxy.per_service"] : undefined) ??
@@ -503,10 +527,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 							</div>
 							<div className="min-w-0 space-y-2.5">
 								<div className="flex flex-wrap gap-2">
-									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={entries.every((e) => e.value === undefined)} onClick={() => setAll(false)}>
+									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={!allListed || entries.every((e) => e.value === undefined)} onClick={() => setAll(false)}>
 										{t("proxy.allDirect")}
 									</Button>
-									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={!hasDefault || entries.every((e) => e.value !== undefined)} onClick={() => setAll(true)}>
+									<Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={!allListed || !hasDefault || entries.every((e) => e.value !== undefined)} onClick={() => setAll(true)}>
 										{t("proxy.allProxy")}
 									</Button>
 								</div>
@@ -543,9 +567,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 										folded = nonPopular.filter((e) => !promoted.has(e.id));
 									}
 								}
+								// A search of the whole page opens the fold on what it found, whatever was typed into the fold's own field.
 								const matchesFolded = !!pageQuery && folded.some((e) => matchesQuery(pageQuery, e.label, e.id));
 								const showFolded = providersOpen || matchesFolded;
-								const q = providerFilter.trim() || (matchesFolded ? pageQuery : "");
+								const q = matchesFolded ? pageQuery : providerFilter.trim();
 								const filteredFolded = q ? folded.filter((e) => matchesQuery(q, e.label, e.id)) : folded;
 								const foldedProxiedCount = folded.filter((e) => e.value !== undefined).length;
 								const hasMissingDefault = inGroup.some((e) => e.value === "default") && !hasDefault;
@@ -568,7 +593,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 														type="button"
 														aria-expanded={showFolded}
 														aria-controls="proxy-folded-providers"
-														onClick={() => setProvidersOpen((o) => !o)}
+														onClick={() => {
+															setProvidersOpen(!showFolded);
+															setProviderFilter("");
+														}}
 														className="-ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground transition-colors hover:text-foreground sm:min-h-9 pointer-coarse:min-h-11"
 													>
 														<ChevronRight aria-hidden className={cn("size-4 shrink-0 transition-transform duration-150", showFolded && "rotate-90")} />
@@ -577,17 +605,19 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 													</button>
 													{showFolded && (
 														<div id="proxy-folded-providers" className="mt-2.5 space-y-3 border-t border-line pt-3">
-															<div className="relative max-w-xs">
-																<Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-																<Input
-																	type="search"
-																	value={providerFilter}
-																	onChange={(e) => setProviderFilter(e.target.value)}
-																	placeholder={t("proxy.findProvider")}
-																	aria-label={t("proxy.findProvider")}
-																	className="h-9 pl-9 max-sm:h-11 pointer-coarse:h-11"
-																/>
-															</div>
+															{!matchesFolded && (
+																<div className="relative max-w-xs">
+																	<Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+																	<Input
+																		type="search"
+																		value={providerFilter}
+																		onChange={(e) => setProviderFilter(e.target.value)}
+																		placeholder={t("proxy.findProvider")}
+																		aria-label={t("proxy.findProvider")}
+																		className="h-9 pl-9 max-sm:h-11 pointer-coarse:h-11"
+																	/>
+																</div>
+															)}
 															{filteredFolded.length > 0 ? chips(filteredFolded, true, false) : <p className="text-sm text-muted-foreground">{t("proxy.noProvidersMatch")}</p>}
 															{renderBars(folded, groupError)}
 														</div>

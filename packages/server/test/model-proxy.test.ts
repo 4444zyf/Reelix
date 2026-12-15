@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -200,7 +200,8 @@ test("pi device login, locked OAuth renewal and a catalogue update use the saved
 		assert.ok(!JSON.stringify(ledger).includes("local-code"));
 	}
 	await connect("default");
-	assert.deepEqual(requests, ["/v1/oauth/device", "/v1/oauth/token"]);
+	assert.ok(runtime.getModel("local", "fresh"), "the sign-in fetched the models only the provider's service lists");
+	assert.deepEqual(requests, ["/v1/oauth/device", "/v1/oauth/token", "/v1/config"]);
 	assert.ok(proxy.carried > 0);
 	const loginCount = proxy.carried;
 	app.setConfig("proxy.models", { ...app.config.proxy.models, local: proxy.url });
@@ -240,4 +241,65 @@ test("a child sign-in is cancelled by the owner or after 15 idle minutes, withou
 	assert.equal(logins.state(second.id).status, "cancelled");
 	assert.throws(() => logins.answer(second.id, question!.id, "late"), /no longer open/);
 	assert.equal((await runtime.listCredentials()).length, 0);
+});
+
+test("a repeated sign-in request answers with the sign-in as it is now, which the ledger does not keep", async (t) => {
+	const { app, root } = tempApp();
+	t.after(() => app.close());
+	const paths = modelPaths(app, root);
+	const runtime = await ModelRuntime.create(paths);
+	const logins = new ProviderLogins(() => runtime, (provider, type, ui) => signIn(app, paths, runtime, provider, type, ui));
+	for (const o of providerOperations(logins)) app.operations.add(o);
+	const start = () => runOperation(app, "model.login", { provider: "openai", type: "api_key" }, { actor: "owner:web", requestId: "web_same" });
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const first = (await start()).output as LoginView;
+	const asking = await waitForLogin(logins, first.id, "asking");
+	const again = await start();
+	assert.equal(again.repeated, true);
+	assert.deepEqual(again.output, asking, "the same sign-in, with its events and its open question");
+	const kept = app.db.prepare("SELECT output_json FROM actions WHERE request_id = 'web_same'").get() as { output_json: string };
+	assert.deepEqual(Object.keys(JSON.parse(kept.output_json)).sort(), ["id", "provider", "status", "type"]);
+	logins.cancel(first.id);
+	t.mock.timers.tick(15 * 60_000);
+	await assert.rejects(start(), { code: "not_found" });
+});
+
+test("a cancelled catalogue update still keeps the token its child was renewing", async (t) => {
+	const { app, root } = tempApp();
+	t.after(() => app.close());
+	let renewing: (() => void) | undefined;
+	const gateway = createServer((req, res) => {
+		res.setHeader("content-type", "application/json");
+		if (req.url === "/v1/oauth/device") res.end(JSON.stringify({ device_code: "device", user_code: "local-code", verification_uri: baseUrl, expires_in: 600 }));
+		else if (req.url === "/v1/oauth/token") {
+			if (!renewing) return void res.end(JSON.stringify({ access_token: "first-access", refresh_token: "first-refresh", expires_in: 0 }));
+			// The provider has renewed the token and will take the old one no more; its answer is three seconds away.
+			renewing();
+			setTimeout(() => res.end(JSON.stringify({ access_token: "second-access", refresh_token: "second-refresh", expires_in: 3600 })), 3000);
+		} else if (req.url === "/v1/config") res.end(JSON.stringify({ baseUrl, models: [{ id: "fresh", name: "Fresh", input: ["text"], cost: {}, contextWindow: 8192, maxTokens: 512, reasoning: false }] }));
+		else res.writeHead(404).end();
+	});
+	await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+	t.after(() => (gateway.closeAllConnections(), gateway.close()));
+	const baseUrl = `http://127.0.0.1:${(gateway.address() as { port: number }).port}`;
+	const paths = modelPaths(app, root);
+	writeFileSync(paths.modelsPath, JSON.stringify({ providers: { local: { baseUrl, oauth: "radius" } } }));
+	const runtime = await ModelRuntime.create(paths);
+	proxyModelRefresh(app, paths, runtime);
+	const logins = new ProviderLogins(() => runtime, (provider, type, ui) => signIn(app, paths, runtime, provider, type, ui));
+	const { id } = logins.start("local", "oauth");
+	const { question } = await waitForLogin(logins, id, "asking");
+	logins.answer(id, question!.id, "device-code");
+	await waitForLogin(logins, id, "done");
+
+	const stop = new AbortController();
+	const asked = new Promise<void>((resolve) => (renewing = resolve));
+	const update = runtime.refresh({ providers: ["local"], allowNetwork: true, force: true, signal: stop.signal });
+	await Promise.race([asked, delay(15_000).then(() => assert.fail("the catalogue update renewed no token"))]);
+	stop.abort();
+	assert.equal((await update).aborted, true);
+	for (let i = 0; i < 400 && !readFileSync(paths.authPath, "utf8").includes("second-refresh"); i++) await delay(25);
+	assert.ok(readFileSync(paths.authPath, "utf8").includes("second-refresh"), "the renewed token was written");
+	for (let i = 0; i < 200 && existsSync(`${paths.authPath}.lock`); i++) await delay(25);
+	assert.ok(!existsSync(`${paths.authPath}.lock`), "and the credential lock released");
 });
