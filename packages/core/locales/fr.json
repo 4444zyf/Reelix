@@ -131,8 +131,8 @@
 	"plugins": {
 		"settingsRecovery": "Une écriture des paramètres a été interrompue. Redémarrez Reelix pour la terminer.",
 		"trackerLoginTitle": "Identifiants du tracker à ressaisir",
-		"trackerLoginBody": "Reelix a effacé des identifiants de tracker car il n’a pas pu vérifier à quelle adresse ils appartenaient. Saisissez-les à nouveau dans Paramètres → Services → Comptes de trackers.",
-		"trackerDuplicate": "Chaque origine de tracker ne peut apparaître qu’une fois. Supprimez le doublon dans Paramètres → Services → Comptes de trackers.",
+		"trackerLoginBody": "Reelix a effacé des identifiants de tracker car il n’a pas pu vérifier à quelle adresse ils appartenaient. Saisissez-les à nouveau avec Modifier, sur la page du site dans Comptes de trackers.",
+		"trackerDuplicate": "Chaque adresse de tracker ne peut apparaître qu’une fois. Retirez le doublon depuis sa page dans Comptes de trackers.",
 		"settingsChanged": "Les paramètres ont changé. Rechargez le formulaire et appliquez à nouveau vos modifications.",
 		"trackerAddressChanged": "L’adresse du tracker a changé.",
 		"waitingNext": "Il est activé et attend : {{seams}}. Il démarrera dès que ce sera disponible.",

@@ -19,7 +19,7 @@ Since 2026-12-06 the plugin can also **search these sites and download from them
 
 ## Sites
 
-There is no built-in list of sites. Add a site by its address in Settings or in chat. In chat, the assistant uses `sites.add`, asks for your login in the secret field using keys tied to the site’s origin, and runs **Visit now** to check it. It uses `sites.change` for the switches or engine and asks for your approval before `sites.remove`. See [Changing the sites from chat](plugin-pages.md#25-changing-the-sites-from-chat). Reelix can recognise these engines:
+There is no built-in list of sites. Add a site by its address on the Tracker accounts page (**Add site**, [plugin-pages.md §2.7](plugin-pages.md#27-adding-editing-and-removing-sites-on-the-page)) or in chat. In chat, the assistant uses `sites.add`, asks for your login in the secret field using keys tied to the site’s origin, and runs **Visit now** to check it. It uses `sites.change` for the switches or engine and asks for your approval before `sites.remove`. See [Changing the sites from chat](plugin-pages.md#25-changing-the-sites-from-chat). Reelix can recognise these engines:
 
 | Engine | Sites | How Reelix reads it |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Each site starts with **Visit**, **Check in**, and **Search** switched off. Chec
 - **Once a day, at a random time.** Each site gets its next visit 20 to 28 hours after the last one, so visits never come in bursts and never at the same minute. A job runs every 15 minutes and visits the sites that are due, one after another.
 - **Signing in only when needed.** A visit opens the site with its saved session. Reelix signs in only when the session has expired, so a 2FA question comes every few weeks at most, not daily.
 - **A visit** checks the session (signs in if needed), checks in when that is switched on, reads the figures, and saves them.
-- **"Visit now"** (Settings, or the assistant's `sites_visit`) does the same at once, whatever the switches say: it signs in, checks in when that is switched on, and reads the figures.
+- **"Visit now"** (the page, or the assistant's `sites_visit`) does the same at once, whatever the switches say: it signs in, checks in when that is switched on, and reads the figures.
 - If tracker removal blocks a queued visit, Reelix clears the queue status so you can select **Visit now** again.
 
 ## What it records
@@ -80,8 +80,8 @@ History covers the current UTC day and the preceding 29 days. Each visit updates
 
 ## The owner's side
 
-- **Settings → Services → Tracker accounts.** The sites in one form, each entry with its address, engine, username, password, 2FA secret, the three switches and the inactivity days, and one Save for the card (docs/settings.md, "Forms and saving"). The main Tracker accounts screen shows the figures, history, and **Visit now**.
-- **One row per origin.** Settings and chat reject new duplicates. If duplicate rows already exist, remove an extra row in Settings before using that tracker. Logins are tied to their origin. On upgrade, Reelix binds older logins to the origins in the saved settings. If a hand edit changes a bound origin, the Inbox asks you to enter the login again. If you change the origin in Settings, enter the login for the new origin. As soon as the row names another origin than when the form opened, its login fields show as unset with a note to enter the login for the new address, and Save drops the saved login. A login typed into that row before the change is cleared, so it is never saved for the other site. Changing the address back to the origin the form opened with shows the saved login again. If settings changed while the form was open, reload the form and apply your edits again.
+- **The Tracker accounts page.** It shows the figures, the history and **Visit now**, and since 2026-12-15 it is also where a site is added, edited and removed: **Add site** in the header, **Edit** and **Remove site…** on a site's page, each in a form Reelix draws itself, with the address, username, password, the three switches and, under More options, the 2FA secret, the site software and the inactivity days, and one Save (plugin-pages.md §2.7). Settings → Services keeps a small Tracker accounts card with the state, a button to the page and **Test connection**, and no list of sites.
+- **One row per origin.** The page and chat reject new duplicates. If duplicate rows already exist, remove an extra one on its page before using that tracker. Logins are tied to their origin. On upgrade, Reelix binds older logins to the origins in the saved settings. If a hand edit changes a bound origin, the Inbox asks you to enter the login again. If you change a site's address in Edit, enter the login for the new origin. As soon as the address names another origin than when the form opened, its login fields show as unset with a note to enter the login for the new address, and Save drops the saved login. A login typed before the change is cleared, so it is never saved for the other site. Changing the address back to the origin the form opened with shows the saved login again. If settings changed while the form was open, the form says so and offers Reload.
 - **Attention.** A site that needs the owner shows in Settings → Status through its Doctor line, and in the Inbox. (The agreed design said "a card on Home"; Reelix has no Home screen, and Status is where Settings collects what needs the owner.)
 - **The assistant.** Two typed tools: `sites_status` ("how is my ratio on HDSky?", "is anything at risk?") and `sites_visit` (visit and check in now).
 
@@ -102,7 +102,7 @@ Asked by the owner on 2026-12-06: "when I use this plugin, we could download thi
 
 When you specify a season in a TV or free-text search, Reelix filters out results that clearly belong to another season or episode before removing duplicates. Within each provider, hits with the same download reference count as one. Reelix keeps the best-seeded hit and uses its metadata when comparing it with other results. Results can also match by info hash or by torrent ID on the same tracker origin. For hits without hashes, Reelix compares titles ignoring case and requires both results to report the same exact, positive byte count. Sizes read from tracker display text, such as `10.00 GB`, are approximate. Those hits can still match by info hash or torrent ID. Reelix checks each merge for conflicting hashes or different torrent IDs from the same origin. When there is a choice between compatible matches, provider IDs and download references determine the merge order. Reelix shows the best-seeded copy of a match. Its download handle stays tied to that copy's provider and download reference across searches.
 
-- **A third switch per site, "search"**, off when a site is added, beside "visit" and "check in". Only sites with it on, a working sign-in and an engine Reelix can read are searched. A site's rules may forbid automated searching; as with the other switches, that is the owner's responsibility, and Settings says so.
+- **A third switch per site, "search"**, off when a site is added, beside "visit" and "check in". Only sites with it on, a working sign-in and an engine Reelix can read are searched. A site's rules may forbid automated searching; as with the other switches, that is the owner's responsibility, and the form says so.
 - **Signed in as the owner, in the site's own profile.** A search opens the site's search page in the site's browser profile (`ctx.browser`), the same session the daily visit keeps. Each search uses the first non-empty query name. If the session has expired, the search does not sign in: that site answers `needs_auth` for this search, the other sites and Jackett carry on, and the next visit signs in again.
 - **What is read per engine.**
   - `nexusphp`: `torrents.php?search=<query>`; each row's title and subtitle, size, seeders, leechers, the time it was added, and the promotion (free, 2× up, 50%, …) as `downloadFactor` and `uploadFactor`, and an H&R mark as `attrs.hnr`. The handle is the torrent's id on that site.
@@ -148,7 +148,7 @@ The owner's interview, 26 questions; the owner took the recommendation for all b
 | 17 | Assistant takeover | Login and check-in only, with a step limit and an Inbox note |
 | 18 | Figures | All, daily, 30 days kept |
 | 19 | Inactivity limit | A per-site field |
-| 20 | Settings | One form per site with its figures and Visit now |
+| 20 | Settings | One form per site with its figures and Visit now. **Changed by the owner on 2026-12-15:** the sites are set up on the Tracker accounts page, not in Settings (plugin-pages.md §2.7) |
 | 21 | 2FA secret | Optional per site |
 | 22 | Downloading for ratio | [tracker-strategy.md](tracker-strategy.md) (agreed and built 2026-12-08) |
 | 23 | Names | `sites`, "Tracker accounts", this document |
@@ -172,3 +172,7 @@ Verified:
 - A demo server in headless Chromium: the card in Settings → Services, a site added with its login and saved, Visit now, the captcha question answered in the Inbox, the account's figures and check-in shown on the card.
 
 - **The live check (decision 25), 2026-11-28, on BTSchool (NexusPHP), the site the owner gave.** In a local Reelix the site was added in Settings with the owner's login and Visit now pressed. The captcha reached the Inbox as an urgent question with its picture and was answered there; Reelix signed in, and the card's figures matched the site's user bar (upload, download, ratio 2.529, bonus, H&R 0, one new message, which became a notice). The check found two faults, both fixed with tests: BTSchool has no `attendance.php`, its check-in is the front-page link "每日签到" (`index.php?action=addbonus`), which the steps now follow; and its "当前活动: 15 1" (seeding, then downloading) was not read. A second visit used the saved session (no captcha), checked in (the bonus rose by the day's reward) and read 15 seeding. The login was kept only for the check and deleted with the demo's data; the owner was asked to change the password, which had been pasted into the conversation.
+
+## Set-up moved to the page (2026-12-15)
+
+Asked by the owner: "Tracker account add sites shall be moved from settings to the tracker account page." The list of sites and their logins left Settings → Services; they are added, edited and removed on the Tracker accounts page, in Reelix's own side sheet around the plugin's frame, and in chat as before. The design, its mock-ups and the owner's five decisions are in [plugin-pages.md §2.7](plugin-pages.md#27-adding-editing-and-removing-sites-on-the-page).

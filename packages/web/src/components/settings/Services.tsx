@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Plug, ShieldCheck } from "lucide-react";
+import { ChevronDown, Plug } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStatus } from "../../app/Sidebar";
@@ -211,12 +211,20 @@ function SetupNeeds({ p, data }: { p: PluginInfo; data: PluginSettings }) {
 		el?.scrollIntoView({ behavior: "smooth", block: "center" });
 		(el?.matches("input, select, textarea") ? el : el?.querySelector<HTMLElement>("input, select, textarea"))?.focus({ preventScroll: true });
 	};
+	// What is set on the plugin's own screen (a tracker's login) is filled in there.
+	const onPage = !!data.schema?.properties?.[p.needsSetup[0]!.split(".")[0]!]?.["x-reelix-on-page"];
 	return (
 		<div className="flex flex-wrap items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm">
 			<span className="min-w-0 flex-1 text-warning">{t("services.needs", { what: named.map((x) => x.label).join(", ") })}</span>
-			<Button type="button" size="sm" variant="outline" onClick={go}>
-				{t("services.fillIn")}
-			</Button>
+			{onPage ? (
+				<Button asChild size="sm" variant="outline">
+					<Link to={`/plugins/${encodeURIComponent(p.id)}`}>{t("services.fillIn")}</Link>
+				</Button>
+			) : (
+				<Button type="button" size="sm" variant="outline" onClick={go}>
+					{t("services.fillIn")}
+				</Button>
+			)}
 		</div>
 	);
 }
@@ -548,25 +556,13 @@ function SubtitleSitesCard() {
 }
 
 /**
- * Tracker accounts (docs/sites.md): the sites in one form with their logins. Their figures and visits are on the
- * plugin's own page, Plugins → Tracker accounts (docs/plugin-pages.md §2); the card links to it.
+ * Tracker accounts (docs/sites.md): its state, the way to its page and Test connection. The sites and their logins
+ * are added, edited and removed on that page (docs/plugin-pages.md §2.7), so the card has no field and no Save.
  */
 function TrackerAccountsCard() {
 	const { t } = useTranslation("settings");
-	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
-	const page = plugins.data?.find((x) => x.id === "sites" && x.state === "active" && x.screen);
 	const saved = usePluginSettings("sites").data?.values.sites;
-	return (
-		<PluginService plugin="sites" title={t("services.trackers.title")} effect={(state) => (state === "unused" || state === "off" ? t("services.trackers.unused") : t("services.trackers.what"))} testable={Array.isArray(saved) && saved.length > 0}>
-			{page && (
-				<Button asChild variant="outline" size="sm">
-					<Link to="/plugins/sites">
-						<ShieldCheck /> {t("services.trackers.openPage")}
-					</Link>
-				</Button>
-			)}
-		</PluginService>
-	);
+	return <PluginService plugin="sites" title={t("services.trackers.title")} effect={(state) => (state === "unused" || state === "off" ? t("services.trackers.unused") : t("services.trackers.what"))} testable={Array.isArray(saved) && saved.length > 0} />;
 }
 
 /** Jackett's servers and the indexers they report; each indexer's own result only after a test of them. */

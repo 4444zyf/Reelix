@@ -1,0 +1,79 @@
+{
+	"addSite": "添加站点",
+	"edit": "编辑",
+	"more": "{{site}} 的更多操作",
+	"removeSite": "移除站点…",
+	"form": {
+		"addTitle": "添加 PT 站点",
+		"addDescription": "Reelix 在该站点专用的浏览器配置文件里登录，而且只在会话过期时才登录。",
+		"editTitle": "编辑 {{site}}",
+		"editDescription": "保存后生效。",
+		"address": {
+			"invalid": "请输入站点地址，例如 https://hdsky.me。",
+			"extra": "只需输入站点地址，不要带页面路径或登录信息，例如 https://hdsky.me。",
+			"duplicate": "{{site}} 已经在你的 PT 账号里了。",
+			"open": "打开 {{site}}"
+		},
+		"login": "登录信息",
+		"loginLater": "登录信息可以以后再填：在那之前，这个站点会显示为需要登录信息。",
+		"moved": "地址现在指向另一个站点。保存时会删除为 {{site}} 保存的登录信息。请输入新地址的登录信息。",
+		"may": "允许 Reelix 做什么",
+		"rules": "有些站点禁止自动操作：是否遵守各站点的规则由你负责。",
+		"startOff": "新站点的三项都是关闭的。",
+		"more": "更多选项",
+		"totpHelp": "验证器二维码背后的设置密钥。不填的话，Reelix 每次都会在收件箱里向你要验证码。",
+		"found": "已识别为：{{engine}}。",
+		"removeTitle": "移除此站点",
+		"removeHelp": "会删除它保存的登录信息、数据和浏览器配置文件。",
+		"reload": "重新加载",
+		"saved": "已保存 {{site}}"
+	},
+	"leave": {
+		"title": "放弃未保存的更改？",
+		"add": "新站点还没有保存。",
+		"edit": "你对 {{site}} 的更改还没有保存。",
+		"confirm": "放弃更改"
+	},
+	"remove": {
+		"title": "移除 {{site}}？",
+		"intro": "这会把 {{site}} 从 Reelix 中永久移除，同时删除：",
+		"extra": "这会移除 {{site}} 多出来的那一条及随它保存的登录信息。同一地址的另一条会保留它的数据和浏览器配置文件。",
+		"login": "保存的登录信息和两步验证密钥",
+		"figures": "它的数据和 30 天历史",
+		"profile": "它的浏览器配置文件和 Cookie",
+		"kept": "你在 {{site}} 上的账号本身不受影响。",
+		"confirm": "移除站点",
+		"done": "已移除 {{site}}",
+		"notRead": "无法读取站点列表。请重试。"
+	},
+	"first": {
+		"no_login": {
+			"title": "已添加 {{site}}。它还没有登录信息。",
+			"body": "填写用户名和密码，然后访问一次来验证。"
+		},
+		"ready": {
+			"title": "已添加 {{site}}。",
+			"body": "现在访问一次，验证登录并读取数据。"
+		},
+		"visiting": {
+			"title": "正在登录 {{site}}…",
+			"body": "可能需要一分钟。如果站点要求验证码或两步验证码，问题会出现在你的收件箱里。"
+		},
+		"question": {
+			"title": "{{site}} 要求输入验证码或两步验证码。",
+			"body": "请在 30 分钟内到收件箱回答，登录才能完成。"
+		},
+		"refused": {
+			"title": "无法登录 {{site}}。"
+		},
+		"done": {
+			"title": "已登录 {{site}}。数据在下方。",
+			"off": "现在还没有每天要做的事：每天访问、签到和搜索都还关着。"
+		},
+		"visit": "立即访问",
+		"later": "稍后",
+		"editLogin": "编辑登录信息",
+		"openQuestion": "打开问题",
+		"notStarted": "无法开始访问"
+	}
+}

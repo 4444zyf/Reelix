@@ -217,6 +217,14 @@ test("the screen bridge translates messages and validates navigation and actions
 	frame.go("tracker.example", { title: "<Details>", replace: true });
 	assert.throws(() => frame.actions([{ id: "bad", label: "Bad", open: "/elsewhere" }]), /Invalid screen actions/);
 	frame.actions([{ id: "visit", label: "Visit", primary: true }, { id: "question", label: "Question", open: "inbox" }]);
+	// The set-up is Reelix's to open: the screen names at most an entry and a part of it, in its own safe words.
+	for (const invalid of ["", "site/one", "a b", "x".repeat(81), 7]) {
+		assert.throws(() => frame.setup(invalid), /Invalid set-up/);
+		assert.throws(() => frame.setup("site", invalid), /Invalid set-up/);
+	}
+	frame.setup();
+	frame.setup("abc123", "login");
+	assert.deepEqual(JSON.parse(JSON.stringify(sent.splice(-2))), [{ reelix: 1, type: "setup" }, { reelix: 1, type: "setup", entry: "abc123", part: "login" }]);
 	assert.deepEqual(JSON.parse(JSON.stringify(sent)), [
 		{ reelix: 1, type: "ready" },
 		{ reelix: 1, type: "go", path: "tracker.example", title: "<Details>", replace: true },

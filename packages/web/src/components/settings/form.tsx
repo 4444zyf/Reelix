@@ -284,9 +284,10 @@ export function getPath(obj: unknown, path: string): unknown {
 
 /**
  * A secret as a field of its form. `value`: undefined, unchanged; a string, the new value; null, remove it on save.
- * A stored one shows masked with "Saved" and Replace; Remove is under its menu.
+ * A stored one shows masked with "Saved" and Replace; Remove is under its menu. `visible`: shown while it is typed
+ * (a username, where a typing mistake costs more than a glance does); a stored one is masked all the same.
  */
-export function SecretInput({ id, set, value, onChange, required }: { id: string; set: boolean; value: string | null | undefined; onChange: (v: string | null | undefined) => void; required?: boolean }) {
+export function SecretInput({ id, set, value, onChange, required, visible }: { id: string; set: boolean; value: string | null | undefined; onChange: (v: string | null | undefined) => void; required?: boolean; visible?: boolean }) {
 	const { t } = useTranslation("settings");
 	if (value === null)
 		return (
@@ -314,7 +315,7 @@ export function SecretInput({ id, set, value, onChange, required }: { id: string
 		);
 	return (
 		<div className="flex gap-2">
-			<Input id={id} type="password" autoComplete="new-password" value={value ?? ""} onChange={(e) => onChange(e.target.value || (set ? "" : undefined))} placeholder={set ? t("form.secretNew") : required ? t("form.secretNeeded") : undefined} />
+			<Input id={id} type={visible ? "text" : "password"} autoComplete={visible ? "off" : "new-password"} autoCapitalize="none" spellCheck={false} value={value ?? ""} onChange={(e) => onChange(e.target.value || (set ? "" : undefined))} placeholder={set ? t("form.secretNew") : required ? t("form.secretNeeded") : undefined} />
 			{set && (
 				<Button type="button" variant="ghost" className="shrink-0" onClick={() => onChange(undefined)}>
 					{t("form.cancel")}

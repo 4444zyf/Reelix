@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Puzzle, Settings } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Empty, ErrorState, Spinner } from "../components/common/States";
+import { TrackerSites } from "../components/trackers/TrackerSites";
 import { Button } from "../components/ui/button";
 import { ApiError, endpoints } from "../lib/api";
 import { onPluginScreenChanged } from "../lib/events";
@@ -34,9 +35,27 @@ function validActions(list: unknown): Action[] | undefined {
 	}
 	return out;
 }
+/** The entry and the part a screen names when it asks for the plugin's set-up (docs/plugin-pages.md §1.3): its own short words. */
+const NAMED = /^[A-Za-z0-9._~-]{1,80}$/;
+const named = (v: unknown): v is string | undefined => v === undefined || (typeof v === "string" && NAMED.test(v));
+
+/** The screen asked for the plugin's set-up; `at` tells one asking from the next. */
+export type SetupAsked = { entry?: string; part?: string; at: number };
+/** What Reelix draws itself around a frame: header buttons before and after the screen's own, and a band above the frame. */
+export type AroundFrame = { before?: ReactNode; after?: ReactNode; above?: ReactNode };
+/**
+ * A plugin's set-up drawn by Reelix on the plugin's page, around the frame and as the owner, because a screen can
+ * never hold a secret. It is given the page shown and what the screen asked for, tells the frame to read again with
+ * `changed`, and renders the page through `children`.
+ */
+export type OwnSetup = (props: { path: string; asked?: SetupAsked; changed: () => void; children: (around: AroundFrame) => ReactNode }) => ReactNode;
+/** The built-in plugins whose set-up is on their page; every other plugin's is its card in Settings. */
+const OWN_SETUP: Record<string, OwnSetup> = { sites: TrackerSites };
+
 /** "/hdsky.me/" and "hdsky.me" are the same page; "" is the screen's first page. */
 const tidy = (p: string) => p.replace(/^\/+|\/+$/g, "");
 const pageHref = (plugin: string, p: string) => `/plugins/${encodeURIComponent(plugin)}${p ? `/${p}` : ""}`;
+const settingsHref = (plugin: string) => `/settings/plugins#plugin-${encodeURIComponent(plugin)}`;
 
 /** Titles the screen gave its pages, by plugin and path, so a crumb keeps its name after the owner went elsewhere. */
 const titles = new Map<string, string>();
@@ -48,7 +67,7 @@ const AWAY_MS = 60_000;
  * A plugin's own screen (docs/plugins.md §16, docs/plugin-pages.md). Its document runs in a frame sandboxed to
  * scripts only: no origin of its own, so no cookies and no calls to /api with the owner's session, no forms, no
  * pop-ups, no navigating this page. It talks to Reelix only through a message port this page hands to the frame's
- * first document when it says `ready`, before the frame has finished loading; this page runs the plugin's own
+ * first document when it says `ready`; this page runs the plugin's own
  * operations for it, as the plugin, and sends it the language, the theme and the page it shows. If the frame loads
  * again (it navigated somewhere), the port is closed: the new document never gets one.
  *
@@ -64,6 +83,8 @@ export function PluginScreen() {
 	const frame = useRef<HTMLIFrameElement | null>(null);
 	const bridge = useRef<Bridge>({ loads: 0, closed: false });
 	const [actions, setActions] = useState<Action[]>([]);
+	const [asked, setAsked] = useState<SetupAsked>();
+	const Own = Object.hasOwn(OWN_SETUP, id) ? OWN_SETUP[id] : undefined;
 	// Loaded once per language: a refetch would load the frame again and lose what the screen shows.
 	const { data, dataUpdatedAt, error, isLoading, refetch } = useQuery({ queryKey: ["plugin-screen", id, i18n.language], queryFn: () => endpoints.pluginScreen(id, i18n.language), staleTime: Infinity, refetchOnWindowFocus: false });
 	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins, staleTime: 30_000 });
@@ -111,8 +132,10 @@ export function PluginScreen() {
 		const onMessage = (e: MessageEvent) => {
 			const win = frame.current?.contentWindow;
 			const b = bridge.current;
-			// Only the first document of this screen's frame, sandboxed (origin "null"), and only once, before it has loaded.
-			if (!win || e.source !== win || e.origin !== "null" || b.port || b.closed || b.loads > 0) return;
+			// Only the first document of this screen's frame, sandboxed (origin "null"), and only once. Its bridge says
+			// `ready` before any of the plugin's code runs, so that message is the frame's first; Safari delivers it
+			// after the frame's first load event, so one load may have been counted, and a second closes the bridge.
+			if (!win || e.source !== win || e.origin !== "null" || b.port || b.closed) return;
 			const m = e.data as { reelix?: unknown; type?: unknown } | null;
 			if (!m || m.reelix !== 1 || m.type !== "ready") return;
 			const { port1, port2 } = new MessageChannel();
@@ -131,6 +154,10 @@ export function PluginScreen() {
 				} else if (r.type === "actions") {
 					const list = validActions(r.actions);
 					if (list) setActions(list);
+				} else if (r.type === "setup") {
+					if (!named(r.entry) || !named(r.part)) return;
+					if (Own) setAsked((old) => ({ entry: r.entry as string | undefined, part: r.part as string | undefined, at: (old?.at ?? 0) + 1 }));
+					else navigate(settingsHref(id));
 				} else if (r.type === "run" && typeof r.id === "number") {
 					try {
 						const out = await endpoints.runScreenOperation(id, String(r.operation), r.input ?? {});
@@ -146,7 +173,7 @@ export function PluginScreen() {
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
-	}, [id, context, navigate]);
+	}, [id, context, navigate, Own]);
 
 	// The theme or the language changed: the screen follows.
 	useEffect(() => {
@@ -202,7 +229,7 @@ export function PluginScreen() {
 	const current = crumbs.at(-1)!;
 	const parent = crumbs.at(-2);
 
-	return (
+	const page = (around: AroundFrame) => (
 		<div className="flex h-full flex-col">
 			<header className="flex shrink-0 flex-wrap items-start justify-between gap-3 px-4 py-3 md:px-6 md:py-5">
 				<div className="flex min-w-0 flex-[1_1_14rem] items-start gap-2">
@@ -229,21 +256,24 @@ export function PluginScreen() {
 						<h1 className="display line-clamp-2 break-words text-2xl md:text-3xl">{current.title}</h1>
 					</div>
 				</div>
-				<div className="flex shrink-0 items-center gap-2">
+				<div className="flex max-w-full flex-wrap items-center gap-2">
+					{around.before}
 					{actions.map((a) => (
 						<Button key={a.id} variant={a.primary ? "default" : "outline"} disabled={a.busy} onClick={() => (a.open ? navigate("/inbox") : bridge.current.port?.postMessage({ reelix: 1, type: "action", id: a.id }))}>
 							{a.busy && <Spinner />}
 							{a.label}
 						</Button>
 					))}
+					{around.after}
 					<Button asChild variant="ghost" size="icon">
-						<Link to={`/settings/plugins#plugin-${encodeURIComponent(id)}`} aria-label={t("pluginSettings", { name })} title={t("pluginSettings", { name })}>
+						<Link to={settingsHref(id)} aria-label={t("pluginSettings", { name })} title={t("pluginSettings", { name })}>
 							<Settings />
 						</Link>
 					</Button>
 				</div>
 			</header>
-			<div className={cn("min-h-0 flex-1 px-4 pb-4 md:px-6 md:pb-6", isLoading && "flex items-start")}>
+			<div className={cn("flex min-h-0 flex-1 flex-col px-4 pb-4 md:px-6 md:pb-6", isLoading && "items-start")}>
+				{around.above}
 				{isLoading ? (
 					<Spinner />
 				) : error instanceof ApiError && error.status === 404 ? (
@@ -256,9 +286,18 @@ export function PluginScreen() {
 				) : error || !data ? (
 					<ErrorState error={error ?? new Error(t("screenFailed", { name }))} onRetry={() => refetch()} />
 				) : (
-					<iframe key={dataUpdatedAt} ref={mount} onLoad={loaded} title={t("screenTitle", { title: data.title, name })} sandbox="allow-scripts" srcDoc={data.html} referrerPolicy="no-referrer" className="h-full w-full rounded-lg" data-testid="plugin-screen" />
+					<iframe key={dataUpdatedAt} ref={mount} onLoad={loaded} title={t("screenTitle", { title: data.title, name })} sandbox="allow-scripts" srcDoc={data.html} referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 rounded-lg" data-testid="plugin-screen" />
 				)}
 			</div>
 		</div>
+	);
+	// The frame reads again when Reelix's own form changed what it shows.
+	const changed = () => bridge.current.port?.postMessage({ reelix: 1, type: "changed" });
+	return Own ? (
+		<Own path={path} asked={asked} changed={changed}>
+			{page}
+		</Own>
+	) : (
+		page({})
 	);
 }

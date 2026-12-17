@@ -728,7 +728,7 @@ test("Settings, generic writes, and chat reject new duplicate tracker origins", 
 	}
 });
 
-test("duplicate rows in existing YAML require repair in Settings, preserving the selected login", async () => {
+test("duplicate rows in existing YAML are repaired by saving the list without one, preserving the kept row's login", async () => {
 	const root = mkdtempSync(join(tmpdir(), "reelix-sites-duplicates-"));
 	const app = new Reelix(root);
 	const second = { url: "https://one.example/" };
@@ -740,8 +740,10 @@ test("duplicate rows in existing YAML require repair in Settings, preserving the
 		try {
 			const actor = "owner:web";
 			const { output } = await runOperation(app, "sites.status", {}, { actor });
-			const status = (output as { sites: { id: string; problem: { code: string } }[] }).sites;
+			const status = (output as { sites: { id: string; n: number; problem: { code: string } }[] }).sites;
 			assert.equal(new Set(status.map(({ id }) => id)).size, 2);
+			// Each row says where it is in the list: the page's own form removes the extra one by that (docs/plugin-pages.md §2.7).
+			assert.deepEqual(status.map(({ n }) => n), [0, 1]);
 			assert.deepEqual(status.map(({ problem }) => problem.code), ["duplicate", "duplicate"]);
 			for (const site of ["https://one.example", "1", status[1]!.id]) {
 				await assert.rejects(runOperation(app, "sites.remove", { site }, { actor }), { code: "ambiguous_site" });

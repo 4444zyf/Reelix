@@ -20,6 +20,7 @@ export const SCREEN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style
  *
  * The root page is `/plugins/<id>` and has an empty `path`. Subpages use `/plugins/<id>/<path>`. Read `path` or subscribe with `onPath(fn)`. Call `go(path, { title, replace? })` to navigate in the same frame and name the breadcrumb; `go` to the current path with a title only names it. Paths have at most 200 characters from `[A-Za-z0-9._~/-]`. Dot segments and a leading `//` are invalid. Titles are plain text and have at most 120 characters.
  * Call `actions([{ id, label, primary?, busy?, open? }])` to set up to two header buttons. Labels are plain text and have at most 60 characters. Subscribe with `onAction(fn)` to receive the pressed button's ID. The optional `open: "inbox"` tells Reelix to open its Inbox. Subscribe with `onChanged(fn)` to refresh data after a plugin change.
+ * Call `setup(entry?, part?)` to have Reelix open the plugin's set-up, which a screen cannot draw: its card in Settings, or Reelix's own form over the page where it has one (docs/plugin-pages.md §1.3). `entry` and `part` are the plugin's own names, at most 80 characters from `[A-Za-z0-9._~-]`. Nothing is answered.
  * `t(key, values?)` reads the plugin's `screen.*` messages for the current language, with English fallback. It substitutes `{name}` and `{{name}}` placeholders. A numeric `count` selects a plural suffix such as `_one` or `_other`. It returns the key if the message is missing.
  * With kit 1, `format` supplies `bytes(n)`, `number(n)`, `ratio(n)`, `ago(iso)`, and `date(iso)`. `spark(el, numbers)` draws a small chart.
  *
@@ -39,6 +40,7 @@ const BRIDGE = `((messages, lang, tags) => {
 	const flag = (value) => value === undefined || typeof value === "boolean";
 	const validAction = (action) => action && typeof action === "object" && typeof action.id === "string" && action.id.length > 0 && action.id.length <= 80 &&
 		!/[^A-Za-z0-9._~-]/.test(action.id) && text(action.label, 60) && flag(action.primary) && flag(action.busy) && (action.open === undefined || action.open === "inbox");
+	const named = (value) => value === undefined || (typeof value === "string" && value.length > 0 && value.length <= 80 && !/[^A-Za-z0-9._~-]/.test(value));
 	let path = "";
 	const state = { lang, theme: {}, scheme: "dark" };
 	let port;
@@ -100,6 +102,10 @@ const BRIDGE = `((messages, lang, tags) => {
 				send({ reelix: 1, type: "actions", actions: list.map(({ id, label, primary, busy, open }) => ({ id, label, primary, busy, ...(open === "inbox" ? { open } : {}) })) });
 			},
 			onAction(fn) { actions.add(fn); },
+			setup(entry, part) {
+				if (!named(entry) || !named(part)) throw new TypeError("Invalid set-up entry or part");
+				send({ reelix: 1, type: "setup", entry, part });
+			},
 			onChanged(fn) { changes.add(fn); },
 			t(key, values) {
 				const pick = (lang) => {

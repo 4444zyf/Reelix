@@ -128,7 +128,7 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 				search: Type.Boolean({ default: false }),
 				inactive_days: Type.Number({ ...inactiveDays(), default: 0 }),
 			}),
-			{ default: [], [SETTINGS.required]: true },
+			{ default: [], [SETTINGS.required]: true, [SETTINGS.onPage]: true },
 		),
 	}),
 	async activate(ctx, settings) {
@@ -467,6 +467,8 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 
 			return {
 				site: hostOf(site.origin),
+				// Where the site is in the settings' list, for Reelix's own form on the page (docs/plugin-pages.md §2.7).
+				n: site.n,
 				id: duplicate ? siteId(`${site.origin}#${site.n}`) : site.id,
 				url: site.origin,
 				engine: site.engine === "auto" ? s.engine : site.engine,
@@ -518,7 +520,7 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 						const figures = [st.uploaded !== undefined && `up ${size(st.uploaded)}`, st.downloaded !== undefined && `down ${size(st.downloaded)}`, st.ratio !== undefined && `ratio ${st.ratio}`, st.bonus !== undefined && `bonus ${st.bonus}`, st.hnr !== undefined && `H&R ${st.hnr}`, st.messages && `${st.messages} unread messages`, st.warned && "WARNED"].filter(Boolean).join(", ");
 						return `${s.site} (${s.engine ?? "engine not known yet"}): ${figures || "no figures yet"}; last visit ${s.lastVisit?.slice(0, 16) ?? "never"}${s.lastCheckin ? `, last check-in ${s.lastCheckin.slice(0, 16)}` : ""}${s.daysLeft !== undefined ? `, ${s.daysLeft} days before the inactivity limit` : ""}${s.problem ? `; PROBLEM: ${s.problem.text}` : ""}; ${s.search ? t("status.search_on") : t("status.search_off")}${s.search && s.lastSearch ? `, ${t(s.lastSearch.ok ? "status.search_ok" : `status.${s.lastSearch.problem}`)} (${s.lastSearch.at.slice(0, 16)})` : ""}${plan}`;
 					})
-					.join("\n") || "No tracker sites are set up (Settings → Services → Tracker accounts).",
+					.join("\n") || "No tracker sites are set up. Add one with sites.add, or the owner adds one on the Tracker accounts page (Add site).",
 		});
 
 		await ctx.operation({

@@ -1,0 +1,79 @@
+{
+	"addSite": "Add site",
+	"edit": "Edit",
+	"more": "More actions for {{site}}",
+	"removeSite": "Remove site…",
+	"form": {
+		"addTitle": "Add a tracker site",
+		"addDescription": "Reelix signs in to it in a browser profile of the site's own, and only when the session has expired.",
+		"editTitle": "Edit {{site}}",
+		"editDescription": "Changes take effect when you save.",
+		"address": {
+			"invalid": "Enter the site's address, for example https://hdsky.me.",
+			"extra": "Enter only the site's address, with no page and no login in it, for example https://hdsky.me.",
+			"duplicate": "{{site}} is already among your tracker accounts.",
+			"open": "Open {{site}}"
+		},
+		"login": "Login",
+		"loginLater": "You can add the login later: until then the site is listed as needing it.",
+		"moved": "The address now names another site. The saved login for {{site}} is removed when you save. Enter the login for the new address.",
+		"may": "What Reelix may do",
+		"rules": "Some sites forbid automation: following each site's rules is up to you.",
+		"startOff": "A new site starts with all three off.",
+		"more": "More options",
+		"totpHelp": "The set-up key behind your authenticator's QR code. Without it, Reelix asks you for each code in the Inbox.",
+		"found": "Found: {{engine}}.",
+		"removeTitle": "Remove this site",
+		"removeHelp": "Deletes its saved login, its figures and its browser profile.",
+		"reload": "Reload",
+		"saved": "{{site}} saved"
+	},
+	"leave": {
+		"title": "Discard unsaved changes?",
+		"add": "The new site has not been saved yet.",
+		"edit": "Your changes to {{site}} have not been saved yet.",
+		"confirm": "Discard changes"
+	},
+	"remove": {
+		"title": "Remove {{site}}?",
+		"intro": "This removes {{site}} from Reelix for good, together with:",
+		"extra": "This removes the extra entry for {{site}} and the login saved with it. The other entry for the same address keeps its figures and its browser profile.",
+		"login": "its saved login and 2FA secret",
+		"figures": "its figures and the 30 days of history",
+		"profile": "its browser profile and cookies",
+		"kept": "Your account on {{site}} itself is not touched.",
+		"confirm": "Remove site",
+		"done": "{{site}} removed",
+		"notRead": "The sites could not be read. Try again."
+	},
+	"first": {
+		"no_login": {
+			"title": "{{site}} was added. It has no login yet.",
+			"body": "Enter its username and password, then visit it once to check them."
+		},
+		"ready": {
+			"title": "{{site}} was added.",
+			"body": "Visit it once now to check the login and read the figures."
+		},
+		"visiting": {
+			"title": "Signing in to {{site}}…",
+			"body": "This can take a minute. If the site asks for a captcha or a 2FA code, the question comes to your Inbox."
+		},
+		"question": {
+			"title": "{{site}} asks for a captcha or a 2FA code.",
+			"body": "Answer in the Inbox within 30 minutes so that signing in can finish."
+		},
+		"refused": {
+			"title": "Could not sign in to {{site}}."
+		},
+		"done": {
+			"title": "Signed in to {{site}}. Its figures are below.",
+			"off": "Nothing is done daily yet: the daily visit, the check-in and search are still off."
+		},
+		"visit": "Visit now",
+		"later": "Later",
+		"editLogin": "Edit login",
+		"openQuestion": "Open the question",
+		"notStarted": "The visit could not start"
+	}
+}
