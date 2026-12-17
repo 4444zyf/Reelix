@@ -3,23 +3,23 @@
 	"description": "Keeps your private-tracker accounts alive: a daily visit, check-in and the account's figures, with warnings before something goes wrong.",
 	"settings": {
 		"sites": "Sites",
-		"sites_help": "Each site with your account on it. Reelix signs in with it in a browser profile of the site's own, only when the session has expired.",
-		"sites.url": "Address",
-		"sites.url_help": "The site's address, for example https://hdsky.me",
+		"sites_help": "The sites with your account on them. They are added, edited and removed on the Tracker accounts page, with their login and what Reelix may do on each.",
+		"sites.url": "Site address",
+		"sites.url_help": "The site's own address, with nothing after it, for example https://hdsky.me",
 		"sites.engine": "Site software",
-		"sites.engine_help": "Found by itself; change it only if it was found wrong.",
-		"sites.engine_auto": "Find out",
+		"sites.engine_help": "Found by itself on the first visit; change it only if it was found wrong.",
+		"sites.engine_auto": "Find out automatically",
 		"sites.engine_nexusphp": "NexusPHP",
 		"sites.engine_mteam": "M-Team",
 		"sites.engine_other": "Other (the assistant signs in)",
 		"sites.visit": "Visit daily",
-		"sites.visit_help": "Keeps the account active. Some sites forbid automated visits: following the site's rules is up to you.",
+		"sites.visit_help": "Opens the site once a day to keep the account active and read its figures.",
 		"sites.checkin": "Check in daily",
-		"sites.checkin_help": "Earns the daily bonus where the site has a check-in. Some sites forbid automated check-ins.",
+		"sites.checkin_help": "Uses the site's daily check-in for its bonus points, where the site has one.",
 		"sites.inactive_days": "Deletes inactive accounts after (days)",
 		"sites.inactive_days_help": "From the site's rules; 0 if you do not know. Reelix warns a week before.",
 		"sites.search": "Search this site",
-		"sites.search_help": "Use this account to find and download releases. Check whether the site allows automated searches."
+		"sites.search_help": "Uses this account to find and download releases, next to Jackett."
 	},
 	"secrets": {
 		"username": "Username",
@@ -51,10 +51,10 @@
 		"messages_body": "Read them on the site.",
 		"inactive_one": "{{site}}: {{count}} day before the inactivity limit",
 		"inactive_other": "{{site}}: {{count}} days before the inactivity limit",
-		"inactive_body": "No visit has worked lately. Check the site's card in Settings → Connections → Tracker accounts."
+		"inactive_body": "No visit has worked lately. Open the site on the Tracker accounts page."
 	},
 	"problem": {
-		"duplicate": "Each tracker origin can appear only once. Remove the duplicate in Settings → Services → Tracker accounts.",
+		"duplicate": "Each tracker address can appear only once. Remove the extra one on its page.",
 		"credentials": "The site refused the username, the password or the code.",
 		"no_answer": "The site asked for a code or a captcha and no answer came in time; Reelix tries again at the next visit.",
 		"steps": "The sign-in steps did not work, and the assistant could not sign in either.",
@@ -85,6 +85,9 @@
 		"visit_all": "Visit all now",
 		"visit_now": "Visit now",
 		"see_site": "See the site's page",
+		"add_site": "Add a site",
+		"edit": "Edit",
+		"edit_login": "Edit login",
 		"open_site": "Open {{site}}",
 		"summary": {
 			"sites_one": "{{count}} site",
@@ -116,11 +119,11 @@
 			"inactive_other": "{{count}} days before the site's inactivity limit."
 		},
 		"advice": {
-			"credentials": "Check the username, the password and the 2FA secret in the plugin's settings (the gear above), then visit again.",
+			"credentials": "Check the username, the password and the 2FA secret with Edit login, then visit again.",
 			"no_answer": "The question waits in the Inbox: answer it there when the next visit asks, or press Visit now and answer in time.",
 			"steps": "The site's sign-in page may have changed. Visit again; if it keeps failing, the steps need fixing.",
 			"error": "Visit again; if it keeps failing, look at the plugin's checks in its settings.",
-			"no_login": "Add the username and password in Settings or through the secret prompt, then select Visit now."
+			"no_login": "Enter the username and password with Edit login, or in chat through the secret field, then select Visit now."
 		},
 		"ratio": "Ratio",
 		"ratio_word": "ratio",
@@ -147,7 +150,7 @@
 		"change_hint": "Change over the days kept",
 		"empty": {
 			"title": "No tracker site is set up",
-			"body": "Add a site with your account on it in the plugin's settings: the gear above."
+			"body": "Add a private-tracker site with your account on it: Reelix keeps the account active, checks in and watches its figures."
 		},
 		"not_found": {
 			"title": "No site {{site}}",
@@ -158,7 +161,7 @@
 		"figures_title": "Figures",
 		"since": "Change since {{date}}",
 		"account_title": "Account",
-		"switches_hint": "Change these switches in Settings or in chat.",
+		"switches_hint": "Change the switches, the login and the address with Edit, or in chat.",
 		"state_label": "State",
 		"engine": "Site software",
 		"user_class": "User class",

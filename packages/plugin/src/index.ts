@@ -146,6 +146,8 @@ export const SETTINGS = {
 	required: "x-reelix-required",
 	/** On a field: rarely needed (another address for a site, a program's path); Settings shows it under Advanced. */
 	advanced: "x-reelix-advanced",
+	/** On a field: it is set on the plugin's own screen (a list the screen adds to). Settings shows a button to the screen in its place. */
+	onPage: "x-reelix-on-page",
 } as const;
 
 /** A secret in `uses.secrets` with what Settings needs to know about it. `origin`: the setting holding the address it is sent to; a new origin there clears it. */

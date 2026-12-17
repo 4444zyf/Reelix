@@ -12,6 +12,7 @@ Related: [plugins.md](plugins.md) §11 (trust) and §16 phase 8 (screens), [plug
 - Plugin screens have breadcrumbs, subpages, header actions, a component kit, badges, and live refresh. Tracker accounts is a native screen in the main list (§1.5 and §2.1), with an overview and one page per tracker.
 - Tracker operations add, edit, and remove sites in chat. The browser keeps tracker sessions in separate profiles. The tracker indexer searches and fetches torrents alongside Jackett.
 - Tests cover the screen bridge, settings recovery, chat credentials, restart timing, browser profiles, search completion, and daily history. The bridge validates and forwards `open: "inbox"`, and the web client opens its own Inbox for such a button.
+- Since 2026-12-15 the sites are added, edited and removed on the Tracker accounts page itself, in a form Reelix draws around the frame (§2.7). The list of sites is gone from Settings. Chat adds and changes sites as before (§2.5).
 
 ## What existed before this change
 
@@ -71,6 +72,7 @@ Tracker accounts  ›  hdsky.me                 [ Visit now ]
 - **The breadcrumb.** "Plugins" opens Settings → Plugins; a screen in the main list (§1.5) has no "Plugins" crumb and starts at its own title, like Reelix's own screens. The plugin's title opens the screen's first page. Each further crumb is a page the screen named with `reelix.go(path, { title })`, at most three deep. On a phone only the last crumb shows, with a Back arrow.
 - **Up to two buttons** appear on the right. The screen sets them with `reelix.actions([{ id, label, primary?, busy?, open? }])`. The screen handles ordinary button IDs with `reelix.onAction(fn)`. The bridge accepts only `"inbox"` as an explicit `open` destination.
 - **A link to the plugin's settings** (a gear) is always there. It opens the plugin's card in Settings; the screen cannot change where it leads.
+- **Set-up.** `reelix.setup(entry?, part?)` asks Reelix to open the plugin's set-up: the form with its settings and secrets, which a screen can never draw itself (§1.7). `entry` names one entry of it and `part` one part of that entry's form; both are the plugin's own words, at most 80 letters, digits, `.`, `-`, `_` and `~`. For a plugin whose set-up Reelix draws on the page (Tracker accounts, §2.7) the form opens over the page; for every other plugin Reelix opens the plugin's card in Settings, as the gear does. The screen learns nothing from it: no answer comes back, and what was saved reaches it as `onChanged` like any other change.
 
 Titles and labels are plain text. Reelix shows them as text, never as HTML.
 
@@ -168,7 +170,7 @@ A tile is small enough that six fit on a laptop screen without scrolling and two
 - **Order** in each part: sites that need the owner first, then warnings, then by name.
 - **Colour:** the ratio turns to the warning colour under 1.0 and to the destructive colour under 0.5, the level that sites.md warns at. H&R above 0 is in the destructive colour. Nothing is told by colour alone: the badge says it in a word.
 - **A click** on a card opens the site's page. **Visit now** is on each card.
-- **No site set up:** the kit's empty state, with a button to the plugin's settings.
+- **No site set up:** the kit's empty state, with the button **Add a site** (§2.7). The header then has **Add site** as its main button and no **Visit all now**.
 - **A refused visit** (Visit now, Visit all now) is a card on top, "The visit could not start" with the reason, until the owner dismisses it or starts another visit. It is kept apart from reading the status, so the refresh that follows does not hide it and the buttons come back.
 - Passwords, 2FA secrets and anything of the account besides these figures are never sent to the screen.
 
@@ -177,7 +179,7 @@ A tile is small enough that six fit on a laptop screen without scrolling and two
 `/plugins/sites/<site-id>` uses the route-safe `id` from `sites.status`. The breadcrumb shows the host, including an explicit port. The header has **Visit now** and declares **Open the question** while an Inbox question is open.
 
 - The same figures, larger, each with its line over the 30 days kept (ratio, upload, download, bonus, seeding).
-- User class; last visit, last sign-in, last check-in; the three switches ("visit", "check in", "search") as they are set (read only: they are changed in settings or in chat), and whether the last search worked.
+- User class; last visit, last sign-in, last check-in; the three switches ("visit", "check in", "search") as they are set, with **Edit** beside the heading (§2.7; they are also changed in chat), and whether the last search worked.
 - What is wrong, in full, and what to do about it: "Signing in failed: the site asked for a 2FA code and nobody answered. Open the question in the Inbox."
 - The last 30 days as a table: date, visited, checked in, ratio.
 
@@ -201,7 +203,7 @@ Asked by the owner on 2026-12-06: "make sure that the sites maintaining could be
 
 - **Logins never enter the conversation.** After `sites.add`, the assistant asks for the username, the password and, if the owner wants, the 2FA secret with `ask kind=secret` under the site's own names (the origin-bound keys returned by `sites.add` for username, password and TOTP). The owner types them into the secret field; the model never sees them. A site with no login is listed as "Needs you: no login yet".
 - **The address cannot be changed from chat**, because the stored password goes wherever the address points. To move a site, the assistant removes it and adds the new address, and the owner enters the login again. An origin change in Settings clears the saved login. Enter the login for the new origin in the secret fields. A generic config write clears credentials at any index whose origin changes. Settings remaps keep credentials only for the same origin.
-- **Where they run.** The three operations are reached through the generic `reelix` tool, not as typed tools, so the plugin's typed tools stay `status` and `visit`. The tracker-accounts page does not offer them; the page shows, the settings card sets up, and chat does both.
+- **Where they run.** The three operations are reached through the generic `reelix` tool, not as typed tools, so the plugin's typed tools stay `status` and `visit`. The frame of the Tracker accounts page cannot run them (the registry refuses a plugin every `admin` operation). Since 2026-12-15 Reelix's own form on that page does the same work as the owner (§2.7), so a site can be added, changed and removed in chat and on the page, and no longer in Settings.
 - **What Reelix gains for it.** A plugin cannot change its own settings today. It gets `ctx.settings.update(fn)`: the plugin is handed a copy of its settings, returns the new ones, and Reelix checks them against the schema, keeps each list entry's secrets by the entry's former index (the web form submits `origins` with the settings revision it loaded), saves settings and remapped secrets through a private recovery file, records the change in the ledger under the actor who ran the operation, and gives in-flight operations up to 10 seconds to settle before aborting and disposing of the old activation. The active replacement notifies open screens. Only the plugin's own settings; never another plugin's, never a secret.
 - **Recovery.** Reelix journals a combined settings and credential write in a file readable only by Reelix’s user. At startup it finishes any pending write before loading either file. Credentials retain their numbered names in `secrets.yaml`.
 - **Every change is in Activity** as the operation that made it, with who asked (the owner in chat, in Telegram, or at the terminal).
@@ -210,6 +212,58 @@ Asked by the owner on 2026-12-06: "make sure that the sites maintaining could be
 ### 2.6 Improving accounts
 
 Downloading to raise the ratio, choosing free torrents and managing seeding time against H&R are designed in [tracker-strategy.md](tracker-strategy.md). On this page: the overview's line "Improving N accounts · M torrents · used of budget" with **Stop**, and a site's section "Improving this account" (the goal, the rule card with its quotes and the switch as they stand, Plan now, the open plan as a button to the Inbox, the torrents held). A site the tripwire stopped is among "Needs you". Setting the goal, reading and confirming the rule card, the site's switch, the limits, Stop with "also pause seeding", Resume and removal by hand are in Settings → Services → Improving accounts: a page runs its plugin's operations as the plugin, and the registry refuses a plugin every `admin` operation, so the owner's controls are in the web app itself, which runs them as the owner.
+
+### 2.7 Adding, editing and removing sites on the page
+
+Asked by the owner on 2026-12-15: "Tracker account add sites shall be moved from settings to the tracker account page", and, of chat, "I need it could be added by chat" (that stays as §2.5 has it). The interface was designed by Gemini 4 Neon at the owner's wish, instead of Stitch, and agreed the same day; the decisions are rows 10 to 14 at the end.
+
+**Who draws it.** The page is a frame that a password must never enter (§1.7). So the form, the confirmations and the banner below are Reelix's own, drawn around the frame by the web app and run as the owner. The screen only asks for them, with `reelix.setup` (§1.3). Nothing typed into the form reaches the frame or the model.
+
+**Ways in.**
+
+| To | Where | Control |
+| --- | --- | --- |
+| Add a site | The overview's header | **Add site**; the main button while there is no site, beside **Visit all now** after that |
+| Add a site | The empty state, in the frame | **Add a site** |
+| Edit a site | Its page's header, and the heading "Account" on its page | **Edit** |
+| Fix a login | A site's card and its "What is wrong" card, when signing in was refused or it has no login yet | **Edit login**, which opens the form at the login |
+| Remove a site | The **⋯** menu in its page's header, and the end of the Edit form | **Remove site…** |
+
+**The form** is a side sheet: it slides in from the right on a laptop, so the site's card stays in view beside it, and fills the screen on a phone. One form, one Save, with Discard, at the foot of the sheet (docs/settings.md, "Forms and saving").
+
+| Field | Notes |
+| --- | --- |
+| Site address | Needed. `https://hdsky.me`: the site's own address with no path, no query and no login in it; a lone `/` at the end is dropped, and an address typed without `https://` gets it. Refused with a sentence under the field when it is not an address, when it carries more than the address, or when a site with this address exists already (with **Open** to that site's page). |
+| Username, password | Under "Login". Not needed to save: a site without them is listed as "Needs you: no login yet". The username shows while it is typed. Once saved, neither is shown again: "Saved", with Replace and Remove. |
+| Visit daily, Check in daily, Search this site | Under "What Reelix may do", all off for a new site, below the line that the site's rules are the owner's to follow. |
+| 2FA secret, site software, "deletes inactive accounts after (days)" | Under **More options**, closed for a new site; open in Edit when any of them is set, or when one of them was refused. The site software says what Reelix found ("Found: NexusPHP") once a visit has found it. |
+
+- **Save** sends the site, its login and where each entry was before in one `plugin.configure`, with the revision the form was opened at; the plugin starts again once. When the settings changed meanwhile, the sheet says so and offers **Reload**.
+- **In Edit, an address that names another site** shows the login as unset at once, says that the saved login goes on Save, and drops whatever was typed for the old address. Changing it back before Save restores "Saved". The server drops the saved login on such a change whatever the page does (§2.5).
+- **Leaving with unsaved changes** (the cross, Escape, a click beside the sheet) asks "Discard unsaved changes?" first. The form's own Discard does not ask twice.
+
+**After a new site is saved** the sheet closes, the site's page opens, and a banner of Reelix's own stands above the frame on that site's page until the owner dismisses it. It is still there after a trip to the Inbox, and is forgotten when the app is loaded again:
+
+| The site | The banner says | Buttons |
+| --- | --- | --- |
+| Has no login yet | It was added; it needs its username and password before a visit | **Edit login**, Later |
+| Has a login, not visited | It was added; visit once now to check the login and read the figures | **Visit now**, Later |
+| Is being visited | Signing in, which can take a minute; a captcha or 2FA question would come to the Inbox | |
+| Asked a question | The site asks for a captcha or a 2FA code; answer in the Inbox within 30 minutes | **Open the question** |
+| Refused the visit | Could not sign in, with the plugin's sentence for why | **Edit login**, Try again |
+| Was visited | Signed in, the figures are below; and, while all three switches are off, that nothing is done daily yet | **Edit** (only then), Dismiss |
+
+Reelix never visits a new site by itself: the first visit is the owner's press (decision 11), and it is the same `sites.visit` as every **Visit now**.
+
+**Removing** asks first, in a dialog that names what goes: the saved login and 2FA secret, the figures and the 30 days kept, and the site's browser profile with its cookies; and that the account on the site itself is untouched. It runs `sites.remove` as the owner, then opens the overview. A row that repeats another row's address (left by a hand edit of `config.yaml`) is taken out by saving the list without it instead: `sites.remove` cannot tell the two apart, and the dialog then says that only this entry and its login go, while the other keeps the figures and the profile. `sites.status` gives each site's place in the list (`n`) for this and for Edit.
+
+**What is left in Settings.** The setting `sites` is marked `SETTINGS.onPage` (`x-reelix-on-page`, docs/plugins.md §12.2): every generated form, in Settings → Services and in Settings → Plugins, shows in its place one line with a button to the plugin's page, and "needs setup" leads there too. The card Tracker accounts in Services keeps its state, that line, **Test connection** and how the plugin runs; it has no field and no Save. **Improving accounts** stays in Settings (§2.6), and so does the plugin's switch.
+
+**Built 2026-12-15, with these differences from the design.** The password field has no show-and-hide eye (Reelix's secret field has none; the username shows while typed). The Settings card does not count the sites. "Needed" marks a missing username or password in Edit only, since a new site may be saved without them. Removal is refused by the plugin while any tracker visit is running, and the dialog then shows the plugin's sentence.
+
+**Verified.** `npm run typecheck`, the web check with the locale check (12 namespaces), and `npm test`. Tests: the address rules, what Save sends, the repeated row and the banner's phases (`packages/web/test/tracker-site.test.ts`); `reelix.setup` in the bridge (`packages/server/test/plugin-screen.test.ts`); the screen's own buttons and its two header buttons (`plugins/sites/test/screen.test.ts`). In a browser, on a demo with two fake NexusPHP sites: a site added from the empty state and from the header; a word, a path and a repeated address refused; a wrong password ending in "Could not sign in" with Edit login, then the right one and the figures; a captcha question, to the Inbox and back with the banner still there; the switches and More options edited; the saved login shown as unset while the address named another site, and as saved again after; leaving with unsaved changes; a site removed from its Edit form; a hand-made repeated row removed; the Settings card and the plugin's panel with the button and no field; 360 px wide in English and Russian with nothing cut off.
+
+**Mock-ups** (made-up sites and figures): [the overview](mocks/tracker-sites/marquee-laptop-overview.png), [the form](mocks/tracker-sites/marquee-laptop-add-empty.png), [an address refused](mocks/tracker-sites/marquee-laptop-add-error.png), [just saved](mocks/tracker-sites/paper-laptop-first-visit.png), [a site's page](mocks/tracker-sites/paper-laptop-site-page.png), [removing](mocks/tracker-sites/marquee-laptop-remove-confirm.png), and on a phone [adding](mocks/tracker-sites/marquee-phone-add-empty.png) and [editing](mocks/tracker-sites/paper-phone-edit-saved.png). Not copied from them: the large owner picture in the sidebar, the oversized arrow in the breadcrumb, a show-and-hide eye in the password field (Reelix's secret field has none), and the count of sites on the Settings card.
 
 ## 3. Mock-ups
 
@@ -254,3 +308,8 @@ The owner took the recommendation for each.
 | 7 | A plugin's tab inside Reelix's own screens | **Later**, in its own document |
 | 8 | Can the sites be changed from chat (asked by the owner, 2026-12-06) | **Yes**, through `sites.add`, `sites.change` and `sites.remove` (§2.5); logins only through the secret field; the address never from chat |
 | 9 | May a plugin's screen sit in the main list (asked by the owner, 2026-12-06: "a native plugin, so the bar shows in the formal breadcrumb, not under Plugins") | **Yes for built-in plugins only**, by `"place": "main"`; first user Tracker accounts. Installed plugins still cannot; the owner still cannot pin |
+| 10 | Where a tracker site is added, edited and removed (asked by the owner, 2026-12-15) | **On the Tracker accounts page**, in Reelix's own form around the frame, and in chat; not in Settings (§2.7) |
+| 11 | The form's container: a side sheet, a centred dialog or a page of its own | **A side sheet**, full-screen on a phone |
+| 12 | After a new site is saved: visit at once, or wait | **Wait**: a banner offers Visit now; nothing opens the tracker until the owner presses it |
+| 13 | What stays in Settings → Services | **A small card**: state, the way to the page, Test connection; no site, no login, no Save |
+| 14 | May a site be saved on the page without its login | **Yes** (the owner's choice, against the designer's advice to require both): it shows as "Needs you: no login yet" |

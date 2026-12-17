@@ -114,8 +114,7 @@
 		"trackers": {
 			"title": "Comptes de trackers",
 			"what": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte.",
-			"unused": "Pas configuré. Ajoutez un site où vous avez un compte pour le garder actif.",
-			"openPage": "Voir les chiffres et les visites"
+			"unused": "Pas configuré. Ajoutez un site où vous avez un compte pour le garder actif."
 		}
 	},
 	"secrets": {
@@ -377,7 +376,8 @@
 		"notSaved": "{{id}} : réglages non enregistrés",
 		"addEntry": "Ajouter",
 		"removeEntry": "Retirer",
-		"loginForNewAddress": "L’adresse désigne maintenant un autre site : saisissez l’identifiant pour celui-ci. L’ancien est supprimé à l’enregistrement.",
+		"setUpOn": "Configurer sur {{page}}",
+		"setUpOnPage": "Configurer sur la page du plugin",
 		"buttonFailed": "{{label}} a échoué",
 		"trial": "Mode essai",
 		"trialHelp": "Ses hooks tournent et Reelix note ce qu’ils changeraient ; rien n’est appliqué. Son code tourne quand même, avec ses appels réseau.",

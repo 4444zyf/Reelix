@@ -114,8 +114,7 @@
 		"trackers": {
 			"title": "PT 账号",
 			"what": "维护你的 PT 站账号：每天访问、签到，并记录账号数据。",
-			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。",
-			"openPage": "查看数据和访问"
+			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。"
 		}
 	},
 	"secrets": {
@@ -368,7 +367,8 @@
 		"notSaved": "{{id}}：设置未保存",
 		"addEntry": "添加",
 		"removeEntry": "移除",
-		"loginForNewAddress": "地址已指向另一个站点：请为它输入登录信息。保存时会丢弃原来保存的登录。",
+		"setUpOn": "在“{{page}}”页面设置",
+		"setUpOnPage": "在插件页面设置",
 		"buttonFailed": "{{label}} 失败",
 		"trial": "试用模式",
 		"trialHelp": "它的钩子照常运行，Reelix 记录它们会做的改动，但什么也不应用。它的代码仍会运行，包括网络请求。",

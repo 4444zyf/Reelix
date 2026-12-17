@@ -23,15 +23,6 @@ export function freshDrafts(lengths: Record<string, number>): EntryDrafts {
 	};
 }
 
-/** The origin an address names, so `https://a.org/x` and `https://a.org` are the same site. */
-function originOf(address: unknown): string | undefined {
-	if (typeof address !== "string") return undefined;
-	try {
-		const url = new URL(address.trim());
-		if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
-	} catch {}
-}
-
 function withoutEntry(secrets: EntryDrafts["secrets"], list: string, uid: number) {
 	const prefix = `${list}#${uid}.`;
 	return Object.fromEntries(Object.entries(secrets).filter(([k]) => !k.startsWith(prefix)));
@@ -46,32 +37,4 @@ export function removeEntry<T extends EntryDrafts>(d: T, list: string, index: nu
 	const uids = d.uids[list] ?? [];
 	const uid = uids[index];
 	return { ...d, uids: { ...d.uids, [list]: uids.filter((_, i) => i !== index) }, secrets: uid === undefined ? d.secrets : withoutEntry(d.secrets, list, uid) };
-}
-
-/**
- * The one list whose saved login the server drops when an entry's address moves to another origin: the trackers of
- * the `sites` plugin (`moveListSecrets` in packages/server/src/plugins/manager.ts). Every other list keeps its saved
- * secrets, so a Jackett server keeps its key when its address changes.
- */
-const ORIGIN_BOUND = { plugin: "sites", list: "sites" };
-
-/**
- * Whether a saved entry's login is dropped on Save because its address now names another origin than when the form
- * was loaded (or no origin at all): the form then shows it as unset. Only for the list the server applies this to.
- */
-export function leftSavedOrigin(plugin: string, list: string, saved: unknown, uid: number, address: unknown): boolean {
-	if (plugin !== ORIGIN_BOUND.plugin || list !== ORIGIN_BOUND.list) return false;
-	const entry = Array.isArray(saved) ? (saved[uid] as Record<string, unknown> | undefined) : undefined;
-	if (!entry) return false;
-	const origin = originOf(entry.url);
-	return !origin || origin !== originOf(address);
-}
-
-/**
- * A tracker login typed for one site is not sent to another: when a tracker entry's address moves to another origin, its
- * typed secrets go. Other lists keep them, as the server keeps their saved ones (ORIGIN_BOUND).
- */
-export function entryChanged<T extends EntryDrafts>(d: T, plugin: string, list: string, uid: number, field: string, before: unknown, after: unknown): T {
-	if (plugin !== ORIGIN_BOUND.plugin || list !== ORIGIN_BOUND.list || field !== "url" || originOf(before) === originOf(after)) return d;
-	return { ...d, secrets: withoutEntry(d.secrets, list, uid) };
 }

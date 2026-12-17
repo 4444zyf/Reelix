@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { endpoints, op, runOp } from "../../lib/api";
-import { addEntry, draftKey, entryChanged, freshDrafts, leftSavedOrigin, removeEntry, type EntryDrafts } from "../../lib/entry-drafts";
+import { addEntry, draftKey, freshDrafts, removeEntry, type EntryDrafts } from "../../lib/entry-drafts";
 import { useStatus } from "../../app/Sidebar";
 import { useChat } from "../../lib/chat";
 import type { PluginInfo, PluginReview, PluginSettings, SettingSchema } from "../../lib/types";
@@ -28,6 +28,7 @@ const SHOW_WHEN = "x-reelix-show-when";
 const OPTIONS_FROM = "x-reelix-options-from";
 const ADVANCED = "x-reelix-advanced";
 const REQUIRED = "x-reelix-required";
+const ON_PAGE = "x-reelix-on-page";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -44,7 +45,7 @@ export function usePluginSettings(id: string) {
 // ---------------------------------------------------------------- the generated form (docs/plugins.md §12.2)
 
 /** A value with the schema's defaults filled in, for a new entry of a list. */
-function withDefaults(schema: SettingSchema | undefined, value: unknown): unknown {
+export function withDefaults(schema: SettingSchema | undefined, value: unknown): unknown {
 	if (value === undefined && schema && "default" in schema) value = structuredClone(schema.default);
 	if (schema?.type === "object" && schema.properties && value && typeof value === "object" && !Array.isArray(value)) {
 		const out = { ...(value as Record<string, unknown>) };
@@ -152,19 +153,13 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 							</Button>
 						</div>
 						{Object.entries(schema.items!.properties ?? {}).map(([k, s]) => (
-							<SettingField key={k} ctx={ctx} path={[...path, i, k]} schema={s} value={entry?.[k]} siblings={entry ?? {}} onChange={(v) => {
-								onChange(entries.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
-								if (perEntry.length) ctx.setExtra((x) => entryChanged(x, ctx.data.id, listKey, uid, k, entry?.[k], v));
-							}} />
+							<SettingField key={k} ctx={ctx} path={[...path, i, k]} schema={s} value={entry?.[k]} siblings={entry ?? {}} onChange={(v) => onChange(entries.map((e, j) => (j === i ? { ...e, [k]: v } : e)))} />
 						))}
 						{perEntry.map(({ name: n, required }) => {
-							const row = saved(n);
+							const set = !!saved(n)?.set;
 							const draft = draftKey(listKey, uid, n);
-							// A tracker's saved login is not kept for another site: once the address moves, it shows as unset.
-							const moved = !!row?.set && leftSavedOrigin(ctx.data.id, listKey, ctx.data.values[listKey], uid, entry?.url);
-							const set = !!row?.set && !moved;
 							return (
-								<Row key={n} label={ctx.data.strings[`secrets.${n}`] ?? n} htmlFor={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} technical={`plugins.${ctx.data.id}.${listKey}.${i}.${n}`} help={moved ? t("plugins.loginForNewAddress") : undefined} badge={<SecretBadge set={set || !!ctx.extra.secrets[draft]} required={required} />} attention={required && !set}>
+								<Row key={n} label={ctx.data.strings[`secrets.${n}`] ?? n} htmlFor={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} technical={`plugins.${ctx.data.id}.${listKey}.${i}.${n}`} badge={<SecretBadge set={set || !!ctx.extra.secrets[draft]} required={required} />} attention={required && !set}>
 									<SecretInput id={`secret-plugins.${ctx.data.id}.${listKey}.${i}.${n}`} set={set} value={ctx.extra.secrets[draft]} required={required} onChange={(v) => ctx.setExtra((x) => ({ ...x, secrets: { ...x.secrets, [draft]: v } }))} />
 								</Row>
 							);
@@ -185,6 +180,25 @@ function EntryList({ ctx, path, schema, value, onChange }: { ctx: FieldCtx; path
 				<Plus /> {t("plugins.addEntry")}
 			</Button>
 		</div>
+	);
+}
+
+/**
+ * A setting that is set on the plugin's own screen (`SETTINGS.onPage`, docs/plugins.md §12.2): its name, what it is,
+ * and the way there. Tracker accounts' sites are the first: Reelix's own form on that page adds and edits them.
+ */
+function SetOnPage({ data, name }: { data: PluginSettings; name: string }) {
+	const { t } = useTranslation("settings");
+	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
+	const page = plugins.data?.find((p) => p.id === data.id)?.screen?.title;
+	return (
+		<Row label={data.strings[`settings.${name}`] ?? name.replace(/_/g, " ")} help={data.strings[`settings.${name}_help`]} technical={`plugins.${data.id}.${name}`}>
+			<Button asChild variant="outline" size="sm">
+				<Link to={`/plugins/${encodeURIComponent(data.id)}`}>
+					<ArrowRight /> {page ? t("plugins.setUpOn", { page }) : t("plugins.setUpOnPage")}
+				</Link>
+			</Button>
+		</Row>
 	);
 }
 
@@ -224,7 +238,9 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 	const own = !same(values, data.values) || secretsTyped.length > 0;
 	const dirty = own || !!also?.dirty;
 	const plain = data.secrets.filter((s) => !s.per);
-	const fields = Object.entries(schema?.properties ?? {});
+	const all = Object.entries(schema?.properties ?? {});
+	const onPage = all.filter(([, s]) => s[ON_PAGE]);
+	const fields = all.filter(([, s]) => !s[ON_PAGE]);
 	const ctx: FieldCtx = { data, errors, extra, setExtra };
 
 	const save = async () => {
@@ -281,7 +297,7 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 	// Fields marked advanced fold under Advanced only below others: alone (Bangumi's, Browser's), they are the settings.
 	const foldAdvanced = fields.some(([, s]) => !s[ADVANCED]) || plain.some((s) => !s.managed) || !!also || !!groups?.length;
 	const advanced = fields.filter(([, s]) => s[ADVANCED]);
-	if (!fields.length && !data.secrets.length) return data.note ? <p className="text-xs text-muted-foreground">{data.note}</p> : null;
+	if (!all.length && !data.secrets.length) return data.note ? <p className="text-xs text-muted-foreground">{data.note}</p> : null;
 	return (
 		<form
 			className="space-y-4"
@@ -293,6 +309,9 @@ export function PluginForm({ data, footer, also, groups, onSaved }: { data: Plug
 			}}
 		>
 			{also?.node}
+			{onPage.map(([k]) => (
+				<SetOnPage key={k} data={data} name={k} />
+			))}
 			{fields.filter(([, s]) => !s[ADVANCED]).map(field)}
 			{plain.filter((s) => !grouped(s)).map(secretRow)}
 			{groups?.map((g) => (

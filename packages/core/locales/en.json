@@ -125,8 +125,8 @@
 	"plugins": {
 		"settingsRecovery": "A settings write was interrupted. Restart Reelix to finish it.",
 		"trackerLoginTitle": "Tracker login must be entered again",
-		"trackerLoginBody": "Reelix discarded a saved tracker login because it could not verify which address it belongs to. Enter the login again in Settings → Services → Tracker accounts.",
-		"trackerDuplicate": "Each tracker origin can appear only once. Remove the duplicate in Settings → Services → Tracker accounts.",
+		"trackerLoginBody": "Reelix discarded a saved tracker login because it could not verify which address it belongs to. Enter the login again with Edit on the site's page in Tracker accounts.",
+		"trackerDuplicate": "Each tracker address can appear only once. Remove the extra one on its page in Tracker accounts.",
 		"settingsChanged": "Settings changed. Reload the form and apply your edits again.",
 		"trackerAddressChanged": "The tracker address changed.",
 		"waitingNext": "It is switched on and waits for: {{seams}}. It starts by itself when one is available.",

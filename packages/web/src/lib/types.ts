@@ -387,6 +387,7 @@ export type SettingSchema = {
 	"x-reelix-buttons"?: string[];
 	"x-reelix-required"?: boolean;
 	"x-reelix-advanced"?: boolean;
+	"x-reelix-on-page"?: boolean;
 };
 export type PluginSecretRow = { name: string; key: string; set: boolean; managed: boolean; required: boolean; per?: string; entry?: number };
 export type PluginSettings = {

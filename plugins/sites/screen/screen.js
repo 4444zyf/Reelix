@@ -1,6 +1,8 @@
 // Tracker accounts (docs/plugin-pages.md §2): every site at a glance, the ones that need the owner on top, and a
 // page per site at the path of its host. Written with Reelix's page kit (kit 1); it reaches Reelix only through
-// window.reelix, which runs this plugin's own operations (sites.status, sites.visit, sites.visit_all).
+// window.reelix, which runs this plugin's own operations (sites.status, sites.visit, sites.visit_all). A site's
+// address and login never come here: Add a site, Edit and Edit login ask Reelix for its own form with reelix.setup
+// (docs/plugin-pages.md §2.7).
 const t = (key, values) => reelix.t(`screen.${key}`, values);
 const f = reelix.format;
 const page = document.getElementById("page");
@@ -12,6 +14,8 @@ const WARN_RATIO = 1;
 const NEAR_DAYS = 7;
 /** Problems that need the owner; "checkin" and "error" are only warnings (the plugin's own `needsOwner`). */
 const SIGN_IN = new Set(["no_login", "credentials", "no_answer", "steps", "duplicate"]);
+/** Problems the owner mends in the site's login: the form opens there. */
+const LOGIN = new Set(["no_login", "credentials"]);
 
 let sites;
 /** The tracker strategy as a whole (docs/tracker-strategy.md §8), or null while it cannot be read. */
@@ -117,6 +121,12 @@ function visitButton(s, cls = "rx-button") {
 
 const open = (s) => reelix.go(s.id, { title: s.site });
 
+/** Edit login, for a site whose login is missing or was refused: Reelix's own form, opened at the login. */
+function loginButton(s) {
+	if (!s.problem || !LOGIN.has(s.problem.code)) return undefined;
+	return h("button", { type: "button", class: "rx-button", onclick: (e) => (e.stopPropagation(), reelix.setup(s.id, "login")) }, t("edit_login"));
+}
+
 /** A card that opens the site's page on a click or Enter, like a link. */
 function linkCard(s, cls, ...children) {
 	return h("article", { class: `rx-card ${cls}`, role: "link", tabindex: "0", "aria-label": t("open_site", { site: s.site }), onclick: () => open(s), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && open(s) }, ...children);
@@ -138,7 +148,7 @@ function needsCard(s, j) {
 		h("p", { class: "foot-text" }, searchLine(s)),
 		advice(s) && h("p", { class: "advice" }, advice(s)),
 		h("div", { class: "rx-stats" }, ...figures),
-		h("div", { class: "buttons" }, visitButton(s, "rx-button primary"), h("button", { type: "button", class: "rx-button quiet", onclick: (e) => (e.stopPropagation(), open(s)) }, t("see_site"))),
+		h("div", { class: "buttons" }, visitButton(s, "rx-button primary"), loginButton(s), h("button", { type: "button", class: "rx-button quiet", onclick: (e) => (e.stopPropagation(), open(s)) }, t("see_site"))),
 	);
 }
 
@@ -181,8 +191,9 @@ function tile(s, j) {
 const order = (a, b) => b.j.level - a.j.level || a.s.site.localeCompare(b.s.site);
 
 function overview() {
-	reelix.actions([{ id: "visit_all", label: t("visit_all"), primary: true, busy: sites.some((s) => s.visiting || s.queued) }, ...(sites.some((s) => s.question) ? [{ id: "question", label: t("open_question"), open: "inbox" }] : [])]);
-	if (!sites.length) return [h("div", { class: "rx-empty" }, h("strong", {}, t("empty.title")), h("p", {}, t("empty.body")))];
+	// With no site there is nothing to visit: the header's one button is Reelix's own Add site.
+	reelix.actions(sites.length ? [{ id: "visit_all", label: t("visit_all"), primary: true, busy: sites.some((s) => s.visiting || s.queued) }, ...(sites.some((s) => s.question) ? [{ id: "question", label: t("open_question"), open: "inbox" }] : [])] : []);
+	if (!sites.length) return [h("div", { class: "rx-empty" }, h("strong", {}, t("empty.title")), h("p", {}, t("empty.body")), h("button", { type: "button", class: "rx-button primary", onclick: () => reelix.setup() }, t("add_site")))];
 	const all = sites.map((s) => ({ s, j: judge(s) })).sort(order);
 	const attention = all.filter((x) => x.j.level > 0);
 	const fine = all.filter((x) => x.j.level === 0);
@@ -295,7 +306,8 @@ function sitePage(host) {
 		named = s.id;
 		reelix.go(s.id, { title: s.site, replace: true });
 	}
-	reelix.actions([...(s.problem?.code === "duplicate" ? [] : [{ id: "visit", label: s.visiting ? t("state.visiting") : s.queued ? t("state.queued") : t("visit_now"), primary: true, busy: s.visiting || s.queued }]), ...(s.question ? [{ id: "question", label: t("open_question"), open: "inbox" }] : []), ...(s.strategy?.plan ? [{ id: "plan", label: t("strategy.to_inbox"), open: "inbox" }] : [])]);
+	// The header takes two buttons: with a visit and a question, the section below still says that a plan waits in the Inbox.
+	reelix.actions([...(s.problem?.code === "duplicate" ? [] : [{ id: "visit", label: s.visiting ? t("state.visiting") : s.queued ? t("state.queued") : t("visit_now"), primary: true, busy: s.visiting || s.queued }]), ...(s.question ? [{ id: "question", label: t("open_question"), open: "inbox" }] : []), ...(s.strategy?.plan ? [{ id: "plan", label: t("strategy.to_inbox"), open: "inbox" }] : [])].slice(0, 2));
 	const j = judge(s);
 	const st = s.stats ?? {};
 	const ch = s.change ?? {};
@@ -324,10 +336,10 @@ function sitePage(host) {
 	const yes = (v) => (v === true ? "✓" : v === false ? "—" : "");
 	return [
 		(j.needs.length > 0 || j.warns.length > 0) &&
-			h("section", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("what_is_wrong")), badge(s, j)), h("ul", { class: "reasons" }, ...[...j.needs, ...j.warns].map((r) => h("li", {}, r))), s.problem?.detail && h("p", { class: "advice" }, s.problem.detail), advice(s) && h("p", {}, advice(s))),
+			h("section", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("what_is_wrong")), badge(s, j)), h("ul", { class: "reasons" }, ...[...j.needs, ...j.warns].map((r) => h("li", {}, r))), s.problem?.detail && h("p", { class: "advice" }, s.problem.detail), advice(s) && h("p", {}, advice(s)), loginButton(s) && h("div", { class: "buttons" }, loginButton(s))),
 		h("section", { class: "rx-section site-figures" }, h("h2", {}, t("figures_title")), ch.since && h("p", {}, t("since", { date: f.date(ch.since) })), h("div", { class: "rx-grid" }, ...figures)),
 		strategySection(s),
-		h("section", { class: "rx-section" }, h("h2", {}, t("account_title")), h("p", {}, t("switches_hint")), h("dl", { class: "facts" }, ...facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
+		h("section", { class: "rx-section" }, h("header", {}, h("h2", {}, t("account_title")), h("button", { type: "button", class: "rx-button", onclick: () => reelix.setup(s.id) }, t("edit"))), h("p", {}, t("switches_hint")), h("dl", { class: "facts" }, ...facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
 		h(
 			"section",
 			{ class: "rx-section" },

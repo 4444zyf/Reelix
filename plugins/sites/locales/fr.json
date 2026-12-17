@@ -3,23 +3,23 @@
 	"description": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte, avec des alertes avant que quelque chose n'aille mal.",
 	"settings": {
 		"sites": "Sites",
-		"sites_help": "Chaque site où vous avez un compte. Reelix s'y connecte avec lui, dans un profil de navigateur propre au site, seulement quand la session a expiré.",
-		"sites.url": "Adresse",
-		"sites.url_help": "L'adresse du site, par exemple https://hdsky.me",
+		"sites_help": "Les sites où vous avez un compte. On les ajoute, les modifie et les retire sur la page Comptes de trackers, avec leurs identifiants et ce que Reelix peut y faire.",
+		"sites.url": "Adresse du site",
+		"sites.url_help": "L'adresse du site lui-même, sans rien après, par exemple https://hdsky.me",
 		"sites.engine": "Logiciel du site",
-		"sites.engine_help": "Trouvé tout seul ; changez-le seulement s'il est mal trouvé.",
-		"sites.engine_auto": "Le trouver",
+		"sites.engine_help": "Trouvé tout seul à la première visite ; changez-le seulement s'il est mal trouvé.",
+		"sites.engine_auto": "Le trouver automatiquement",
 		"sites.engine_nexusphp": "NexusPHP",
 		"sites.engine_mteam": "M-Team",
 		"sites.engine_other": "Autre (l'assistant se connecte)",
 		"sites.visit": "Visiter chaque jour",
-		"sites.visit_help": "Garde le compte actif. Certains sites interdisent les visites automatiques : respecter les règles du site vous revient.",
+		"sites.visit_help": "Ouvre le site une fois par jour pour garder le compte actif et lire ses chiffres.",
 		"sites.checkin": "Pointer chaque jour",
-		"sites.checkin_help": "Gagne le bonus du jour là où le site a un pointage. Certains sites interdisent le pointage automatique.",
+		"sites.checkin_help": "Utilise le pointage quotidien du site pour ses points bonus, là où le site en a un.",
 		"sites.inactive_days": "Supprime les comptes inactifs après (jours)",
 		"sites.inactive_days_help": "Selon les règles du site ; 0 si vous ne savez pas. Reelix prévient une semaine avant.",
 		"sites.search": "Rechercher sur ce site",
-		"sites.search_help": "Utilisez ce compte pour rechercher et télécharger des versions. Vérifiez que le site autorise les recherches automatiques."
+		"sites.search_help": "Utilise ce compte pour rechercher et télécharger des versions, à côté de Jackett."
 	},
 	"secrets": {
 		"username": "Nom d'utilisateur",
@@ -51,10 +51,10 @@
 		"messages_body": "Lisez-les sur le site.",
 		"inactive_one": "{{site}} : {{count}} jour avant la limite d'inactivité",
 		"inactive_other": "{{site}} : {{count}} jours avant la limite d'inactivité",
-		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Voyez le site dans Paramètres → Connexions → Comptes de trackers."
+		"inactive_body": "Aucune visite n'a réussi ces derniers temps. Ouvrez le site sur la page Comptes de trackers."
 	},
 	"problem": {
-		"duplicate": "Chaque origine de tracker ne peut apparaître qu’une fois. Supprimez le doublon dans Paramètres → Services → Comptes de trackers.",
+		"duplicate": "Chaque adresse de tracker ne peut apparaître qu’une fois. Retirez le doublon depuis sa page.",
 		"credentials": "Le site a refusé le nom d'utilisateur, le mot de passe ou le code.",
 		"no_answer": "Le site a demandé un code ou un captcha et aucune réponse n'est arrivée à temps ; Reelix réessaie à la prochaine visite.",
 		"steps": "Les étapes de connexion n'ont pas marché, et l'assistant n'a pas pu se connecter non plus.",
@@ -85,6 +85,9 @@
 		"visit_all": "Tout visiter maintenant",
 		"visit_now": "Visiter maintenant",
 		"see_site": "Voir la page du site",
+		"add_site": "Ajouter un site",
+		"edit": "Modifier",
+		"edit_login": "Modifier les identifiants",
 		"open_site": "Ouvrir {{site}}",
 		"summary": {
 			"sites_one": "{{count}} site",
@@ -116,11 +119,11 @@
 			"inactive_other": "{{count}} jours avant la limite d'inactivité du site."
 		},
 		"advice": {
-			"credentials": "Vérifiez l'identifiant, le mot de passe et le secret 2FA dans les réglages du plugin (la roue dentée en haut), puis visitez à nouveau.",
+			"credentials": "Vérifiez le nom d'utilisateur, le mot de passe et le secret 2FA avec Modifier les identifiants, puis visitez à nouveau.",
 			"no_answer": "La question attend dans la boîte de réception : répondez-y quand la prochaine visite la pose, ou appuyez sur Visiter maintenant et répondez à temps.",
 			"steps": "La page de connexion du site a peut-être changé. Visitez à nouveau ; si l'échec se répète, les étapes sont à corriger.",
 			"error": "Visitez à nouveau ; si l'échec se répète, regardez les vérifications du plugin dans ses réglages.",
-			"no_login": "Saisissez le nom d’utilisateur et le mot de passe dans les réglages ou dans le champ secret, puis sélectionnez Visiter maintenant."
+			"no_login": "Saisissez le nom d’utilisateur et le mot de passe avec Modifier les identifiants, ou dans le chat par le champ secret, puis sélectionnez Visiter maintenant."
 		},
 		"ratio": "Ratio",
 		"ratio_word": "ratio",
@@ -147,7 +150,7 @@
 		"change_hint": "Variation sur les jours conservés",
 		"empty": {
 			"title": "Aucun site de tracker n'est configuré",
-			"body": "Ajoutez un site où vous avez un compte dans les réglages du plugin : la roue dentée en haut."
+			"body": "Ajoutez un site de tracker privé où vous avez un compte : Reelix garde le compte actif, pointe et surveille ses chiffres."
 		},
 		"not_found": {
 			"title": "Aucun site {{site}}",
@@ -158,7 +161,7 @@
 		"figures_title": "Chiffres",
 		"since": "Variation depuis le {{date}}",
 		"account_title": "Compte",
-		"switches_hint": "Modifiez ces options dans les réglages ou dans le chat.",
+		"switches_hint": "Changez les options, les identifiants et l’adresse avec Modifier, ou dans le chat.",
 		"state_label": "État",
 		"engine": "Logiciel du site",
 		"user_class": "Classe d'utilisateur",

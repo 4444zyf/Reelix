@@ -62,7 +62,8 @@
 				}
 			},
 			"default": [],
-			"x-reelix-required": true
+			"x-reelix-required": true,
+			"x-reelix-on-page": true
 		}
 	}
 }

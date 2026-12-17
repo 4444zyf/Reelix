@@ -3,23 +3,23 @@
 	"description": "维护你的 PT 站账号：每天访问、签到、记录账号数据，在出问题之前提醒你。",
 	"settings": {
 		"sites": "站点",
-		"sites_help": "每个有你账号的站点。Reelix 在该站点专用的浏览器配置文件里用你的账号登录，只在会话过期时才登录。",
-		"sites.url": "地址",
-		"sites.url_help": "站点地址，例如 https://hdsky.me",
+		"sites_help": "有你账号的站点。在“PT 账号”页面添加、编辑和移除它们，以及各自的登录信息和允许 Reelix 做的事。",
+		"sites.url": "站点地址",
+		"sites.url_help": "站点本身的地址，后面不带任何内容，例如 https://hdsky.me",
 		"sites.engine": "站点程序",
-		"sites.engine_help": "会自动识别；只有识别错了才需要改。",
+		"sites.engine_help": "第一次访问时会自动识别；只有识别错了才需要改。",
 		"sites.engine_auto": "自动识别",
 		"sites.engine_nexusphp": "NexusPHP",
 		"sites.engine_mteam": "M-Team",
 		"sites.engine_other": "其他（由助手登录）",
 		"sites.visit": "每天访问",
-		"sites.visit_help": "保持账号活跃。有些站点禁止自动访问：是否遵守站点规则由你负责。",
+		"sites.visit_help": "每天打开站点一次，保持账号活跃并读取数据。",
 		"sites.checkin": "每天签到",
-		"sites.checkin_help": "在有签到的站点领取每日魔力。有些站点禁止自动签到。",
+		"sites.checkin_help": "在有签到的站点使用每日签到领取魔力。",
 		"sites.inactive_days": "不活跃多少天后删号",
 		"sites.inactive_days_help": "见站点规则；不清楚就填 0。Reelix 会提前一周提醒。",
 		"sites.search": "搜索此站点",
-		"sites.search_help": "使用此账号搜索并下载发布资源。请确认站点允许自动搜索。"
+		"sites.search_help": "和 Jackett 一起，用此账号搜索并下载发布资源。"
 	},
 	"secrets": {
 		"username": "用户名",
@@ -51,10 +51,10 @@
 		"messages_body": "请到站点上查看。",
 		"inactive_one": "{{site}}：距不活跃删号还有 {{count}} 天",
 		"inactive_other": "{{site}}：距不活跃删号还有 {{count}} 天",
-		"inactive_body": "最近的访问都没有成功。请到 设置 → 连接 → PT 账号 查看该站点。"
+		"inactive_body": "最近的访问都没有成功。请在“PT 账号”页面打开该站点查看。"
 	},
 	"problem": {
-		"duplicate": "每个站点来源只能出现一次。请在设置 → 服务 → 站点账户中删除重复项。",
+		"duplicate": "每个站点地址只能出现一次。请在多出来的那个站点的页面上把它移除。",
 		"credentials": "站点拒绝了用户名、密码或验证码。",
 		"no_answer": "站点要求验证码，但没有及时收到回复；下次访问时再试。",
 		"steps": "登录步骤失败，助手也没能登录。",
@@ -85,6 +85,9 @@
 		"visit_all": "全部立即访问",
 		"visit_now": "立即访问",
 		"see_site": "查看站点页面",
+		"add_site": "添加站点",
+		"edit": "编辑",
+		"edit_login": "编辑登录信息",
 		"open_site": "打开 {{site}}",
 		"summary": {
 			"sites_one": "{{count}} 个站点",
@@ -116,11 +119,11 @@
 			"inactive_other": "距站点的不活跃删号还有 {{count}} 天。"
 		},
 		"advice": {
-			"credentials": "请在插件设置（上方齿轮）中检查用户名、密码和 2FA 密钥，然后再访问一次。",
+			"credentials": "用“编辑登录信息”检查用户名、密码和 2FA 密钥，然后再访问一次。",
 			"no_answer": "问题在收件箱中等待：下次访问提问时在那里回答，或点“立即访问”并及时回答。",
 			"steps": "站点的登录页面可能变了。再访问一次；如果一直失败，登录步骤需要修复。",
 			"error": "再访问一次；如果一直失败，请在插件设置中查看它的检查结果。",
-			"no_login": "在设置或机密输入框中填写用户名和密码，然后选择立即访问。"
+			"no_login": "用“编辑登录信息”填写用户名和密码，或在聊天中通过机密输入框填写，然后选择立即访问。"
 		},
 		"ratio": "分享率",
 		"ratio_word": "分享率",
@@ -147,7 +150,7 @@
 		"change_hint": "保留天数内的变化",
 		"empty": {
 			"title": "还没有设置 PT 站点",
-			"body": "在插件设置（上方齿轮）中添加一个有你账号的站点。"
+			"body": "添加一个有你账号的 PT 站点：Reelix 会让账号保持活跃、签到，并关注它的数据。"
 		},
 		"not_found": {
 			"title": "没有站点 {{site}}",
@@ -158,7 +161,7 @@
 		"figures_title": "数据",
 		"since": "自 {{date}} 以来的变化",
 		"account_title": "账号",
-		"switches_hint": "在设置或聊天中修改这些开关。",
+		"switches_hint": "用“编辑”或在聊天中修改这些开关、登录信息和地址。",
 		"state_label": "状态",
 		"engine": "站点程序",
 		"user_class": "用户等级",

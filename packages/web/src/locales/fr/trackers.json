@@ -1,0 +1,79 @@
+{
+	"addSite": "Ajouter un site",
+	"edit": "Modifier",
+	"more": "Autres actions pour {{site}}",
+	"removeSite": "Retirer le site…",
+	"form": {
+		"addTitle": "Ajouter un site de tracker",
+		"addDescription": "Reelix s’y connecte dans un profil de navigateur propre au site, et seulement quand la session a expiré.",
+		"editTitle": "Modifier {{site}}",
+		"editDescription": "Les changements s’appliquent à l’enregistrement.",
+		"address": {
+			"invalid": "Saisissez l’adresse du site, par exemple https://hdsky.me.",
+			"extra": "Saisissez seulement l’adresse du site, sans page ni identifiant, par exemple https://hdsky.me.",
+			"duplicate": "{{site}} fait déjà partie de vos comptes de trackers.",
+			"open": "Ouvrir {{site}}"
+		},
+		"login": "Identifiants",
+		"loginLater": "Vous pouvez ajouter les identifiants plus tard : d’ici là, le site est signalé comme en ayant besoin.",
+		"moved": "L’adresse désigne maintenant un autre site. Les identifiants enregistrés pour {{site}} sont supprimés à l’enregistrement. Saisissez ceux de la nouvelle adresse.",
+		"may": "Ce que Reelix peut faire",
+		"rules": "Certains sites interdisent l’automatisation : respecter les règles de chaque site vous revient.",
+		"startOff": "Un nouveau site commence avec les trois options désactivées.",
+		"more": "Plus d’options",
+		"totpHelp": "La clé de configuration derrière le QR code de votre application d’authentification. Sans elle, Reelix vous demande chaque code dans la boîte de réception.",
+		"found": "Trouvé : {{engine}}.",
+		"removeTitle": "Retirer ce site",
+		"removeHelp": "Supprime ses identifiants enregistrés, ses chiffres et son profil de navigateur.",
+		"reload": "Recharger",
+		"saved": "{{site}} enregistré"
+	},
+	"leave": {
+		"title": "Abandonner les modifications non enregistrées ?",
+		"add": "Le nouveau site n’a pas encore été enregistré.",
+		"edit": "Vos modifications de {{site}} n’ont pas encore été enregistrées.",
+		"confirm": "Abandonner les modifications"
+	},
+	"remove": {
+		"title": "Retirer {{site}} ?",
+		"intro": "Cela retire définitivement {{site}} de Reelix, avec :",
+		"extra": "Cela retire l’entrée en trop pour {{site}} et les identifiants enregistrés avec elle. L’autre entrée pour la même adresse garde ses chiffres et son profil de navigateur.",
+		"login": "ses identifiants enregistrés et son secret 2FA",
+		"figures": "ses chiffres et les 30 jours d’historique",
+		"profile": "son profil de navigateur et ses cookies",
+		"kept": "Votre compte sur {{site}} lui-même n’est pas touché.",
+		"confirm": "Retirer le site",
+		"done": "{{site}} retiré",
+		"notRead": "Les sites n’ont pas pu être lus. Réessayez."
+	},
+	"first": {
+		"no_login": {
+			"title": "{{site}} a été ajouté. Il n’a pas encore d’identifiants.",
+			"body": "Saisissez son nom d’utilisateur et son mot de passe, puis visitez-le une fois pour les vérifier."
+		},
+		"ready": {
+			"title": "{{site}} a été ajouté.",
+			"body": "Visitez-le une fois maintenant pour vérifier les identifiants et lire les chiffres."
+		},
+		"visiting": {
+			"title": "Connexion à {{site}}…",
+			"body": "Cela peut prendre une minute. Si le site demande un captcha ou un code 2FA, la question arrive dans votre boîte de réception."
+		},
+		"question": {
+			"title": "{{site}} demande un captcha ou un code 2FA.",
+			"body": "Répondez dans la boîte de réception dans les 30 minutes pour que la connexion puisse se terminer."
+		},
+		"refused": {
+			"title": "Connexion à {{site}} impossible."
+		},
+		"done": {
+			"title": "Connecté à {{site}}. Ses chiffres sont ci-dessous.",
+			"off": "Rien n’est encore fait chaque jour : la visite quotidienne, le pointage et la recherche sont toujours désactivés."
+		},
+		"visit": "Visiter maintenant",
+		"later": "Plus tard",
+		"editLogin": "Modifier les identifiants",
+		"openQuestion": "Ouvrir la question",
+		"notStarted": "La visite n’a pas pu démarrer"
+	}
+}
