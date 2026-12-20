@@ -15,12 +15,18 @@ const HEARD_MS = 5 * 60_000;
 
 export type ChatHost = Pick<AgentHost, "createThread" | "getThread" | "send" | "answer" | "pendingQuestion" | "globalListeners">;
 
+/** The releases a release card shows at first: its pick, then the next, three in all (docs/2026-11-17-reelix-design.md §7.2). */
+function firstReleases(card: any): any[] {
+	const open = ((card.releases ?? []) as any[]).filter((r) => !r.hidden?.length);
+	return [...open.filter((r) => r.handle === card.pick), ...open.filter((r) => r.handle !== card.pick)].slice(0, 3);
+}
+
 /** A card as a chat app shows it. Cards it cannot say in words are left to the web app. */
 function cardOut(app: Reelix, card: any): Extract<ChatOut, { type: "card" }> | undefined {
 	const kind = String(card?.kind ?? "");
 	if ((kind === "image" || kind === "verification") && card.path && existsSync(card.path)) return { type: "card", kind, text: card.text ?? "", image: new Uint8Array(readFileSync(card.path)) };
 	if (kind === "play" && card.play) return { type: "card", kind, text: playTargetText(card.play) };
-	if (kind === "releases") return { type: "card", kind, text: (card.releases ?? []).slice(0, 8).map((r: any) => `${r.handle}${r.handle === card.pick ? " ★" : ""} ${r.title}${r.hidden?.length ? ` (${tr(app, "chat.hiddenBy", { plugins: r.hidden.map((h: any) => h.plugin).join(", ") })})` : ""}`).join("\n") };
+	if (kind === "releases") return { type: "card", kind, text: firstReleases(card).map((r: any) => `${r.handle}${r.handle === card.pick ? " ★" : ""} ${r.title}`).join("\n") };
 	if (kind === "text" && card.text) return { type: "card", kind, text: String(card.text) };
 	if (kind === "plugin" && card.title) return { type: "card", kind, text: [card.title, ...(card.rows ?? []).map((r: any) => `- ${r.primary}${r.secondary ? ` (${r.secondary})` : ""}`), card.text, card.rows?.length ? "" : card.empty].filter(Boolean).join("\n") };
 	if (kind === "title" && card.title?.name) return { type: "card", kind, text: `${card.title.name}${card.title.year ? ` (${card.title.year})` : ""}` };

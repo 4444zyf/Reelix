@@ -3,6 +3,9 @@ import { type IncomingMessage, type ServerResponse, createServer } from "node:ht
 import { makeTorrent } from "../../../packages/core/test/fakes/bencode.ts";
 import { totp } from "../src/totp.ts";
 
+/** A site takes the code of this half minute or the one before: a code made just before the turn is still good on arrival. */
+const codeNow = (secret: string, code: string | undefined): boolean => code === totp(secret) || code === totp(secret, Date.now() - 30_000);
+
 /** A one-pixel PNG: the captcha picture. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -135,7 +138,7 @@ export async function fakeNexusPHP(o: FakeOptions): Promise<Fake> {
 		if (path === "/verify.php" && req.method === "POST") {
 			const p = await form(req);
 			const half = cookie(req, "half");
-			if (!half || !halfway.has(half) || p.two_step_code !== totp(o.totpSecret!)) return html(res, "<title>验证失败</title>验证码错误！");
+			if (!half || !halfway.has(half) || !codeNow(o.totpSecret!, p.two_step_code)) return html(res, "<title>验证失败</title>验证码错误！");
 			halfway.delete(half);
 			sessions.add(half);
 			f.logins++;
@@ -254,7 +257,7 @@ export async function fakeMTeam(o: FakeOptions): Promise<Fake> {
 		if (path === "/verify" && req.method === "POST") {
 			const p = await form(req);
 			const half = cookie(req, "half");
-			if (!half || !halfway.has(half) || p.otpCode !== totp(o.totpSecret!)) return html(res, "<title>M-Team - TP</title>驗證碼錯誤");
+			if (!half || !halfway.has(half) || !codeNow(o.totpSecret!, p.otpCode)) return html(res, "<title>M-Team - TP</title>驗證碼錯誤");
 			halfway.delete(half);
 			sessions.add(half);
 			f.logins++;

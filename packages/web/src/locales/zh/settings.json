@@ -740,7 +740,10 @@
 		"preferencesHelp": "助手在每次对话中读取的笔记：画质、字幕、要避开的东西。",
 		"preferencesEmpty": "例如：电影 1080p；只有我要求时才要 4K。字幕：中英双语。",
 		"editInChat": "在聊天中编辑",
-		"learned": "它写下的技能"
+		"learned": "它写下的技能",
+		"steps": "对话中的步骤",
+		"describeSteps": "由助手描述它的步骤",
+		"describeStepsHelp": "助手工作时，对话里的每个步骤都由它自己用你的语言写一行说明。关闭后显示 Reelix 自带的简短说明，助手也会少写几个字。"
 	},
 	"advanced": {
 		"title": "高级",

@@ -467,7 +467,8 @@ export type Card =
 	| { kind: "title"; title: Title }
 	| { kind: "play"; play: PlayTarget }
 	| { kind: "candidates"; candidates: Candidate[] }
-	| { kind: "releases"; releases: Release[]; pick?: string; reason?: string; total?: number; indexers?: IndexerOutcome[] }
+	/** `search`: a release_search's own card; `folded`: the reply has the agent's own release card, so it shows its header only. */
+	| { kind: "releases"; releases: Release[]; pick?: string; reason?: string; total?: number; indexers?: IndexerOutcome[]; search?: boolean; folded?: boolean }
 	| { kind: "plan"; items: PlanItem[]; results?: unknown; problems?: string[]; mode?: string; reason?: string }
 	| { kind: "progress"; hash: string; name?: string }
 	| { kind: "downloads"; downloads: Download[]; title?: { id: string; name: string }; one?: boolean }
@@ -478,11 +479,12 @@ export type Card =
 	| PluginCardData
 	| { kind: string; [k: string]: unknown };
 
-export type ToolCall = { id: string; name: string; label: string; isError?: boolean; summary?: string; card?: Card; done?: boolean };
+/** `label`: the step's line, the assistant's own when it wrote one; `ran`: Reelix's line for what ran, when the label is the assistant's. */
+export type ToolCall = { id: string; name: string; label: string; ran?: string; isError?: boolean; summary?: string; card?: Card; done?: boolean };
 
 export type UiMessage =
 	| { role: "user"; text: string; images?: number }
-	| { role: "assistant"; text: string; tools: ToolCall[]; error?: string; model?: string; failure?: ModelFailure; fallback?: ModelFailure };
+	| { role: "assistant"; text: string; tools: ToolCall[]; workedMs?: number; error?: string; model?: string; failure?: ModelFailure; fallback?: ModelFailure };
 
 export type ThreadDetail = { thread: Thread; messages: UiMessage[]; seq: number; running: boolean; pending?: Ask };
 

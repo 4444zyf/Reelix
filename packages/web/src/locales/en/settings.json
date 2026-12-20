@@ -749,7 +749,10 @@
 		"preferencesHelp": "The note the assistant reads in every conversation: qualities, subtitles, what to avoid.",
 		"preferencesEmpty": "For example: Films in 1080p; 4K only if I ask. Subtitles: Chinese and English.",
 		"editInChat": "Edit in chat",
-		"learned": "Skills it wrote"
+		"learned": "Skills it wrote",
+		"steps": "Steps in chat",
+		"describeSteps": "The assistant describes its steps",
+		"describeStepsHelp": "While it works, each step in the chat is a line the assistant writes itself, in your language. Off: Reelix's own short phrases are shown, and the assistant writes a few words less."
 	},
 	"advanced": {
 		"title": "Advanced",

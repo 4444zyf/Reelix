@@ -4,7 +4,7 @@ import { toast } from "../components/hooks/use-toast";
 import { ApiError, endpoints, useEventStream } from "./api";
 import i18n from "./i18n";
 import { readsAloud, speak, spokenPart, wakeSpeech } from "./speak";
-import type { Ask, Card, ModelFailure, ThreadDetail, ToolCall, UiEvent, UiMessage } from "./types";
+import type { Ask, Card, ModelFailure, Thread, ThreadDetail, ToolCall, UiEvent, UiMessage } from "./types";
 
 /**
  * Chat state lives above the routes (design §7): navigating between screens never cuts off a
@@ -14,13 +14,15 @@ import type { Ask, Card, ModelFailure, ThreadDetail, ToolCall, UiEvent, UiMessag
 
 export type ChatItem =
 	| { role: "user"; text: string; images?: number; queued?: boolean; local?: boolean; from?: string }
-	| { role: "assistant"; text: string; tools: ToolCall[]; cards: Card[]; error?: string; streaming?: boolean; model?: string; failure?: ModelFailure; fallback?: ModelFailure }
+	| { role: "assistant"; text: string; tools: ToolCall[]; cards: Card[]; startedAt?: number; workedMs?: number; error?: string; streaming?: boolean; model?: string; failure?: ModelFailure; fallback?: ModelFailure }
 	| { role: "notice"; text: string; level: "info" | "error"; failure?: ModelFailure }
 	| { role: "answer"; text: string };
 
 export type ThreadState = {
 	id: string;
 	loaded: boolean;
+	/** The conversation as the server has it: its name and kind, which the chat list may not show (a job's). */
+	row?: Thread;
 	items: ChatItem[];
 	seq: number;
 	running: boolean;
@@ -35,7 +37,7 @@ export type ThreadState = {
 const empty = (id: string): ThreadState => ({ id, loaded: false, items: [], seq: 0, running: false, thinking: false, epoch: 0 });
 
 function fromMessages(messages: UiMessage[]): ChatItem[] {
-	return messages.map((m) => (m.role === "user" ? { role: "user", text: m.text, images: m.images } : { role: "assistant", text: m.text, tools: m.tools.map((t) => ({ ...t, done: true })), cards: [], error: m.error, model: m.model, failure: m.failure, fallback: m.fallback }));
+	return messages.map((m) => (m.role === "user" ? { role: "user", text: m.text, images: m.images } : { role: "assistant", text: m.text, tools: m.tools.map((t) => ({ ...t, done: true })), cards: [], workedMs: m.workedMs, error: m.error, model: m.model, failure: m.failure, fallback: m.fallback }));
 }
 
 type Action =
@@ -95,6 +97,8 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 				items: withAssistant(s.items, (a) => ({
 					...a,
 					streaming: true,
+					// The answer's clock starts at the model's first reply (the server's time, as the saved conversation has it).
+					startedAt: a.startedAt ?? (typeof ev.at === "number" ? ev.at : undefined),
 					text: a.text && !a.text.endsWith("\n\n") ? `${a.text}\n\n` : a.text,
 					model: a.model ?? (ev.model as string | undefined),
 					fallback: a.fallback ?? (ev.fallback as ModelFailure | undefined),
@@ -108,10 +112,10 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 			return {
 				...s,
 				thinking: false,
-				items: withAssistant(s.items, (a) => ({ ...a, text: a.text.replace(/\n\n$/, ""), error: (ev.error as string | undefined) ?? a.error, failure: (ev.failure as ModelFailure | undefined) ?? a.failure })),
+				items: withAssistant(s.items, (a) => ({ ...a, text: a.text.replace(/\n\n$/, ""), workedMs: a.startedAt && typeof ev.at === "number" ? ev.at - a.startedAt : a.workedMs, error: (ev.error as string | undefined) ?? a.error, failure: (ev.failure as ModelFailure | undefined) ?? a.failure })),
 			};
 		case "tool_start": {
-			const tool: ToolCall = { id: String(ev.id), name: String(ev.name), label: String(ev.label ?? ev.name), done: false };
+			const tool: ToolCall = { id: String(ev.id), name: String(ev.name), label: String(ev.label ?? ev.name), ran: typeof ev.ran === "string" ? ev.ran : undefined, done: false };
 			return { ...s, thinking: false, items: withAssistant(s.items, (a) => ({ ...a, tools: [...a.tools, tool] })) };
 		}
 		case "tool_end":
@@ -177,7 +181,7 @@ function reducer(store: Store, a: Action): Store {
 			const seq = a.reset ? a.detail.seq : Math.max(cur.seq, a.detail.seq);
 			return {
 				...store,
-				[a.id]: { ...cur, loaded: true, loadError: undefined, items: [...items, ...unsent], seq, running: a.detail.running, pending: a.detail.pending, thinking: false, epoch: a.reset ? cur.epoch + 1 : cur.epoch },
+				[a.id]: { ...cur, loaded: true, loadError: undefined, row: a.detail.thread, items: [...items, ...unsent], seq, running: a.detail.running, pending: a.detail.pending, thinking: false, epoch: a.reset ? cur.epoch + 1 : cur.epoch },
 			};
 		}
 		case "loadError":
@@ -217,6 +221,8 @@ type ChatApi = {
 	/** Set by the shell: how to show the chat (dock on desktop, the Chat screen on a phone). */
 	registerOpener: (fn: () => void) => void;
 	sending: boolean;
+	/** Read the open conversation again from the server (after it was continued from a job). */
+	reload: (id: string) => Promise<void>;
 };
 
 const ChatContext = createContext<ChatApi | null>(null);
@@ -446,8 +452,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const value = useMemo<ChatApi>(
-		() => ({ activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending }),
-		[activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending],
+		() => ({ activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending, reload: load }),
+		[activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending, load],
 	);
 	return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

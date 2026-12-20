@@ -191,6 +191,7 @@
 		"yourAnswer": "Votre réponse",
 		"send": "Envoyer",
 		"continueInChat": "Continuer dans le chat",
+		"jobRunning": "La tâche travaille encore. Continuez-la dans le chat quand elle s'arrêtera.",
 		"done": "Terminé",
 		"askAbout": "À propos de l’élément de la boîte de réception « {{title}} » ({{id}}, {{kind}}) : ",
 		"emptyOpen": "Rien ne vous attend",

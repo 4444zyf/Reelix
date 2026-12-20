@@ -18,7 +18,8 @@
 		"rename": "Renommer",
 		"close": "Fermer la conversation",
 		"noMessages": "Aucun message pour l’instant.",
-		"thinking": "réflexion en cours"
+		"thinking": "réflexion en cours",
+		"jobConversation": "Tâche de fond"
 	},
 	"threads": {
 		"renameTitle": "Renommer la conversation",
@@ -63,7 +64,11 @@
 	"tools": {
 		"earlier_one": "{{count}} étape précédente",
 		"earlier_many": "{{count}} d’étapes précédentes",
-		"earlier_other": "{{count}} étapes précédentes"
+		"earlier_other": "{{count}} étapes précédentes",
+		"steps_one": "{{count}} étape",
+		"steps_many": "{{count}} étapes",
+		"steps_other": "{{count}} étapes",
+		"worked": "A travaillé {{time}} · {{steps}}"
 	},
 	"notices": {
 		"stopped": "Arrêté.",
@@ -250,5 +255,11 @@
 		"failed": "Impossible d’entendre",
 		"speak": "Lire à voix haute",
 		"noVoice": "Aucune voix {{language}} sur cet appareil : rien n’est lu à voix haute."
+	},
+	"job": {
+		"readOnly": "C'est la conversation d'une tâche de fond : Reelix y a travaillé seul. Continuez-la dans le chat pour en parler.",
+		"working": "La tâche travaille encore. Vous pourrez la continuer dans le chat quand elle s'arrêtera.",
+		"continue": "Continuer dans le chat",
+		"failed": "Impossible de la continuer dans le chat"
 	}
 }

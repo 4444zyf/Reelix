@@ -189,6 +189,7 @@
 		"yourAnswer": "Your answer",
 		"send": "Send",
 		"continueInChat": "Continue in chat",
+		"jobRunning": "The job is still working. Continue it in chat once it stops.",
 		"done": "Done",
 		"askAbout": "About the inbox item \"{{title}}\" ({{id}}, {{kind}}): ",
 		"emptyOpen": "Nothing waiting for you",

@@ -194,6 +194,13 @@ export const ConfigSchema = Type.Object({
 		},
 		{ default: {} },
 	),
+	chat: Type.Object(
+		{
+			/** The model writes each step's line in the chat itself (docs/2026-11-17-reelix-design.md §7, "Steps in an answer"). */
+			describe_steps: Type.Boolean({ default: true }),
+		},
+		{ default: {} },
+	),
 	web: Type.Object(
 		{
 			host: Type.String({ default: "0.0.0.0" }),

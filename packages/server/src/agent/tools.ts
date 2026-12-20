@@ -251,7 +251,7 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 		name: "show",
 		label: "show",
 		description:
-			"Put a rich card in the chat for the owner: kind=title (id), play (id, optional season/episode: buttons that open it in the owner's player; use it when they want to watch something in the library), releases (handles, optional pick + reason), plan (items), image (path, e.g. a screenshot or QR code), verification (path + instructions), text (markdown). Cards with buttons let the owner act with one click.",
+			"Put a rich card in the chat for the owner: kind=title (id), play (id, optional season/episode: buttons that open it in the owner's player; use it when they want to watch something in the library), releases (handles: the three that fit the owner's preferences best, your pick first; pick + reason), plan (items), image (path, e.g. a screenshot or QR code), verification (path + instructions), text (markdown). Cards with buttons let the owner act with one click.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("title"), Type.Literal("play"), Type.Literal("releases"), Type.Literal("plan"), Type.Literal("image"), Type.Literal("verification"), Type.Literal("text"), Type.Literal("progress")]),
 			id: Type.Optional(Type.String({ description: "title id for kind=title or play" })),
@@ -338,50 +338,93 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 	return tools;
 }
 
-/** Short human line for a tool call in the UI (§14.1: "show tool activity as short human lines"). */
-export function describeToolCall(app: Reelix, name: string, args: any): string {
-	try {
-		switch (name) {
-			case "bash":
-				return `$ ${String(args?.command ?? "").split("\n")[0]!.slice(0, 160)}`;
-			case "read":
-				return `Reading ${args?.path}`;
-			case "write":
-				return `Writing ${args?.path}`;
-			case "edit":
-				return `Editing ${args?.path}`;
-			case "ls":
-			case "find":
-			case "grep":
-				return `${name} ${args?.path ?? args?.pattern ?? ""}`;
-			case "title_find":
-				return `Identifying “${args?.query ?? args?.id}”`;
-			case "release_search": {
-				const t = args?.title_id ? getTitle(app, args.title_id) : undefined;
-				return `Searching releases for ${t?.name ?? args?.query ?? args?.title_id}${args?.season !== undefined ? ` S${args.season}` : ""}`;
-			}
-			case "release_files":
-				return `Looking inside release ${args?.handle}`;
-			case "download_add":
-				return `Adding release ${args?.handle ?? "magnet"} to the downloader`;
-			case "download_status":
-				return "Checking downloads";
-			case "organise":
-				return args?.mode === "apply" ? "Filing into the library" : "Planning how to file";
-			case "media_probe":
-				return `Inspecting ${String(args?.path ?? "").split("/").pop()}`;
-			case "reelix":
-				return `reelix ${args?.command}`;
-			case "show":
-				return `Showing a ${args?.kind} card`;
-			case "ask":
-				return "Asking you";
-			case "notify":
-				return `Notifying: ${args?.title}`;
-			default:
-				return name.replace(/_/g, " ");
-		}
-	} catch {
-		return name;
+/** The field every tool gains while the assistant describes its steps: the model's own line for the step. */
+export const STEP_NOTE = "doing";
+const NOTE_SCHEMA = Type.String({
+	description:
+		"One short line for the owner, in their language, saying what this step does for them, e.g. \"Looking up the 2002 Spider-Man film\". No tool names, IDs or full paths. The owner sees it while you work.",
+});
+
+/** The arguments a tool runs with: without the model's line for the owner. */
+export function withoutStepNote<T>(args: T): T {
+	if (!args || typeof args !== "object" || !(STEP_NOTE in args)) return args;
+	const { [STEP_NOTE]: _note, ...rest } = args as Record<string, unknown>;
+	return rest as T;
+}
+
+/**
+ * A tool the model also describes: its parameters gain `doing`, which the tool itself never receives
+ * (docs/2026-11-17-reelix-design.md §7, "Steps in an answer"). A tool that already has such a field is left alone.
+ */
+export function withStepNote<T extends { parameters: unknown; execute: (...args: any[]) => unknown; prepareArguments?: (args: unknown) => unknown }>(tool: T): T {
+	const p = tool.parameters as { type?: unknown; properties?: Record<string, unknown> } | undefined;
+	if (p?.type !== "object" || !p.properties || STEP_NOTE in p.properties) return tool;
+	const prepare = tool.prepareArguments;
+	return {
+		...tool,
+		parameters: { ...p, properties: { [STEP_NOTE]: NOTE_SCHEMA, ...p.properties } },
+		...(prepare ? { prepareArguments: (args: unknown) => ({ ...(prepare(withoutStepNote(args)) as object), ...(typeof (args as any)?.[STEP_NOTE] === "string" ? { [STEP_NOTE]: (args as any)[STEP_NOTE] } : {}) }) } : {}),
+		execute: (id: string, params: unknown, ...rest: unknown[]) => tool.execute(id, withoutStepNote(params), ...rest),
+	};
+}
+
+/** Reelix's phrase for `steps.<id>` in the owner's language, if it has one. */
+function phrase(app: Reelix, id: string, vars?: Record<string, unknown>): string | undefined {
+	const key = `steps.${id}`;
+	const text = tr(app, key, vars);
+	return text === key ? undefined : text;
+}
+
+/** What a call names, for its phrase: the title by its name, a file by its last part. */
+function named(app: Reelix, args: any): string {
+	const id = [args?.title_id, args?.id].find((v) => typeof v === "string" && /^(movie|tv|local):/.test(v));
+	const title = id ? getTitle(app, id) : undefined;
+	return String(title?.name ?? args?.query ?? id ?? "");
+}
+
+/** Reelix's own line for a tool call: what ran, in the owner's language. */
+function ranLine(app: Reelix, name: string, args: any): string {
+	const first = (v: unknown, max = 160) => String(v ?? "").split("\n")[0]!.slice(0, max);
+	switch (name) {
+		case "bash":
+			return phrase(app, "shell", { command: first(args?.command) })!;
+		case "read":
+		case "write":
+		case "edit":
+			return phrase(app, name, { path: first(args?.path) })!;
+		case "ls":
+			return phrase(app, "ls", { path: first(args?.path ?? ".") })!;
+		case "find":
+		case "grep":
+			return phrase(app, name, { pattern: first(args?.pattern ?? args?.path) })!;
+		case "ask":
+			return phrase(app, "ask")!;
+		case "notify":
+			return phrase(app, "notify", { title: first(args?.title) })!;
+		case "show":
+			return phrase(app, `show_${args?.kind}`) ?? phrase(app, "tool", { name })!;
 	}
+	const command = name === "reelix" ? String(args?.command ?? "").trim().replace(/\s+/g, ".") : undefined;
+	if (command === "help" || command === "") return phrase(app, "reelix_help")!;
+	const input = command ? args?.input : args;
+	const op = command ? app.operations.get(command) : app.operations.list().find((o) => o.tool === name);
+	if (!op) return command ? phrase(app, "operation", { name: command })! : phrase(app, "tool", { name: name.replace(/_/g, " ") })!;
+	const id = op.name === "organise" ? (input?.mode === "apply" ? "organise_apply" : "organise_plan") : op.name.replace(/\./g, "_");
+	const title = named(app, input);
+	const season = op.name === "release.search" && input?.season !== undefined ? ` S${input.season}` : "";
+	const file = String(input?.path ?? "").split("/").pop() ?? "";
+	// A phrase that names something says nothing without it.
+	const marked = phrase(app, id, { name: "\u0000", file: "\u0001" });
+	if (!marked || (marked.includes("\u0000") && !title) || (marked.includes("\u0001") && !file)) return phrase(app, "operation", { name: op.name })!;
+	return phrase(app, id, { name: title + season, file })!;
+}
+
+/**
+ * A tool call as the chat shows it (docs/2026-11-17-reelix-design.md §7, "Steps in an answer"): `label` is the model's
+ * own line when it wrote one, else Reelix's; `ran` is Reelix's line when the label is the model's.
+ */
+export function describeToolCall(app: Reelix, name: string, args: any): { label: string; ran?: string } {
+	const ran = app.redact(ranLine(app, name, args));
+	const note = typeof args?.[STEP_NOTE] === "string" ? app.redact(args[STEP_NOTE].replace(/\s+/g, " ").trim()).slice(0, 160) : "";
+	return note ? { label: note, ran } : { label: ran };
 }

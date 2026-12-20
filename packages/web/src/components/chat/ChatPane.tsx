@@ -1,9 +1,12 @@
-import { Bot, ListTree, Loader2, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bot, ListTree, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError, endpoints } from "../../lib/api";
 import { useChat } from "../../lib/chat";
 import { cn } from "../../lib/utils";
-import { ErrorState, Loading } from "../common/States";
+import { ErrorState, Loading, Spinner } from "../common/States";
+import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { WatchLine } from "../watch/WatchPanel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -38,12 +41,46 @@ function Welcome() {
 	);
 }
 
+/**
+ * In place of the composer, in a background job's conversation: it is read here, and the owner takes it over with
+ * Continue in chat, once the job has stopped (docs/2026-11-17-reelix-design.md §4.5).
+ */
+function JobBar({ threadId, running }: { threadId: string; running: boolean }) {
+	const { t } = useTranslation("chat");
+	const qc = useQueryClient();
+	const { reload } = useChat();
+	const [busy, setBusy] = useState(false);
+	const take = async () => {
+		setBusy(true);
+		try {
+			await endpoints.continueThread(threadId);
+			await reload(threadId);
+			for (const key of ["threads", "jobs", "inbox", "status"]) qc.invalidateQueries({ queryKey: [key] });
+		} catch (e) {
+			toast({ title: t("job.failed"), description: e instanceof ApiError && e.code === "job_running" ? t("job.working") : e instanceof Error ? e.message : String(e), variant: "destructive" });
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+			<p className="min-w-0 flex-[1_1_16rem] text-sm text-muted-foreground">{running ? t("job.working") : t("job.readOnly")}</p>
+			<Button onClick={take} disabled={running || busy}>
+				{busy ? <Spinner /> : <MessageSquare />}
+				{t("job.continue")}
+			</Button>
+		</div>
+	);
+}
+
 /** The conversation, its open question and the composer. Used by the Chat screen and the dock. */
 export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onClose?: () => void }) {
 	const { t } = useTranslation("chat");
 	const { activeId, thread, newChat } = useChat();
 	const { data: threads } = useThreads();
 	const meta = threads?.find((t) => t.id === activeId);
+	// A job's conversation is not in the chat list: what the server said about it names it.
+	const job = !!activeId && thread?.row?.id === activeId && thread.row.kind === "job";
 	const attachments = useAttachments();
 	const scroller = useRef<HTMLDivElement>(null);
 	const stick = useRef(true);
@@ -62,6 +99,8 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 	const Heading = variant === "screen" ? "h1" : "h2";
 	const items = thread?.items ?? [];
 	const last = items[items.length - 1];
+	// Everything after the owner's last message belongs to the answer being made: a notice in between does not end it.
+	const turnStart = items.map((i) => i.role).lastIndexOf("user");
 	const lastIsAssistant = last?.role === "assistant";
 	// A reply streams in piece by piece, which a live region would read as fragments: it is read once, when it is done.
 	// A trailing space alternates, so a reply with the same text as the last one still changes the region and is read.
@@ -88,8 +127,9 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 				)}
 				<div className="min-w-0 flex-1">
 					{/* The Chat screen's heading; in the dock, a heading inside the page it sits beside. */}
-					<Heading className={cn("truncate", variant === "screen" ? "display text-lg md:text-xl" : "text-sm font-semibold")}>{activeId ? (meta?.name ?? t("pane.conversation")) : t("pane.newChat")}</Heading>
+					<Heading className={cn("truncate", variant === "screen" ? "display text-lg md:text-xl" : "text-sm font-semibold")}>{activeId ? (meta?.name ?? thread?.row?.name ?? t("pane.conversation")) : t("pane.newChat")}</Heading>
 					<div role="status">
+						{job && !thread?.running && <p className="text-[11px] text-muted-foreground">{t("pane.jobConversation")}</p>}
 						{thread?.running && (
 							<p className="flex items-center gap-1 text-[11px] text-primary">
 								<Loader2 className="h-3 w-3 animate-spin" /> {t("pane.working")}
@@ -141,7 +181,7 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 					<div role="log" aria-live="off" aria-label={t("pane.conversation")} className={cn("mx-auto w-full space-y-4 px-3 py-4", variant === "screen" && "max-w-3xl space-y-6 md:px-6")}>
 						{items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("pane.noMessages")}</p>}
 						{items.map((it, i) => (
-							<MessageView key={i} item={it} threadId={activeId} live={!!thread.running && i === items.length - 1} />
+							<MessageView key={i} item={it} threadId={activeId} live={!!thread.running && i > turnStart} />
 						))}
 						{thread.running && !thread.pending && (!lastIsAssistant || thread.thinking) && (
 							<div className="flex items-center gap-1 pl-10 text-muted-foreground" aria-label={t("pane.thinking")}>
@@ -158,9 +198,15 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 				{said}
 			</div>
 			<div className={cn("space-y-2 px-3 pb-3 pt-1", variant === "screen" && "mx-auto w-full max-w-3xl md:px-6")}>
-				{thread?.pending && <AskPanel ask={thread.pending} />}
-				<WatchLine />
-				<Composer attachments={attachments} compact={variant === "dock"} />
+				{job ? (
+					<JobBar threadId={activeId!} running={!!thread?.running} />
+				) : (
+					<>
+						{thread?.pending && <AskPanel ask={thread.pending} />}
+						<WatchLine />
+						<Composer attachments={attachments} compact={variant === "dock"} />
+					</>
+				)}
 			</div>
 
 			<Dialog open={listOpen} onOpenChange={setListOpen}>

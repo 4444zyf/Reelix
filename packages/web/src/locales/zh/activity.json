@@ -187,6 +187,7 @@
 		"yourAnswer": "你的回答",
 		"send": "发送",
 		"continueInChat": "在对话中继续",
+		"jobRunning": "任务仍在进行。它停下后再在对话中继续。",
 		"done": "完成",
 		"askAbout": "关于收件箱条目“{{title}}”（{{id}}，{{kind}}）：",
 		"emptyOpen": "没有等你处理的事",
