@@ -50,8 +50,9 @@ const piToolPrefix = (plugin: string) => `${plugin}_`;
  * The factories for one session: each plugin's extension, given a pi whose `registerTool` refuses a name
  * outside the plugin's prefix or one that is already taken (Reelix's tools, other plugins'), and whose tools
  * and handlers stop working when the plugin stops. `taken` holds the session's tool names so far and grows.
+ * `describe`: what gives each tool the field for the model's own line about the step (agent/tools.ts, `withStepNote`).
  */
-export function sessionExtensions(list: PluginExtension[], session: AgentSessionInfo, taken: Set<string>): { name: string; factory: ExtensionFactory }[] {
+export function sessionExtensions(list: PluginExtension[], session: AgentSessionInfo, taken: Set<string>, describe?: <T extends Parameters<ExtensionAPI["registerTool"]>[0]>(tool: T) => T): { name: string; factory: ExtensionFactory }[] {
 	return list.map((e) => ({
 		name: `plugin:${e.plugin}`,
 		factory: (pi: ExtensionAPI) => {
@@ -64,13 +65,14 @@ export function sessionExtensions(list: PluginExtension[], session: AgentSession
 							if (!name.startsWith(piToolPrefix(e.plugin)) || name.length === piToolPrefix(e.plugin).length) throw new Error(`tool "${name}" refused: the tools of ${e.plugin}'s pi extension are named ${piToolPrefix(e.plugin)}<name>`);
 							if (taken.has(name)) throw new Error(`tool "${name}" refused: a Reelix tool or another plugin's has that name`);
 							taken.add(name);
-							target.registerTool({
+							const guardedTool = {
 								...tool,
 								execute: (...args: Parameters<typeof tool.execute>) => {
 									if (!e.isOpen()) throw stopped();
 									return e.track(async () => tool.execute(...args));
 								},
-							});
+							};
+							target.registerTool(describe ? describe(guardedTool) : guardedTool);
 						};
 					}
 					if (prop === "on") {

@@ -48,9 +48,10 @@ ${prefs || "(empty)"}
 /**
  * Reelix's system prompt (§4.3): short and stable. Who Reelix is, the principles, the soft limits,
  * current settings and the two notes. Domain knowledge lives in skills. `sections` come from
- * `pluginSections` and stand before Reelix's own rules.
+ * `pluginSections` and stand before Reelix's own rules. `fromJob`: the name of the background job this chat
+ * conversation was continued from (docs/2026-11-17-reelix-design.md §4.5).
  */
-export function systemPrompt(app: Reelix, kind: SessionKind, sections = ""): string {
+export function systemPrompt(app: Reelix, kind: SessionKind, sections = "", fromJob?: string): string {
 	const prefs = readNote(app, "preferences.md");
 	const lib = readNote(app, "library.md");
 	const bin = process.env.REELIX_BIN_DIR ?? "";
@@ -66,7 +67,7 @@ ${sections}# How you work
 - Every Reelix operation is available as the \`reelix\` command in the shell (\`reelix help\`, \`reelix <command> --help\`, \`--json\` for piping to jq) and through the typed tools. Both leave the same record in the ledger.
 - Your judgement replaces rule systems: read odd release names yourself, weigh candidates with evidence (years, running times, episode counts, file lists), choose releases against the owner's preferences note and say why in one sentence. Ask only on a real tie, and record lasting answers (preferences note, or a per-title note with title.note).
 - Begin every answer with one or two plain sentences that make sense alone, without markup, names of files or release names: what happened or what you found. Details follow after a blank line. The owner's device may read that first paragraph aloud.
-- Load the matching skill before specialised work (acquiring, release names, choosing releases, organising, subtitles, translation, anime, verification, setup and doctor, fixing mistakes, magpie).
+${app.config.chat.describe_steps ? "- Every tool has a `doing` field. Fill it on each call with one short line, in the owner's language, that says what this step does for them (\"Looking up the 2002 Spider-Man film\"), without tool names, IDs or full paths. The owner sees it while you work.\n" : ""}- Load the matching skill before specialised work (acquiring, release names, choosing releases, organising, subtitles, translation, anime, verification, setup and doctor, fixing mistakes, magpie).
 
 # Rules learned the hard way
 - "Added" is not "downloaded", and "downloaded" is not "in the library". Report the state you actually observed.
@@ -101,6 +102,7 @@ ${prefs || "(empty: ask a few questions about taste in releases and subtitles wh
 
 # What you have learned about this setup (notes/library.md)
 ${lib || "(empty)"}
+${fromJob ? `\n# This conversation\nIt began as the background job "${app.redact(fromJob)}", which worked with nobody watching. The owner has taken it over and is here now: the messages before were the job's, so do not take its task as asked again. Answer the owner, and say where the job's work stands when that helps.` : ""}
 ${job ? "\n# Background job\nWork the task below to a conclusion. If you need the owner's decision, call notify with wait=true, then end your turn. Finish with a one-paragraph summary of what you did and observed." : ""}
 `.trim();
 }

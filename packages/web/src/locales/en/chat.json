@@ -18,7 +18,8 @@
 		"rename": "Rename",
 		"close": "Close chat",
 		"noMessages": "No messages yet.",
-		"thinking": "thinking"
+		"thinking": "thinking",
+		"jobConversation": "Background job"
 	},
 	"threads": {
 		"renameTitle": "Rename conversation",
@@ -61,7 +62,10 @@
 	},
 	"tools": {
 		"earlier_one": "{{count}} earlier step",
-		"earlier_other": "{{count}} earlier steps"
+		"earlier_other": "{{count}} earlier steps",
+		"steps_one": "{{count}} step",
+		"steps_other": "{{count}} steps",
+		"worked": "Worked for {{time}} · {{steps}}"
 	},
 	"notices": {
 		"stopped": "Stopped.",
@@ -240,5 +244,11 @@
 		"failed": "Could not hear that",
 		"speak": "Read aloud",
 		"noVoice": "No {{language}} voice on this device, so nothing is read aloud."
+	},
+	"job": {
+		"readOnly": "This is a background job's conversation: Reelix worked on it alone. Continue it in chat to talk about it.",
+		"working": "The job is still working. You can continue it in chat once it stops.",
+		"continue": "Continue in chat",
+		"failed": "Could not continue it in chat"
 	}
 }

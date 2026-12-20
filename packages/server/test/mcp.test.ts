@@ -497,7 +497,7 @@ test("a removal waits for the owner: approved, the run goes back through the que
 	asks.expire();
 	assert.equal(asks.view(x.handle).state, "stopped");
 	assert.equal((app.db.prepare("SELECT status FROM inbox WHERE id = ?").get(inbox) as any).status, "dismissed");
-	assert.equal(jobs.continueInChat(x.handle), undefined, "never continued in chat");
+	assert.throws(() => jobs.continueInChat(x.handle), (e: any) => e.code === "not_allowed", "never continued in chat");
 	const y = await asks.ask(clientOf(app, id), { request: "remove X", request_id: "4", wait_seconds: 5 });
 	assert.equal(y.state, "waiting_for_owner");
 	dismissInbox(app, inbox);

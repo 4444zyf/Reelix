@@ -6,7 +6,8 @@ import { Button } from "../ui/button";
 import { IndexerLine, ReleaseList, type AddResult } from "../media/ReleaseList";
 import { CardShell } from "./CardShell";
 
-const FIRST = 8;
+/** What a release card shows at first (docs/2026-11-17-reelix-design.md §7.2). */
+const FIRST = 3;
 
 export function ReleasesCard({
 	releases,
@@ -14,6 +15,7 @@ export function ReleasesCard({
 	reason,
 	total,
 	indexers,
+	folded,
 	onDownloaded,
 }: {
 	releases: Release[];
@@ -21,6 +23,8 @@ export function ReleasesCard({
 	reason?: string;
 	total?: number;
 	indexers?: IndexerOutcome[];
+	/** The reply has the agent's own release card: this one shows its header and Show all only. */
+	folded?: boolean;
 	onDownloaded?: (r: Release, out: AddResult) => void;
 }) {
 	const { t } = useTranslation("chat");
@@ -30,7 +34,9 @@ export function ReleasesCard({
 	const open = list.filter((r) => !r.hidden?.length);
 	const hidden = list.filter((r) => r.hidden?.length);
 	const sorted = pick ? [...open.filter((r) => r.handle === pick), ...open.filter((r) => r.handle !== pick)] : open;
-	const shown = [...(all ? sorted : sorted.slice(0, FIRST)), ...hidden];
+	// Hidden releases stay behind Show all; a folded card shows none until then.
+	const first = folded ? 0 : FIRST;
+	const shown = all ? [...sorted, ...hidden] : sorted.slice(0, first);
 	return (
 		<CardShell icon={<ListVideo />} title={total && total > open.length ? t("cards.releases.countOf", { count: open.length, total }) : t("cards.releases.count", { count: open.length })}>
 			{reason && (
@@ -40,12 +46,14 @@ export function ReleasesCard({
 				</p>
 			)}
 			<IndexerLine indexers={indexers} />
-			<div className="mt-2">
-				<ReleaseList releases={shown} pick={pick} onDownloaded={onDownloaded} />
-			</div>
-			{sorted.length > FIRST && (
+			{shown.length > 0 && (
+				<div className="mt-2">
+					<ReleaseList releases={shown} pick={pick} onDownloaded={onDownloaded} />
+				</div>
+			)}
+			{list.length > first && (
 				<Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => setAll((a) => !a)}>
-					{all ? t("cards.releases.showFewer") : t("cards.releases.showAll", { n: sorted.length })}
+					{all ? t("cards.releases.showFewer") : t("cards.releases.showAll", { n: list.length })}
 				</Button>
 			)}
 		</CardShell>

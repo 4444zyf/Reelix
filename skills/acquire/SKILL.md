@@ -10,5 +10,5 @@ description: The "get me X" workflow — identify a title, check library and dow
 4. **Choose.** Load `choosing-releases`. Read the preferences note. For packs and anything doubtful, `release_files handle=…` first: confirm the episodes are really inside, and avoid RAR-packed releases and disc images unless the owner wants them.
 5. **Space.** `download_add` checks free space itself; a warning means mention it.
 6. **Add.** `download_add handle=… title_id=… episodes=[…] reason="one sentence"`. For a pack where only some episodes are wanted, pass `only_files`/`skip_files` (indexes from release_files) and the wanted `episodes`.
-7. **Confirm it started** with `download_status hash=…` after a few seconds (state downloading, some peers). Say what you chose and why in one or two sentences. Filing happens automatically on completion; you'll be woken only if filing needs judgement.
+7. **Confirm it started** with one `download_status hash=…` after a few seconds (state downloading, some peers). The download's card is already in the chat and stays live; a second look in the same answer adds nothing. Say what you chose and why in one or two sentences. Filing happens automatically on completion; you'll be woken only if filing needs judgement.
 8. **Airing shows.** If the season is still airing (TMDB next episode date), offer to follow it (`reelix follow add`).

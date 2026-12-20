@@ -129,6 +129,7 @@ export const endpoints = {
 	inbox: (status = "open") => api<InboxItem[]>(`/api/inbox?status=${encodeURIComponent(status)}`),
 	answerInbox: (id: string, answer: string) => api<InboxItem>(`/api/inbox/${encodeURIComponent(id)}/answer`, { body: { answer } }),
 	dismissInbox: (id: string) => api<{ ok: true }>(`/api/inbox/${encodeURIComponent(id)}/dismiss`, { method: "POST" }),
+	continueThread: (id: string) => api<Thread>(`/api/threads/${encodeURIComponent(id)}/continue`, { method: "POST" }),
 	continueInbox: (id: string) => api<Thread>(`/api/inbox/${encodeURIComponent(id)}/continue`, { method: "POST" }),
 
 	jobs: () => api<{ jobs: Job[]; runs: JobRun[] }>("/api/jobs"),

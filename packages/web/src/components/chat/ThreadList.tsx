@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Briefcase, CircleHelp, MessageSquare, MoreHorizontal, Pencil, Plus, Send } from "lucide-react";
+import { Archive, CircleHelp, MessageSquare, MoreHorizontal, Pencil, Plus, Send } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { endpoints } from "../../lib/api";
@@ -17,7 +17,6 @@ export function useThreads() {
 
 function KindIcon({ kind }: { kind: string }) {
 	if (kind === "channel") return <Send className="h-3.5 w-3.5" />;
-	if (kind === "job") return <Briefcase className="h-3.5 w-3.5" />;
 	return <MessageSquare className="h-3.5 w-3.5" />;
 }
 

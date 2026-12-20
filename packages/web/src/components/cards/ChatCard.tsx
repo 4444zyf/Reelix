@@ -45,6 +45,7 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 					reason={c.reason as string | undefined}
 					total={c.total as number | undefined}
 					indexers={c.indexers as IndexerOutcome[] | undefined}
+					folded={c.folded === true}
 					onDownloaded={(r, out) => tell(t(out.adopted ? "cards.agent.downloadedAdopted" : "cards.agent.downloaded", { handle: r.handle, title: r.title, hash: out.hash.slice(0, 10) }))}
 				/>
 			);

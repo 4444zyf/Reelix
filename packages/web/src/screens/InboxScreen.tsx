@@ -17,7 +17,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { endpoints } from "../lib/api";
+import { ApiError, endpoints } from "../lib/api";
 import { useChat } from "../lib/chat";
 import type { InboxItem } from "../lib/types";
 import { cn, fileUrl, timeAgo } from "../lib/utils";
@@ -84,7 +84,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			qc.invalidateQueries({ queryKey: ["inbox"] });
 			qc.invalidateQueries({ queryKey: ["status"] });
 		} catch (e) {
-			toast({ title: t("inbox.failed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+			toast({ title: t("inbox.failed"), description: e instanceof ApiError && e.code === "job_running" ? t("inbox.jobRunning") : e instanceof Error ? e.message : String(e), variant: "destructive" });
 		} finally {
 			setBusy(undefined);
 		}

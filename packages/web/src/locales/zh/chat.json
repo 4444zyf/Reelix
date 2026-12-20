@@ -18,7 +18,8 @@
 		"rename": "重命名",
 		"close": "关闭对话",
 		"noMessages": "还没有消息。",
-		"thinking": "思考中"
+		"thinking": "思考中",
+		"jobConversation": "后台任务"
 	},
 	"threads": {
 		"renameTitle": "重命名对话",
@@ -59,7 +60,9 @@
 		"answered": "已回答：{{text}}"
 	},
 	"tools": {
-		"earlier_other": "之前的 {{count}} 个步骤"
+		"earlier_other": "之前的 {{count}} 个步骤",
+		"steps_other": "{{count}} 个步骤",
+		"worked": "用时 {{time}} · {{steps}}"
 	},
 	"notices": {
 		"stopped": "已停止。",
@@ -230,5 +233,11 @@
 		"failed": "没能听清",
 		"speak": "朗读",
 		"noVoice": "此设备上没有 {{language}} 语音，所以不会朗读。"
+	},
+	"job": {
+		"readOnly": "这是一个后台任务的对话，由 Reelix 独自完成。在对话中继续，即可就此和它交流。",
+		"working": "任务仍在进行。它停下后，你就可以在对话中继续。",
+		"continue": "在对话中继续",
+		"failed": "无法在对话中继续"
 	}
 }

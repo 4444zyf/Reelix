@@ -235,10 +235,14 @@ const shots: Record<string, () => Promise<void>> = {
 			await stop.waitFor({ timeout: 30_000 }).catch(() => {});
 			await stop.waitFor({ state: "detached", timeout: 300_000 });
 		}
-		// The start of the conversation: the request, the agent's steps, the title it found.
-		await page.evaluate(() => {
-			for (const el of document.querySelectorAll("main *")) if (el.scrollHeight > el.clientHeight + 50 && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
-		});
+		// The start of the conversation: the request, the line its steps fold into, the title it found.
+		// Twice: the chat follows its newest message until it has seen a scroll away from it, and may draw again before that.
+		for (let i = 0; i < 2; i++) {
+			await page.evaluate(() => {
+				for (const el of document.querySelectorAll("main *")) if (el.scrollHeight > el.clientHeight + 50 && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
+			});
+			await page.waitForTimeout(400);
+		}
 		await save("chat");
 	},
 	async trends() {

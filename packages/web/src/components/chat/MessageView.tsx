@@ -1,6 +1,7 @@
 import { AlertTriangle, Bot, Image as ImageIcon, Info, Send as SendIcon, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatItem } from "../../lib/chat";
+import { replyCards } from "../../lib/reply-cards";
 import { speak, spokenPart } from "../../lib/speak";
 import { cn } from "../../lib/utils";
 import { ChatCard } from "../cards/ChatCard";
@@ -78,7 +79,7 @@ export function MessageView({ item, threadId, live }: { item: ChatItem; threadId
 				)
 			);
 		case "assistant": {
-			const cards = [...item.tools.filter((t) => t.card).map((t) => ({ key: t.id, card: t.card! })), ...item.cards.map((c, i) => ({ key: `c${i}`, card: c }))];
+			const cards = replyCards([...item.tools.filter((t) => t.card).map((t) => ({ key: t.id, card: t.card! })), ...item.cards.map((c, i) => ({ key: `c${i}`, card: c }))]);
 			return (
 				<div className="flex gap-2.5">
 					<div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
@@ -86,7 +87,7 @@ export function MessageView({ item, threadId, live }: { item: ChatItem; threadId
 					</div>
 					<div className="min-w-0 flex-1 space-y-2">
 						{item.fallback && <FallbackNote failure={item.fallback} to={item.model} />}
-						<ToolLines tools={item.tools} live={live} />
+						<ToolLines tools={item.tools} live={live} workedMs={item.workedMs} />
 						{cards.map(({ key, card }) => (
 							<ChatCard key={key} card={card} threadId={threadId} />
 						))}

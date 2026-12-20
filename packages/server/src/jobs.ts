@@ -1,4 +1,4 @@
-import { type InboxItem, type Reelix, WEEKDAYS, type Weekday, addInbox, answeredByOwner, capText, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
+import { type InboxItem, type Reelix, ReelixError, WEEKDAYS, type Weekday, addInbox, answeredByOwner, capText, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
 import type { AgentHost, ThreadRow } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
 import type { BrowserGrant } from "@reelix/plugin";
@@ -321,15 +321,24 @@ export class JobRunner {
 		await this.execute(r, `The owner answered your question "${question}": ${answer}\nContinue the task.`);
 	}
 
-	/** "Continue in chat": the job's conversation becomes an ordinary thread (§4.5). Never an outside agent's ask: it would get a shell. */
-	continueInChat(jobRunId: string): ThreadRow | undefined {
+	/**
+	 * "Continue in chat": the job's conversation becomes an ordinary chat conversation (§4.5). Not while its run works;
+	 * a run that waits or is queued ends here, so the job never writes into it again. Never an outside agent's ask:
+	 * it would get a shell. A conversation continued before is returned as it is.
+	 */
+	continueInChat(jobRunId: string): ThreadRow {
 		const t = this.app.db.prepare("SELECT * FROM threads WHERE job_run_id = ?").get(jobRunId) as ThreadRow | undefined;
-		if (!t || t.kind === "mcp") return undefined;
-		this.host.unload(t.id); // reload with chat tools (ask) next time
-		this.app.db.prepare("UPDATE threads SET kind = 'chat', name = ?, updated_at = ? WHERE id = ?").run(t.name.replace(/^Job: /, ""), nowIso(), t.id);
-		this.app.db.prepare("UPDATE job_runs SET state = 'succeeded', summary = COALESCE(summary, '') || ' (continued in chat)', finished_at = ? WHERE id = ? AND state = 'parked'").run(nowIso(), jobRunId);
+		if (!t) throw new ReelixError("not_found", "The job's conversation is not available.");
+		if (t.kind === "mcp") throw new ReelixError("not_allowed", "Another agent's request is never continued in chat.");
+		if (t.kind !== "job") return t;
+		const run = this.app.db.prepare("SELECT state, kind FROM job_runs WHERE id = ?").get(jobRunId) as { state: string; kind: string } | undefined;
+		if (run?.state === "running" || this.host.isRunning(t.id)) throw new ReelixError("job_running", "The job is still working: continue once it has stopped.");
+		this.host.unload(t.id); // reload with chat tools (ask) and the chat prompt next time
+		this.app.db.prepare("UPDATE threads SET kind = 'chat', archived = 0, updated_at = ? WHERE id = ?").run(nowIso(), t.id);
+		const ended = this.app.db.prepare("UPDATE job_runs SET state = 'succeeded', summary = COALESCE(summary, '') || ' (continued in chat)', lease_until = NULL, finished_at = ? WHERE id = ? AND state IN ('parked', 'queued')").run(nowIso(), jobRunId);
 		for (const it of this.app.db.prepare("SELECT id FROM inbox WHERE job_run_id = ? AND status = 'open'").all(jobRunId) as { id: string }[]) this.app.db.prepare("UPDATE inbox SET status = 'dismissed' WHERE id = ?").run(it.id);
-		return this.host.getThread(t.id);
+		if (ended.changes && run) this.app.emit({ type: "job", id: jobRunId, state: "succeeded", kind: run.kind });
+		return this.host.getThread(t.id)!;
 	}
 
 	list(): { jobs: unknown[]; runs: unknown[] } {

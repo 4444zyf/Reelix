@@ -759,7 +759,10 @@
 		"preferencesHelp": "La note que l'assistant lit à chaque conversation : qualités, sous-titres, ce qu'il faut éviter.",
 		"preferencesEmpty": "Par exemple : films en 1080p ; 4K seulement si je le demande. Sous-titres : français et anglais.",
 		"editInChat": "Modifier dans le chat",
-		"learned": "Compétences qu'il a écrites"
+		"learned": "Compétences qu'il a écrites",
+		"steps": "Étapes dans le chat",
+		"describeSteps": "L'assistant décrit ses étapes",
+		"describeStepsHelp": "Pendant qu'il travaille, chaque étape du chat est une ligne que l'assistant écrit lui-même, dans votre langue. Désactivé : les phrases courtes de Reelix sont affichées, et l'assistant écrit quelques mots de moins."
 	},
 	"advanced": {
 		"title": "Avancé",

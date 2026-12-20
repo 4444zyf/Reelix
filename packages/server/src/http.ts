@@ -235,7 +235,7 @@ export function webApp(d: ServerDeps): Hono {
 			if (t.name === "New chat" && text) host.renameThread(id, String(text).slice(0, 48));
 			return c.json(r);
 		} catch (e) {
-			if (e instanceof ReelixError && e.code === "question_waiting") return c.json({ error: errorMessage(e), code: e.code }, 409);
+			if (e instanceof ReelixError && (e.code === "question_waiting" || e.code === "job_conversation")) return c.json({ error: errorMessage(e), code: e.code }, 409);
 			return c.json({ error: errorMessage(e) }, 500);
 		}
 	});
@@ -243,6 +243,12 @@ export function webApp(d: ServerDeps): Hono {
 		const { questionId, value } = await c.req.json();
 		const ok = host.answer(c.req.param("id"), String(questionId), String(value ?? ""));
 		return ok ? c.json({ ok }) : c.json({ error: "that question is no longer open" }, 409);
+	});
+	api.post("/api/threads/:id/continue", (c) => {
+		const t = host.getThread(c.req.param("id"));
+		if (!t) return c.json({ error: "no such thread" }, 404);
+		if (!t.job_run_id) return c.json({ error: "this conversation is no job's" }, 400);
+		return continued(c, t.job_run_id);
 	});
 	api.post("/api/threads/:id/abort", async (c) => {
 		await host.abort(c.req.param("id"));
@@ -357,14 +363,20 @@ export function webApp(d: ServerDeps): Hono {
 		dismissInbox(app, c.req.param("id"));
 		return c.json({ ok: true });
 	});
-	/** "Continue in chat": open the job's conversation as a normal thread (§4.5). */
+	/** "Continue in chat": the job's conversation becomes a chat conversation (§4.5). */
+	const continued = (c: Context, jobRunId: string) => {
+		try {
+			return c.json(d.jobs.continueInChat(jobRunId));
+		} catch (e) {
+			const code = e instanceof ReelixError ? e.code : undefined;
+			return c.json({ error: errorMessage(e), code }, code === "job_running" ? 409 : code === "not_found" ? 404 : code === "not_allowed" ? 400 : 500);
+		}
+	};
 	api.post("/api/inbox/:id/continue", async (c) => {
 		const it = getInbox(app, c.req.param("id"));
 		if (!it?.job_run_id) return c.json({ error: "this item has no job conversation" }, 400);
 		if (it.source?.startsWith("mcp:")) return c.json({ error: "another agent's request is never continued in chat" }, 400);
-		const t = d.jobs.continueInChat(it.job_run_id);
-		if (!t) return c.json({ error: "the job's conversation is not available" }, 404);
-		return c.json(t);
+		return continued(c, it.job_run_id);
 	});
 
 	// ---------------------------------------------------------------- for you (docs/trends.md)

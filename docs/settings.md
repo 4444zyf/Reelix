@@ -364,6 +364,7 @@ A plugin page that says "no daily budget" now says "no limit of its own; the bac
 **Assistant.** Two sections that sound alike today become:
 - **Your preferences**: shows the preferences note (`/data/notes/preferences.md`) itself, editable in place, with "Edit in chat" as a second option. When no model is usable, the in-place editor is the only option.
 - **Skills the assistant wrote**: the list from `endpoints.skills`, each with its plain description first. The skill's name and body go under Technical details.
+- **The assistant describes its steps** (`chat.describe_steps`, on by default; 2026-12-17): a switch that applies at once, like a channel's approval switch. On: the model writes each step's line in the chat itself, in the owner's language. Off: Reelix's own phrases are shown, and the model is not asked for the few extra words (docs/2026-11-17-reelix-design.md §7, "Steps in an answer").
 
 ## Plugin cards
 

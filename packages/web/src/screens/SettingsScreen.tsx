@@ -971,6 +971,36 @@ function NoteField(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
 }
 
 /** Skills the assistant wrote: the description first; the name and body under Technical details. */
+/** Whether the model writes each step's line in the chat itself (docs/2026-11-17-reelix-design.md §7, "Steps in an answer"). Applies at once. */
+function DescribeSteps({ config }: { config: Record<string, unknown> }) {
+	const { t } = useTranslation("settings");
+	const qc = useQueryClient();
+	const [busy, setBusy] = useState(false);
+	const on = getPath(config, "chat.describe_steps") !== false;
+	const change = async (value: boolean) => {
+		setBusy(true);
+		try {
+			await runOp("config.set", { path: "chat.describe_steps", value });
+			await qc.invalidateQueries({ queryKey: ["config"] });
+		} catch (e) {
+			toast({ title: t("field.notSaved"), description: message(e), variant: "destructive" });
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<Row label={t("assistant.steps")} search={[t("assistant.describeSteps"), t("assistant.describeStepsHelp")]} technical="chat.describe_steps">
+			<div className="flex items-start gap-3">
+				<Switch id="describe-steps" aria-label={t("assistant.describeSteps")} checked={on} disabled={busy} onCheckedChange={(v) => void change(v)} />
+				<label htmlFor="describe-steps" className="min-w-0 text-sm">
+					<span className="font-medium">{t("assistant.describeSteps")}</span>
+					<span className="block text-xs text-muted-foreground">{t("assistant.describeStepsHelp")}</span>
+				</label>
+			</div>
+		</Row>
+	);
+}
+
 function Learned() {
 	const { t } = useTranslation(["settings", "common"]);
 	const qc = useQueryClient();
@@ -1291,6 +1321,7 @@ export function SettingsScreen() {
 				<AppearanceSection />
 				<Section id="assistant" icon={<Bot />} title={t("assistant.title")} description={t("assistant.description")}>
 					<Preferences />
+					<DescribeSteps config={c} />
 					<Learned />
 				</Section>
 				<Section id="account" icon={<Lock />} title={t("account.title")} description={t("account.description")}>

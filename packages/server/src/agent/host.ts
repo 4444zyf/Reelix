@@ -29,7 +29,7 @@ import { SocketTokens } from "../socket-tokens.ts";
 import { fileToolRefusal } from "./file-paths.ts";
 import { buildMcpTools } from "./mcp-tools.ts";
 import { type SessionKind, mcpSystemPrompt, pluginSections, systemPrompt } from "./prompt.ts";
-import { type AskAnswer, type AskRequest, type NotifyRequest, type ToolContext, buildTools, describeToolCall } from "./tools.ts";
+import { type AskAnswer, type AskRequest, type NotifyRequest, type ToolContext, buildTools, describeToolCall, withStepNote, withoutStepNote } from "./tools.ts";
 
 export type UiEvent = { seq: number; threadId: string; type: string; [k: string]: unknown };
 
@@ -42,6 +42,7 @@ type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; r
 
 const WEB_OWNER = "owner:web";
 /** Said when words from a microphone meet a waiting question (docs/voice.md §6.3). */
+export const JOB_CONVERSATION = "This is a background job's conversation: continue it in chat first.";
 export const QUESTION_WAITING = "A question is waiting in this conversation: answer it with a tap first. Voice never answers a question.";
 
 class ThreadRuntime {
@@ -179,6 +180,13 @@ export class AgentHost {
 		opts.extensions?.onChange(() => {
 			for (const rt of this.threads.values()) rt.stale = true;
 		});
+		// The owner switched the assistant's own step lines on or off: tools gain or lose the field at each session's next run.
+		let describes = app.config.chat.describe_steps;
+		app.events.on("event", (e: { type?: string }) => {
+			if (e.type !== "config" || app.config.chat.describe_steps === describes) return;
+			describes = app.config.chat.describe_steps;
+			for (const rt of this.threads.values()) rt.stale = true;
+		});
 	}
 
 	async init(): Promise<void> {
@@ -227,7 +235,7 @@ export class AgentHost {
 	// ------------------------------------------------------------------ threads
 
 	listThreads(includeArchived = false): (ThreadRow & { running: boolean; pending_question: boolean })[] {
-		const rows = this.app.db.prepare(`SELECT * FROM threads WHERE kind != 'mcp' ${includeArchived ? "" : "AND archived = 0"} ORDER BY updated_at DESC LIMIT 200`).all() as ThreadRow[];
+		const rows = this.app.db.prepare(`SELECT * FROM threads WHERE kind NOT IN ('mcp', 'job') ${includeArchived ? "" : "AND archived = 0"} ORDER BY updated_at DESC LIMIT 200`).all() as ThreadRow[];
 		return rows.map((r) => ({ ...r, running: !!this.threads.get(r.id)?.running, pending_question: !!this.threads.get(r.id)?.pendingAsk }));
 	}
 
@@ -329,7 +337,7 @@ export class AgentHost {
 				}
 				const closed = fileToolRefusal(app.paths, cwd, e.toolName, e.input);
 				if (closed) return { block: true, reason: closed };
-				const why = session && (await toolBlocked(app, { tool: e.toolName, input: e.input, operation: operationOfTool(app, e.toolName, e.input), session }));
+				const why = session && (await toolBlocked(app, { tool: e.toolName, input: withoutStepNote(e.input), operation: operationOfTool(app, e.toolName, e.input), session }));
 				if (!why) return undefined;
 				emit({ type: "notice", text: `Blocked ${e.toolName}: ${app.redact(why)}` });
 				return { block: true, reason: `A plugin blocked this tool call (agent.tool). Do not reach the same result another way; tell the owner why.\n${markOutside("the plugins that blocked it", app.redact(why))}` };
@@ -343,15 +351,18 @@ export class AgentHost {
 				return { content: from ? [{ type: "text", text: `# ${pluginGuidance(from.plugin)}\n` }, ...content] : content };
 			});
 		};
+		// The model writes each step's line itself, in a field no tool receives (docs/2026-11-17-reelix-design.md §7).
+		const describes = !outside && app.config.chat.describe_steps;
+		if (describes) tools.splice(0, tools.length, ...tools.map((t) => withStepNote(t)));
 		const taken = new Set(tools.map((t) => t.name));
-		const extensions = !session ? [] : sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken);
+		const extensions = !session ? [] : sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken, describes ? withStepNote : undefined);
 		const { settingsManager, resourceLoader } = sessionResources({
 			cwd,
 			agentDir: this.app.paths.pi,
 			skillDirs,
 			pluginSkills,
 			extensionFactories: [...extensions, { name: "reelix", factory: hooks }],
-			systemPrompt: () => (client ? mcpSystemPrompt(app, client) : systemPrompt(app, kind, sections)),
+			systemPrompt: () => (client ? mcpSystemPrompt(app, client) : systemPrompt(app, kind, sections, kind === "chat" && row.job_run_id ? row.name : undefined)),
 		});
 		if (outside) settingsManager.setCompactionEnabled(false);
 		await resourceLoader.reload();
@@ -422,7 +433,9 @@ export class AgentHost {
 	 * be answered, so no check made earlier can be overtaken by a question.
 	 */
 	async send(threadId: string, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string; by?: string; chatOnly?: boolean } = {}): Promise<{ runId?: string; queued?: boolean; answered?: boolean }> {
-		if (this.getThread(threadId)?.kind === "mcp") throw new ReelixError("not_allowed", "An outside agent's request cannot continue in chat.");
+		const kind = this.getThread(threadId)?.kind;
+		if (kind === "mcp") throw new ReelixError("not_allowed", "An outside agent's request cannot continue in chat.");
+		if (kind === "job") throw new ReelixError("job_conversation", JOB_CONVERSATION);
 		const rt = await this.load(threadId);
 		if (opts.chatOnly && rt.pendingAsk) throw new ReelixError("question_waiting", QUESTION_WAITING);
 		this.app.db.prepare("UPDATE threads SET updated_at = ? WHERE id = ?").run(nowIso(), threadId);
@@ -647,7 +660,7 @@ export class AgentHost {
 					// The first answer after another model failed says which one failed, and why.
 					const model = modelOf(ev.message) ?? rt.modelSpec;
 					const before = this.lastFailure.get(rt.id);
-					this.push(rt, { type: "assistant_start", model, fallback: before && model && before.model !== model ? before : undefined });
+					this.push(rt, { type: "assistant_start", model, fallback: before && model && before.model !== model ? before : undefined, at: Date.now() });
 				}
 				break;
 			case "message_end": {
@@ -660,13 +673,13 @@ export class AgentHost {
 						rt.failure = undefined;
 						if (m.stopReason !== "aborted") this.lastFailure.delete(rt.id);
 					}
-					this.push(rt, { type: "assistant_end", stopReason: m.stopReason, error: m.errorMessage, failure });
+					this.push(rt, { type: "assistant_end", stopReason: m.stopReason, error: m.errorMessage, failure, at: Date.now() });
 					this.recordUsage(rt, m.usage);
 				}
 				break;
 			}
 			case "tool_execution_start":
-				this.push(rt, { type: "tool_start", id: ev.toolCallId, name: ev.toolName, label: describeToolCall(this.app, ev.toolName, ev.args) });
+				this.push(rt, { type: "tool_start", id: ev.toolCallId, name: ev.toolName, ...describeToolCall(this.app, ev.toolName, ev.args) });
 				break;
 			case "tool_execution_end": {
 				const r = ev.result ?? {};
@@ -755,7 +768,10 @@ export type UiMessage =
 	| {
 			role: "assistant";
 			text: string;
-			tools: { id: string; name: string; label: string; isError?: boolean; summary?: string; card?: unknown }[];
+			/** `label`: the step's line, the model's own when it wrote one; `ran`: Reelix's line for what ran, when the label is the model's. */
+			tools: { id: string; name: string; label: string; ran?: string; isError?: boolean; summary?: string; card?: unknown }[];
+			/** From the start of the model's first reply in this answer to the end of its last; absent when no times were saved. */
+			workedMs?: number;
 			error?: string;
 			/** The model that answered, as `provider/model`. */
 			model?: string;
@@ -772,7 +788,7 @@ function cardFromDetails(toolName: string, details: any): unknown {
 	if (!o) return undefined;
 	switch (details.op) {
 		case "release.search":
-			return { kind: "releases", releases: [...(o.all ?? o.releases).filter((r: any) => !r.hidden?.length).slice(0, 50), ...(o.hidden ?? [])], total: o.total, indexers: o.indexers };
+			return { kind: "releases", releases: [...(o.all ?? o.releases).filter((r: any) => !r.hidden?.length).slice(0, 50), ...(o.hidden ?? [])], total: o.total, indexers: o.indexers, search: true };
 		case "title.find":
 			return o.resolved ? { kind: "title", title: o.resolved } : { kind: "candidates", candidates: o.candidates };
 		case "organise":
@@ -797,6 +813,8 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 	const out: UiMessage[] = [];
 	// The last model failure not yet followed by an answer: the next answer from another model names it.
 	let failed: ModelFailure | undefined;
+	// When the model began the answer the last bubble holds.
+	let began = 0;
 	const toolResults = new Map<string, any>();
 	for (const m of messages) if (m.role === "toolResult") toolResults.set(m.toolCallId, m);
 	for (const m of messages) {
@@ -811,7 +829,7 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 				.map((c: any) => {
 					const r = toolResults.get(c.id);
 					const rtext = (r?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => unmarkOutside(x.text)).join("\n");
-					return { id: c.id, name: c.name, label: describeToolCall(app, c.name, c.arguments), isError: r?.isError, summary: rtext.split("\n").slice(0, 3).join(" ").slice(0, 300), card: cardFromDetails(c.name, r?.details) };
+					return { id: c.id, name: c.name, ...describeToolCall(app, c.name, c.arguments), isError: r?.isError, summary: rtext.split("\n").slice(0, 3).join(" ").slice(0, 300), card: cardFromDetails(c.name, r?.details) };
 				});
 			const model = modelOf(m);
 			const failure = m.stopReason === "error" && model ? classify(model, m.errorMessage ?? "") : undefined;
@@ -819,14 +837,18 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 			if (failure) failed = failure;
 			else if (m.stopReason !== "aborted") failed = undefined;
 			const prev = out[out.length - 1];
+			const merged = prev?.role === "assistant";
+			if (!merged) began = m.timestamp;
+			const workedMs = typeof m.durationMs === "number" && typeof m.timestamp === "number" && began ? m.timestamp + m.durationMs - began : undefined;
 			// Merge consecutive assistant turns (tool loop) into one bubble.
 			if (prev && prev.role === "assistant") {
+				prev.workedMs = workedMs;
 				prev.text = [prev.text, text].filter(Boolean).join("\n\n");
 				prev.tools.push(...tools);
 				if (m.errorMessage) prev.error = m.errorMessage;
 				if (failure) prev.failure = failure;
 				if (fallback) prev.fallback ??= fallback;
-			} else out.push({ role: "assistant", text, tools, error: m.errorMessage, model, failure, fallback });
+			} else out.push({ role: "assistant", text, tools, workedMs, error: m.errorMessage, model, failure, fallback });
 		} else if (m.role === "custom" && m.display) {
 			out.push({ role: "user", text: typeof m.content === "string" ? m.content : "" });
 		}
