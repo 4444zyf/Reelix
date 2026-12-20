@@ -71,7 +71,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 	const { t } = useTranslation(["activity", "common", "library", "filmnight"]);
 	const qc = useQueryClient();
 	const navigate = useNavigate();
-	const { setActive, askAbout } = useChat();
+	const { activeId, setActive, askAbout, reload } = useChat();
 	const [busy, setBusy] = useState<string>();
 	const [text, setText] = useState("");
 	const open = item.status === "open";
@@ -94,6 +94,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 		run("continue", async () => {
 			const th = await endpoints.continueInbox(item.id);
 			qc.invalidateQueries({ queryKey: ["threads"] });
+			if (activeId === th.id) await reload(th.id);
 			setActive(th.id);
 			navigate(`/chat/${encodeURIComponent(th.id)}`);
 		});

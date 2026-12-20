@@ -41,8 +41,9 @@ export type ThreadRow = { id: string; name: string; kind: string; session_file: 
 type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
 
 const WEB_OWNER = "owner:web";
-/** Said when words from a microphone meet a waiting question (docs/voice.md §6.3). */
+const STEP_NOTE_ENTRY = "reelix.step-notes";
 export const JOB_CONVERSATION = "This is a background job's conversation: continue it in chat first.";
+/** Said when words from a microphone meet a waiting question (docs/voice.md §6.3). */
 export const QUESTION_WAITING = "A question is waiting in this conversation: answer it with a tap first. Voice never answers a question.";
 
 class ThreadRuntime {
@@ -53,6 +54,8 @@ class ThreadRuntime {
 	modelSpec?: string;
 	failure?: ModelFailure;
 	stale = false;
+	describesSteps = false;
+	stepNoteTools = new Set<string>();
 	events: UiEvent[] = [];
 	seq = 0;
 	running = false;
@@ -268,18 +271,29 @@ export class AgentHost {
 		return row.kind === "job" ? `job:${row.job_run_id ?? row.id}` : `agent:${row.id}`;
 	}
 
+	private loading = new Map<string, Promise<ThreadRuntime>>();
+
 	/** Open (or create) the pi session behind a thread. */
 	async load(threadId: string): Promise<ThreadRuntime> {
-		let rt = this.threads.get(threadId);
-		// Its model failed last time (or a plugin's extension changed): open the session again, on the role's next
-		// model. The page's open streams and the event numbers carry over, so it sees the next run as before.
-		let carried: Pick<ThreadRuntime, "listeners" | "events" | "seq"> | undefined;
-		if (rt?.stale && !rt.running) {
-			carried = { listeners: rt.listeners, events: rt.events, seq: rt.seq };
-			this.unload(threadId);
-			rt = undefined;
+		for (;;) {
+			let pending = this.loading.get(threadId);
+			if (!pending) {
+				pending = this.openThread(threadId).finally(() => this.loading.delete(threadId));
+				this.loading.set(threadId, pending);
+			}
+			const rt = await pending;
+			const row = this.getThread(threadId);
+			if (!row) throw new Error(`No thread ${threadId}`);
+			// Taking over a job can change its persisted kind while pi is opening the old session.
+			const describes = row.kind !== "mcp" && this.app.config.chat.describe_steps;
+			if (rt.actor === this.actorFor(row) && (rt.running || (!rt.stale && rt.describesSteps === describes))) return rt;
+			rt.stale = true;
 		}
-		if (rt) return rt;
+	}
+
+	private async openThread(threadId: string): Promise<ThreadRuntime> {
+		const previous = this.threads.get(threadId);
+		if (previous && (!previous.stale || previous.running)) return previous;
 		const row = this.getThread(threadId);
 		if (!row) throw new Error(`No thread ${threadId}`);
 		const kind: SessionKind = row.kind === "channel" || row.kind === "job" || row.kind === "setup" || row.kind === "mcp" ? row.kind : "chat";
@@ -287,8 +301,7 @@ export class AgentHost {
 		// An outside agent's ask gets nothing from plugins: no prompt sections, skills, extensions or typed tools (docs/mcp-server.md §5.2).
 		const outside = kind === "mcp";
 		const sections = outside ? "" : await pluginSections(this.app, kind, channel); // the prompt itself is built synchronously
-		rt = new ThreadRuntime(threadId, kind, this.actorFor(row));
-		if (carried) Object.assign(rt, carried);
+		const rt = new ThreadRuntime(threadId, kind, this.actorFor(row));
 		const cwd = this.app.paths.workspace;
 		const sessionManager = row.session_file && existsSync(row.session_file) ? SessionManager.open(row.session_file, this.app.paths.sessions, cwd) : SessionManager.create(cwd, this.app.paths.sessions);
 		const file = sessionManager.getSessionFile();
@@ -337,7 +350,8 @@ export class AgentHost {
 				}
 				const closed = fileToolRefusal(app.paths, cwd, e.toolName, e.input);
 				if (closed) return { block: true, reason: closed };
-				const why = session && (await toolBlocked(app, { tool: e.toolName, input: withoutStepNote(e.input), operation: operationOfTool(app, e.toolName, e.input), session }));
+				const input = rt.stepNoteTools.has(e.toolName) ? withoutStepNote(e.input) : e.input;
+				const why = session && (await toolBlocked(app, { tool: e.toolName, input, operation: operationOfTool(app, e.toolName, input), session }));
 				if (!why) return undefined;
 				emit({ type: "notice", text: `Blocked ${e.toolName}: ${app.redact(why)}` });
 				return { block: true, reason: `A plugin blocked this tool call (agent.tool). Do not reach the same result another way; tell the owner why.\n${markOutside("the plugins that blocked it", app.redact(why))}` };
@@ -352,10 +366,15 @@ export class AgentHost {
 			});
 		};
 		// The model writes each step's line itself, in a field no tool receives (docs/2026-11-17-reelix-design.md §7).
-		const describes = !outside && app.config.chat.describe_steps;
-		if (describes) tools.splice(0, tools.length, ...tools.map((t) => withStepNote(t)));
+		const describes = (rt.describesSteps = !outside && app.config.chat.describe_steps);
+		const describe = <T extends Parameters<typeof withStepNote>[0] & { name: string }>(tool: T): T => {
+			const wrapped = withStepNote(tool);
+			if (wrapped !== tool) rt.stepNoteTools.add(tool.name);
+			return wrapped;
+		};
+		if (describes) tools.splice(0, tools.length, ...tools.map(describe));
 		const taken = new Set(tools.map((t) => t.name));
-		const extensions = !session ? [] : sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken, describes ? withStepNote : undefined);
+		const extensions = !session ? [] : sessionExtensions(this.opts.extensions?.list() ?? [], { ...session, notice: (text) => emit({ type: "notice", text: app.redact(outsideLine(String(text), 300)) }), browser: () => this.browserGrants.get(threadId) }, taken, describes ? describe : undefined);
 		const { settingsManager, resourceLoader } = sessionResources({
 			cwd,
 			agentDir: this.app.paths.pi,
@@ -382,6 +401,11 @@ export class AgentHost {
 			tools: outside ? [...taken] : undefined,
 			customTools: tools as any,
 		});
+		if (this.getThread(threadId)?.kind !== row.kind) {
+			created.dispose();
+			rt.stale = true;
+			return rt;
+		}
 		if (outside) {
 			const agent = created.agent;
 			const stream = agent.streamFunction;
@@ -401,6 +425,12 @@ export class AgentHost {
 		rt.sessionManager = sessionManager;
 		if (!outside) rt.shellToken = this.tokens.issue(rt.actor);
 		created.subscribe((ev: any) => this.onSessionEvent(rt!, ev));
+		// Keep the open streams and event numbers when rebuilding for another model, tool schema or thread kind.
+		const current = this.threads.get(threadId);
+		if (current) {
+			Object.assign(rt, { listeners: current.listeners, events: current.events, seq: current.seq });
+			this.unload(threadId);
+		}
 		this.threads.set(threadId, rt);
 		// Extensions get `session_start`; a plugin's handler that throws counts against it.
 		await created.bindExtensions({
@@ -413,9 +443,16 @@ export class AgentHost {
 		return rt;
 	}
 
+	/** Reopen with the thread's current kind and keep its event stream connected. */
+	refreshThreadSession(threadId: string): void {
+		const rt = this.threads.get(threadId);
+		if (rt) rt.stale = true;
+	}
+
 	unload(threadId: string): void {
 		const rt = this.threads.get(threadId);
 		if (!rt || rt.running) return;
+		if (rt.idleTimer) clearTimeout(rt.idleTimer);
 		rt.session?.dispose();
 		if (rt.shellToken) this.tokens.revoke(rt.shellToken);
 		this.threads.delete(threadId);
@@ -666,6 +703,11 @@ export class AgentHost {
 			case "message_end": {
 				const m = ev.message;
 				if (m?.role === "assistant") {
+					const calls = (m.content ?? []).filter((c: any) => c.type === "toolCall" && typeof c.arguments?.doing === "string");
+					if (calls.length) rt.sessionManager?.appendCustomEntry(STEP_NOTE_ENTRY, {
+						timestamp: m.timestamp,
+						calls: calls.map((c: any) => [c.id, rt.stepNoteTools.has(c.name)]),
+					});
 					const model = modelOf(m) ?? rt.modelSpec;
 					const failure = m.stopReason === "error" && model ? this.router.classify(model, m.errorMessage ?? "") : undefined;
 					if (failure) this.modelFailed(rt, failure);
@@ -679,7 +721,7 @@ export class AgentHost {
 				break;
 			}
 			case "tool_execution_start":
-				this.push(rt, { type: "tool_start", id: ev.toolCallId, name: ev.toolName, ...describeToolCall(this.app, ev.toolName, ev.args) });
+				this.push(rt, { type: "tool_start", id: ev.toolCallId, name: ev.toolName, ...describeToolCall(this.app, ev.toolName, ev.args, rt.stepNoteTools.has(ev.toolName)) });
 				break;
 			case "tool_execution_end": {
 				const r = ev.result ?? {};
@@ -718,14 +760,21 @@ export class AgentHost {
 	/** The saved conversation as UI messages (survives restarts). */
 	history(threadId: string): UiMessage[] {
 		const rt = this.threads.get(threadId);
-		let messages: any[];
-		if (rt) messages = rt.session.messages as any[];
-		else {
+		let manager = rt?.sessionManager;
+		if (!manager) {
 			const row = this.getThread(threadId);
 			if (!row?.session_file || !existsSync(row.session_file)) return [];
-			messages = SessionManager.open(row.session_file, this.app.paths.sessions, this.app.paths.workspace).buildSessionContext().messages as any[];
+			manager = SessionManager.open(row.session_file, this.app.paths.sessions, this.app.paths.workspace);
 		}
-		return toUiMessages(this.app, messages, (spec, message) => this.router.classify(spec, message));
+		const notes = new Map<string, boolean>();
+		for (const entry of manager.getBranch()) {
+			if (entry.type !== "custom" || entry.customType !== STEP_NOTE_ENTRY) continue;
+			const data = entry.data as { timestamp?: number; calls?: [string, boolean][] } | undefined;
+			if (typeof data?.timestamp !== "number" || !Array.isArray(data.calls)) continue;
+			for (const call of data.calls) if (Array.isArray(call) && typeof call[0] === "string" && typeof call[1] === "boolean") notes.set(`${data.timestamp}:${call[0]}`, call[1]);
+		}
+		const messages = rt?.session.messages ?? manager.buildSessionContext().messages;
+		return toUiMessages(this.app, messages, (spec, message) => this.router.classify(spec, message), notes);
 	}
 
 	threadSeq(threadId: string): number {
@@ -809,7 +858,7 @@ function modelOf(m: any): string | undefined {
 	return m?.provider && m?.model ? `${m.provider}/${m.model}` : undefined;
 }
 
-function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, message: string) => ModelFailure): UiMessage[] {
+function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, message: string) => ModelFailure, notes: Map<string, boolean>): UiMessage[] {
 	const out: UiMessage[] = [];
 	// The last model failure not yet followed by an answer: the next answer from another model names it.
 	let failed: ModelFailure | undefined;
@@ -829,7 +878,8 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 				.map((c: any) => {
 					const r = toolResults.get(c.id);
 					const rtext = (r?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => unmarkOutside(x.text)).join("\n");
-					return { id: c.id, name: c.name, ...describeToolCall(app, c.name, c.arguments), isError: r?.isError, summary: rtext.split("\n").slice(0, 3).join(" ").slice(0, 300), card: cardFromDetails(c.name, r?.details) };
+					const allowNote = notes.get(`${m.timestamp}:${c.id}`) ?? true; // Older saved calls have only the arguments.
+					return { id: c.id, name: c.name, ...describeToolCall(app, c.name, c.arguments, allowNote), isError: r?.isError, summary: rtext.split("\n").slice(0, 3).join(" ").slice(0, 300), card: cardFromDetails(c.name, r?.details) };
 				});
 			const model = modelOf(m);
 			const failure = m.stopReason === "error" && model ? classify(model, m.errorMessage ?? "") : undefined;

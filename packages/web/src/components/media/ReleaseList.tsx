@@ -162,7 +162,7 @@ function WhyDialog({ r, open, onOpenChange, showAsk }: { r: Release; open: boole
 	);
 }
 
-function ReleaseRow({ r, titleId, picked, onDownloaded, showAsk }: { r: Release; titleId?: string; picked?: boolean; onDownloaded?: (r: Release, out: AddResult) => void; showAsk?: boolean }) {
+function ReleaseRow({ r, titleId, picked, onDownloaded, showAsk, readOnly }: { readOnly?: boolean; r: Release; titleId?: string; picked?: boolean; onDownloaded?: (r: Release, out: AddResult) => void; showAsk?: boolean }) {
 	const { t } = useTranslation(["media", "common"]);
 	const [busy, setBusy] = useState(false);
 	const [done, setDone] = useState<AddResult>();
@@ -224,10 +224,12 @@ function ReleaseRow({ r, titleId, picked, onDownloaded, showAsk }: { r: Release;
 						<HelpCircle />
 						<span className="sr-only">{t("releases.whyThisOne")}</span>
 					</Button>
-					<Button size="sm" variant={hidden ? "outline" : "default"} className="h-8" disabled={busy || !!done} onClick={download}>
-						{busy ? <Spinner /> : done ? <Check /> : <Download />}
-						{done ? (done.adopted ? t("releases.adopted") : t("releases.added")) : hidden ? t("releases.downloadAnyway") : t("releases.download")}
-					</Button>
+					{!readOnly && (
+						<Button size="sm" variant={hidden ? "outline" : "default"} className="h-8" disabled={busy || !!done} onClick={download}>
+							{busy ? <Spinner /> : done ? <Check /> : <Download />}
+							{done ? (done.adopted ? t("releases.adopted") : t("releases.added")) : hidden ? t("releases.downloadAnyway") : t("releases.download")}
+						</Button>
+					)}
 				</div>
 			</div>
 			<FilesDialog handle={r.handle} open={files} onOpenChange={setFiles} />
@@ -242,17 +244,19 @@ export function ReleaseList({
 	pick,
 	onDownloaded,
 	showAsk = true,
+	readOnly,
 }: {
 	releases: Release[];
 	titleId?: string;
 	pick?: string;
 	onDownloaded?: (r: Release, out: AddResult) => void;
 	showAsk?: boolean;
+	readOnly?: boolean;
 }) {
 	const { t } = useTranslation("media");
 	const [showHidden, setShowHidden] = useState(false);
 	const hidden = releases.filter((r) => r.hidden?.length);
-	const row = (r: Release) => <ReleaseRow key={r.handle} r={r} titleId={titleId} picked={pick === r.handle} onDownloaded={onDownloaded} showAsk={showAsk} />;
+	const row = (r: Release) => <ReleaseRow key={r.handle} r={r} titleId={titleId} picked={pick === r.handle} onDownloaded={onDownloaded} showAsk={showAsk} readOnly={readOnly} />;
 	return (
 		<div className="space-y-2">
 			{releases.filter((r) => !r.hidden?.length).map(row)}

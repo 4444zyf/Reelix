@@ -205,7 +205,7 @@ function Ready({ titleId }: { titleId: string }) {
 }
 
 /** What happens to the winner: the attempt under way, given-up films with why, or that nothing will be ready. */
-function Progress({ night, full }: { night: FilmNight; full?: boolean }) {
+function Progress({ night, full, readOnly }: { night: FilmNight; full?: boolean; readOnly?: boolean }) {
 	const { t } = useTranslation("filmnight");
 	const p = night.plan;
 	const name = (pos: number) => night.candidates.find((c) => c.position === pos)?.name ?? String(pos);
@@ -220,7 +220,7 @@ function Progress({ night, full }: { night: FilmNight; full?: boolean }) {
 						<span className="font-medium">{name(a.position)}</span> · {t(`attempt.${a.state}`)}
 						{a.why && <span className="text-muted-foreground"> · {a.why}</span>}
 					</p>
-					{a.hash && (a.state === "downloading" || full) && <ProgressCard hash={a.hash} />}
+					{a.hash && (a.state === "downloading" || full) && <ProgressCard hash={a.hash} readOnly={readOnly} />}
 				</div>
 			))}
 			{p.current !== null && !night.attempts.some((a) => a.position === p.current) && p.state === "decided" && <p className="text-sm text-muted-foreground">{t("attempt.starting", { name: name(p.current) })}</p>}
@@ -229,7 +229,7 @@ function Progress({ night, full }: { night: FilmNight; full?: boolean }) {
 }
 
 /** The plan: its films, and what the owner can do now. `full` is the page; `onSwap` asks the agent for another film. */
-export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?: boolean; onSwap?: (f: FilmNightCandidate) => void }) {
+export function FilmNightBody({ night, full, onSwap, readOnly }: { night: FilmNight; readOnly?: boolean; full?: boolean; onSwap?: (f: FilmNightCandidate) => void }) {
 	const { t } = useTranslation("filmnight");
 	const qc = useQueryClient();
 	const p = night.plan;
@@ -278,7 +278,7 @@ export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?
 								.join(", ")}
 						</p>
 					)}
-					<OwnerBallot night={night} />
+					{!readOnly && <OwnerBallot night={night} />}
 				</div>
 			)}
 
@@ -291,7 +291,7 @@ export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?
 							</span>
 							<span className="flex items-center gap-2">
 								{b.cast_at ? <Badge tone="success">{t("voting.voted")}</Badge> : <Badge tone="muted">{t("voting.notVoted")}</Badge>}
-								{b.cast_at && p.state === "voting" && (
+								{!readOnly && b.cast_at && p.state === "voting" && (
 									<Button size="sm" variant="ghost" disabled={clear.isPending} onClick={() => clear.mutate(b.number)} aria-label={t("voting.clearNamed", { number: b.number })}>
 										<X />
 										{t("voting.clear")}
@@ -303,13 +303,13 @@ export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?
 				</ul>
 			)}
 
-			{(p.state === "decided" || p.state === "ready") && <Progress night={night} full={full} />}
+			{(p.state === "decided" || p.state === "ready") && <Progress night={night} full={full} readOnly={readOnly} />}
 			{p.state === "ready" && p.current !== null && <Ready titleId={night.candidates.find((c) => c.position === p.current)!.title_id} />}
 			{p.state === "cancelled" && <p className="text-sm text-muted-foreground">{t("cancelled", { why: p.why ?? "" })}</p>}
 			{p.state === "done" && <p className="text-sm text-muted-foreground">{t("done")}</p>}
 
 			<div className="flex flex-wrap gap-2">
-				{p.state === "draft" && films.length >= VOTED && (
+				{!readOnly && p.state === "draft" && films.length >= VOTED && (
 					<Button onClick={() => {
 						setOpeningRevision(p.revision);
 						setConfirm("open");
@@ -318,7 +318,7 @@ export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?
 						{t("actions.open")}
 					</Button>
 				)}
-				{p.state === "voting" && (
+				{!readOnly && p.state === "voting" && (
 					<>
 						<Button onClick={() => setInviting(true)}>
 							<Copy />
@@ -338,7 +338,7 @@ export function FilmNightBody({ night, full, onSwap }: { night: FilmNight; full?
 						</Link>
 					</Button>
 				)}
-				{live && (
+				{!readOnly && live && (
 					<Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirm("cancel")}>
 						<X />
 						{t("actions.cancel")}
@@ -386,14 +386,14 @@ export function FilmNightStateBadge({ state }: { state: FilmNightState }) {
 }
 
 /** The chat card, live from the `film_night` app event. */
-export function FilmNightCard({ id, onSwap }: { id: string; onSwap?: (f: FilmNightCandidate) => void }) {
+export function FilmNightCard({ id, onSwap, readOnly }: { id: string; readOnly?: boolean; onSwap?: (f: FilmNightCandidate) => void }) {
 	const night = useFilmNight(id);
 	const heading = useFilmNightHeading();
 	if (night.isLoading) return <Loading />;
 	if (night.error || !night.data) return <ErrorState error={night.error} onRetry={() => night.refetch()} />;
 	return (
 		<CardShell icon={<Popcorn />} title={heading(night.data)} actions={<FilmNightStateBadge state={night.data.plan.state} />}>
-			<FilmNightBody night={night.data} onSwap={onSwap} />
+			<FilmNightBody night={night.data} onSwap={onSwap} readOnly={readOnly} />
 		</CardShell>
 	);
 }
