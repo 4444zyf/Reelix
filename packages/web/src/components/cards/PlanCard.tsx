@@ -19,6 +19,7 @@ export function PlanCard({
 	results,
 	mode,
 	reason,
+	readOnly,
 	onApplied,
 	onEdit,
 }: {
@@ -27,6 +28,7 @@ export function PlanCard({
 	results?: unknown;
 	mode?: string;
 	reason?: string;
+	readOnly?: boolean;
 	onApplied?: (out: ApplyOutput, text: string) => void;
 	onEdit?: () => void;
 }) {
@@ -75,7 +77,7 @@ export function PlanCard({
 				</ul>
 			)}
 			{applied && <p className="mt-2 whitespace-pre-wrap text-xs text-success">{applied.text}</p>}
-			{!alreadyApplied && !applied && (
+			{!readOnly && !alreadyApplied && !applied && (
 				<div className="mt-3 flex flex-wrap gap-2">
 					<Button size="sm" disabled={busy || !items?.length} onClick={approve}>
 						{busy ? <Spinner /> : <Check />}

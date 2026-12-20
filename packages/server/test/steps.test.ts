@@ -33,6 +33,8 @@ test("a step's line: Reelix's phrase in the owner's language, and the model's ow
 		assert.deepEqual(describeToolCall(app, "bash", { doing: "Looking at what is\n in the media folder", command: "ls /media" }), { label: "Looking at what is in the media folder", ran: "Running: ls /media" });
 		assert.equal(describeToolCall(app, "bash", { doing: "Using s3cr3t-key-value", command: "true" }).label.includes("s3cr3t-key-value"), false);
 		assert.deepEqual(describeToolCall(app, "title_find", { doing: "   ", query: "Dune" }), { label: "Looking up “Dune”" }, "an empty line counts as none");
+		assert.deepEqual(describeToolCall(app, "title_find", { query: { toString: null } }), { label: "Running title.find" });
+		assert.deepEqual(describeToolCall(app, "plugin_example", { doing: "a real tool argument" }, false), { label: "Using plugin example" });
 
 		app.setConfig("language", "zh");
 		assert.deepEqual(describeToolCall(app, "title_find", { query: "蜘蛛侠" }), { label: "查找“蜘蛛侠”" });
@@ -119,13 +121,17 @@ test("the assistant describes its steps: the model is given the field, its line 
 
 		// Off: the next message's tools have no such field, the prompt does not ask for it, and Reelix's phrase is the line.
 		app.setConfig("chat.describe_steps", false);
-		args = {};
+		args = { doing: "This model still remembers the field" };
 		await host.runToEnd(chat.id, "and now?");
 		assert.equal(sent("standing_list").properties.doing, undefined);
 		assert.equal(sent("bash").properties.doing, undefined);
 		assert.doesNotMatch(system(), /`doing` field/);
-		const second = host.history(chat.id).filter((m) => m.role === "assistant").at(-1) as any;
-		assert.deepEqual([second.tools[0].label, second.tools[0].ran], ["Checking standing approvals", undefined]);
+		const live = host.subscribe(chat.id, 0, () => {}).backlog.filter((e) => e.type === "tool_start").at(-1)!;
+		assert.deepEqual([live.label, live.ran], ["Checking standing approvals", undefined]);
+		host.unload(chat.id);
+		const [original, second] = host.history(chat.id).filter((m) => m.role === "assistant");
+		assert.equal(original?.tools[0]?.label, "Checking what you have approved in advance");
+		assert.deepEqual([second?.tools[0]?.label, second?.tools[0]?.ran], ["Checking standing approvals", undefined]);
 	} finally {
 		host.dispose();
 		model.close();

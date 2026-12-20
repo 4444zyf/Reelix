@@ -65,6 +65,11 @@ test("a job's conversation stays out of the chat list and takes no message until
 		await assert.rejects(host.send(job.id, "hello"), (e: any) => e.code === "job_conversation", "no message into a job's conversation");
 		assert.doesNotMatch(model.prompts.at(-1)!, /taken it over/, "the job ran with the job's prompt");
 
+		host.unload(job.id);
+		await host.load(job.id);
+		assert.equal(host.threadSeq(job.id), 0, "a previously unloaded conversation has no live events yet");
+		const continuedEvents: string[] = [];
+		const stream = host.subscribe(job.id, host.threadSeq(job.id), (event) => continuedEvents.push(event.type));
 		const continued = jobs.continueInChat(id);
 		assert.deepEqual([continued.id, continued.kind, continued.name], [job.id, "chat", "Nightly check"]);
 		assert.equal(host.listThreads()[0]!.id, job.id, "now the owner's, at the top");
@@ -72,8 +77,26 @@ test("a job's conversation stays out of the chat list and takes no message until
 		assert.equal(jobs.continueInChat(id).id, job.id, "continuing again returns it as it is");
 
 		await host.runToEnd(job.id, "what did you find?");
+		assert.equal(continuedEvents.at(-1), "run_end", "the open conversation stream follows the chat reply");
+		stream.unsubscribe();
 		assert.match(model.prompts.at(-1)!, /It began as the background job "Nightly check"/, "the agent is told the owner took it over");
 		assert.match(host.subscribe(job.id, 0, () => {}).backlog.filter((e) => e.type === "user_message").at(-1)!.text as string, /what did you find/);
+
+		const loadingId = jobs.enqueue("agent", { prompt: "pending job" });
+		const loadingJob = host.createThread("Pending job", "job", { job_run_id: loadingId });
+		const loading = host.load(loadingJob.id);
+		jobs.continueInChat(loadingId);
+		const [openedBefore, openedAfter] = await Promise.all([loading, host.load(loadingJob.id)]);
+		assert.equal(openedBefore, openedAfter, "concurrent readers share the same runtime");
+		assert.equal(openedAfter.kind, "chat");
+		assert.equal(openedAfter.actor, `agent:${loadingJob.id}`);
+
+		// Older releases could leave a queued job attached to a conversation that was already continued.
+		const turns = model.prompts.length;
+		app.db.prepare("UPDATE job_runs SET state = 'queued' WHERE id = ?").run(loadingId);
+		await jobs.tick();
+		assert.equal(await settle(app, loadingId, ["failed", "succeeded"]), "failed");
+		assert.equal(model.prompts.length, turns, "a legacy queued job cannot write into the owner's chat");
 	} finally {
 		jobs.stop();
 		host.dispose();
@@ -100,11 +123,22 @@ test("continue in chat: refused while the job works; a waiting or queued run end
 		const waiting = run("parked");
 		const item = addInbox(app, { kind: "question", title: "Swap the release?", options: ["Swap", "Wait"] });
 		app.db.prepare("UPDATE inbox SET job_run_id = ? WHERE id = ?").run(waiting, item.id);
+		const dismissed: string[] = [];
+		app.events.on("event", (event) => {
+			if (event.type === "inbox" && event.status === "dismissed") dismissed.push(event.id);
+		});
+		app.db.exec("CREATE TEMP TRIGGER fail_handoff BEFORE UPDATE ON inbox BEGIN SELECT RAISE(ABORT, 'unable to dismiss'); END");
+		assert.throws(() => jobs.continueInChat(waiting), /unable to dismiss/);
+		assert.equal((app.db.prepare("SELECT kind FROM threads WHERE job_run_id = ?").get(waiting) as any).kind, "job");
+		assert.equal((app.db.prepare("SELECT state FROM job_runs WHERE id = ?").get(waiting) as any).state, "parked");
+		assert.deepEqual(dismissed, []);
+		app.db.exec("DROP TRIGGER fail_handoff");
 		jobs.continueInChat(waiting);
 		const ended = app.db.prepare("SELECT state, summary FROM job_runs WHERE id = ?").get(waiting) as any;
 		assert.equal(ended.state, "succeeded");
 		assert.match(ended.summary, /continued in chat/);
 		assert.equal((app.db.prepare("SELECT status FROM inbox WHERE id = ?").get(item.id) as any).status, "dismissed");
+		assert.deepEqual(dismissed, [item.id], "other clients refresh their Inbox");
 
 		const queued = run("queued");
 		jobs.continueInChat(queued);

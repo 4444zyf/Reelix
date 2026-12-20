@@ -254,8 +254,10 @@ export class JobRunner {
 
 	private jobThread(r: JobRun, title: string): ThreadRow {
 		const existing = this.app.db.prepare("SELECT * FROM threads WHERE job_run_id = ?").get(r.id) as ThreadRow | undefined;
+		const kind = this.kindOptions.get(r.kind)?.session ?? "job";
+		if (existing && existing.kind !== kind) throw new ReelixError("not_allowed", "The owner continued this job in chat.");
 		// Named by the job alone: the thread list marks a job's conversation with its own icon, in every language.
-		return existing ?? this.host.createThread(title.slice(0, 80), this.kindOptions.get(r.kind)?.session ?? "job", { job_run_id: r.id });
+		return existing ?? this.host.createThread(title.slice(0, 80), kind, { job_run_id: r.id });
 	}
 
 	private async agentTurn(r: JobRun, prompt: string, title: string, browser?: BrowserGrant, signal?: AbortSignal): Promise<AgentOutcome> {
@@ -327,17 +329,34 @@ export class JobRunner {
 	 * it would get a shell. A conversation continued before is returned as it is.
 	 */
 	continueInChat(jobRunId: string): ThreadRow {
-		const t = this.app.db.prepare("SELECT * FROM threads WHERE job_run_id = ?").get(jobRunId) as ThreadRow | undefined;
-		if (!t) throw new ReelixError("not_found", "The job's conversation is not available.");
-		if (t.kind === "mcp") throw new ReelixError("not_allowed", "Another agent's request is never continued in chat.");
+		const db = this.app.db;
+		db.exec("BEGIN IMMEDIATE");
+		let t: ThreadRow;
+		let endedKind: string | undefined;
+		let dismissed: { id: string }[] = [];
+		try {
+			const row = db.prepare("SELECT * FROM threads WHERE job_run_id = ?").get(jobRunId) as ThreadRow | undefined;
+			if (!row) throw new ReelixError("not_found", "The job's conversation is not available.");
+			if (row.kind === "mcp") throw new ReelixError("not_allowed", "Another agent's request is never continued in chat.");
+			t = row;
+			if (t.kind === "job") {
+				const run = db.prepare("SELECT state, kind FROM job_runs WHERE id = ?").get(jobRunId) as { state: string; kind: string } | undefined;
+				if (run?.state === "running" || this.active.has(jobRunId) || this.host.isRunning(t.id)) throw new ReelixError("job_running", "The job is still working: continue once it has stopped.");
+				const at = nowIso();
+				db.prepare("UPDATE threads SET kind = 'chat', archived = 0, updated_at = ? WHERE id = ?").run(at, t.id);
+				const ended = db.prepare("UPDATE job_runs SET state = 'succeeded', summary = COALESCE(summary, '') || ' (continued in chat)', lease_until = NULL, finished_at = ? WHERE id = ? AND state IN ('parked', 'queued')").run(at, jobRunId);
+				if (ended.changes) endedKind = run?.kind;
+				dismissed = db.prepare("UPDATE inbox SET status = 'dismissed', answered_at = ? WHERE job_run_id = ? AND status = 'open' RETURNING id").all(at, jobRunId) as { id: string }[];
+			}
+			db.exec("COMMIT");
+		} catch (e) {
+			db.exec("ROLLBACK");
+			throw e;
+		}
 		if (t.kind !== "job") return t;
-		const run = this.app.db.prepare("SELECT state, kind FROM job_runs WHERE id = ?").get(jobRunId) as { state: string; kind: string } | undefined;
-		if (run?.state === "running" || this.host.isRunning(t.id)) throw new ReelixError("job_running", "The job is still working: continue once it has stopped.");
-		this.host.unload(t.id); // reload with chat tools (ask) and the chat prompt next time
-		this.app.db.prepare("UPDATE threads SET kind = 'chat', archived = 0, updated_at = ? WHERE id = ?").run(nowIso(), t.id);
-		const ended = this.app.db.prepare("UPDATE job_runs SET state = 'succeeded', summary = COALESCE(summary, '') || ' (continued in chat)', lease_until = NULL, finished_at = ? WHERE id = ? AND state IN ('parked', 'queued')").run(nowIso(), jobRunId);
-		for (const it of this.app.db.prepare("SELECT id FROM inbox WHERE job_run_id = ? AND status = 'open'").all(jobRunId) as { id: string }[]) this.app.db.prepare("UPDATE inbox SET status = 'dismissed' WHERE id = ?").run(it.id);
-		if (ended.changes && run) this.app.emit({ type: "job", id: jobRunId, state: "succeeded", kind: run.kind });
+		this.host.refreshThreadSession(t.id);
+		for (const { id } of dismissed) this.app.emit({ type: "inbox", id, status: "dismissed" });
+		if (endedKind) this.app.emit({ type: "job", id: jobRunId, state: "succeeded", kind: endedKind });
 		return this.host.getThread(t.id)!;
 	}
 

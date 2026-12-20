@@ -16,6 +16,7 @@ export function ReleasesCard({
 	total,
 	indexers,
 	folded,
+	readOnly,
 	onDownloaded,
 }: {
 	releases: Release[];
@@ -25,6 +26,7 @@ export function ReleasesCard({
 	indexers?: IndexerOutcome[];
 	/** The reply has the agent's own release card: this one shows its header and Show all only. */
 	folded?: boolean;
+	readOnly?: boolean;
 	onDownloaded?: (r: Release, out: AddResult) => void;
 }) {
 	const { t } = useTranslation("chat");
@@ -48,10 +50,10 @@ export function ReleasesCard({
 			<IndexerLine indexers={indexers} />
 			{shown.length > 0 && (
 				<div className="mt-2">
-					<ReleaseList releases={shown} pick={pick} onDownloaded={onDownloaded} />
+					<ReleaseList releases={shown} pick={pick} onDownloaded={onDownloaded} readOnly={readOnly} showAsk={!readOnly} />
 				</div>
 			)}
-			{list.length > first && (
+			{(sorted.length > first || hidden.length > 0) && (
 				<Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => setAll((a) => !a)}>
 					{all ? t("cards.releases.showFewer") : t("cards.releases.showAll", { n: list.length })}
 				</Button>

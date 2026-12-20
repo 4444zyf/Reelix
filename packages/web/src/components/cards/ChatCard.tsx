@@ -23,11 +23,12 @@ import { WatchAnswerView } from "../watch/WatchPanel";
  * A card in a conversation. Buttons either answer the agent or run the operation directly and
  * then leave a short note in the thread so the agent knows what the owner did (design §7.2).
  */
-export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) {
+export function ChatCard({ card, threadId, readOnly }: { card: Card; threadId?: string; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	const { note, askAbout } = useChat();
+	const canReply = !!threadId && !readOnly;
 	const tell = (text: string) => {
-		if (threadId) void note(threadId, text);
+		if (canReply) void note(threadId, text);
 	};
 	const c = card as Record<string, any>;
 	switch (card.kind) {
@@ -36,7 +37,7 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 		case "title":
 			return c.title ? <TitleCard title={c.title as Title} /> : null;
 		case "candidates":
-			return <CandidatesCard candidates={(c.candidates ?? []) as Candidate[]} onPick={threadId ? (x) => tell(x.year ? t("cards.agent.candidateYear", { name: x.name, year: x.year, id: x.id }) : t("cards.agent.candidate", { name: x.name, id: x.id })) : undefined} />;
+			return <CandidatesCard candidates={(c.candidates ?? []) as Candidate[]} onPick={canReply ? (x) => tell(x.year ? t("cards.agent.candidateYear", { name: x.name, year: x.year, id: x.id }) : t("cards.agent.candidate", { name: x.name, id: x.id })) : undefined} />;
 		case "releases":
 			return (
 				<ReleasesCard
@@ -46,12 +47,14 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 					total={c.total as number | undefined}
 					indexers={c.indexers as IndexerOutcome[] | undefined}
 					folded={c.folded === true}
+					readOnly={readOnly}
 					onDownloaded={(r, out) => tell(t(out.adopted ? "cards.agent.downloadedAdopted" : "cards.agent.downloaded", { handle: r.handle, title: r.title, hash: out.hash.slice(0, 10) }))}
 				/>
 			);
 		case "plan":
 			return (
 				<PlanCard
+					readOnly={readOnly}
 					items={(c.items ?? []) as PlanItem[]}
 					problems={c.problems as string[] | undefined}
 					results={c.results}
@@ -62,17 +65,17 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 				/>
 			);
 		case "progress":
-			return <ProgressCard hash={String(c.hash ?? "")} name={c.name as string | undefined} />;
+			return <ProgressCard readOnly={readOnly} hash={String(c.hash ?? "")} name={c.name as string | undefined} />;
 		case "downloads":
-			return <DownloadsCard downloads={(c.downloads ?? []) as Download[]} title={c.title as { id: string; name: string } | undefined} one={!!c.one} />;
+			return <DownloadsCard readOnly={readOnly} downloads={(c.downloads ?? []) as Download[]} title={c.title as { id: string; name: string } | undefined} one={!!c.one} />;
 		case "image":
 			return <ImageCard image={String(c.image)} text={c.text as string | undefined} />;
 		case "verification":
-			return <VerificationCard image={String(c.image)} text={c.text as string | undefined} onCode={threadId ? (code) => tell(code) : undefined} threadId={threadId} />;
+			return <VerificationCard image={String(c.image)} text={c.text as string | undefined} onCode={canReply ? (code) => tell(code) : undefined} threadId={threadId} />;
 		case "subtitles":
 			return (
 				<CardShell icon={<Captions />} title={c.title ? t("cards.subtitles.titleFor", { title: String(c.title) }) : t("cards.subtitles.title")}>
-					<SubtitleResults data={{ have: [], candidates: [], errors: [], ...(c as object) } as SubtitleSearch} fetchLabel={t("cards.subtitles.use")} onFetch={threadId ? async (s) => tell(s.title ? t("cards.agent.subtitleTitled", { ref: s.ref, title: s.title }) : t("cards.agent.subtitle", { ref: s.ref })) : undefined} />
+					<SubtitleResults data={{ have: [], candidates: [], errors: [], ...(c as object) } as SubtitleSearch} fetchLabel={t("cards.subtitles.use")} onFetch={canReply ? async (s) => tell(s.title ? t("cards.agent.subtitleTitled", { ref: s.ref, title: s.title }) : t("cards.agent.subtitle", { ref: s.ref })) : undefined} />
 				</CardShell>
 			);
 		case "text":
@@ -84,19 +87,19 @@ export function ChatCard({ card, threadId }: { card: Card; threadId?: string }) 
 		case "standing":
 			return (
 				<CardShell icon={<ShieldCheck />} title={t("cards.standing.title")}>
-					<StandingDraft id={String(c.id)} onDecided={(approved, r) => tell(t(approved ? "cards.agent.standingApproved" : "cards.agent.standingDeclined", { id: r.id }))} />
+					<StandingDraft readOnly={readOnly} id={String(c.id)} onDecided={(approved, r) => tell(t(approved ? "cards.agent.standingApproved" : "cards.agent.standingDeclined", { id: r.id }))} />
 				</CardShell>
 			);
 		case "watch":
 			return c.answer ? (
 				<CardShell icon={<Clapperboard />} title={(c.answer as WatchAnswer).name}>
-					<WatchAnswerView answer={c.answer as WatchAnswer} />
+					<WatchAnswerView answer={c.answer as WatchAnswer} readOnly={readOnly} />
 				</CardShell>
 			) : null;
 		case "film_night":
-			return c.id ? <FilmNightCard id={String(c.id)} onSwap={threadId ? (f) => tell(t("cards.agent.filmNightSwap", { position: f.position, name: f.name, id: String(c.id) })) : undefined} /> : null;
+			return c.id ? <FilmNightCard id={String(c.id)} readOnly={readOnly} onSwap={canReply ? (f) => tell(t("cards.agent.filmNightSwap", { position: f.position, name: f.name, id: String(c.id) })) : undefined} /> : null;
 		case "plugin":
-			return <PluginCard card={card as PluginCardData} onPressed={(label, text) => tell(t("cards.agent.pressed", { label, plugin: c.plugin, text: text.slice(0, 1500) }))} />;
+			return <PluginCard readOnly={readOnly} card={card as PluginCardData} onPressed={(label, text) => tell(t("cards.agent.pressed", { label, plugin: c.plugin, text: text.slice(0, 1500) }))} />;
 		default:
 			return null;
 	}

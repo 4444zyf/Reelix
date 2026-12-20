@@ -258,7 +258,7 @@ function Questions({ disabled, kind, ask, cast, onChanged, onClose }: { disabled
 }
 
 /** A watch answer: the text, the position it was cut at, the faces it names. Also the agent's `watch_ask` card. */
-export function WatchAnswerView({ answer: a, film, onFindSubtitle }: { answer: WatchAnswer; film?: boolean; onFindSubtitle?: () => void }) {
+export function WatchAnswerView({ answer: a, film, onFindSubtitle, readOnly }: { answer: WatchAnswer; film?: boolean; onFindSubtitle?: () => void; readOnly?: boolean }) {
 	const { t, i18n } = useTranslation("chat");
 	const { setDraft } = useChat();
 	const [voice, setVoice] = useState<string>();
@@ -277,7 +277,7 @@ export function WatchAnswerView({ answer: a, film, onFindSubtitle }: { answer: W
 			{voice && <p className="text-xs text-muted-foreground">{t("watch.noVoice", { language: voice })}</p>}
 			<p className="text-xs text-muted-foreground">{t("watch.cut", { position: clock(a.cut_s) })}</p>
 			{a.text && a.no_lines && <p className="text-xs text-muted-foreground">{t("watch.noDialogue", { why: a.no_lines })}</p>}
-			{!a.text && film && onFindSubtitle && (
+			{!readOnly && !a.text && film && onFindSubtitle && (
 				<Button
 					size="sm"
 					variant="outline"
@@ -290,7 +290,7 @@ export function WatchAnswerView({ answer: a, film, onFindSubtitle }: { answer: W
 				</Button>
 			)}
 			{a.people.length > 0 && <Faces people={a.people} />}
-			{a.earlier && a.season !== undefined && <Earlier earlier={a.earlier} titleId={a.title_id} season={a.season} episode={a.episode!} />}
+			{a.earlier && a.season !== undefined && <Earlier earlier={a.earlier} titleId={a.title_id} season={a.season} episode={a.episode!} readOnly={readOnly} />}
 		</div>
 	);
 }
@@ -312,7 +312,7 @@ function Faces({ people }: { people: CastEntry[] }) {
 }
 
 /** Earlier episodes the answer could not draw on, and the owner's button that makes the missing summaries. */
-function Earlier({ earlier: e, titleId, season, episode }: { earlier: WatchEarlier; titleId: string; season: number; episode: number }) {
+function Earlier({ earlier: e, titleId, season, episode, readOnly }: { earlier: WatchEarlier; titleId: string; season: number; episode: number; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	const run = useMutation({ mutationFn: () => endpoints.watchSummarise({ title_id: titleId, season, episode }) });
 	const gaps = e.uncovered.filter((u) => u.why !== "not_summarised");
@@ -325,7 +325,7 @@ function Earlier({ earlier: e, titleId, season, episode }: { earlier: WatchEarli
 					<p className="min-w-0 flex-1">{t("watch.missing", { count: e.missing, tokens: e.tokens.toLocaleString() })}</p>
 					{run.isSuccess ? (
 						<p className="text-foreground">{t("watch.summarising")}</p>
-					) : (
+					) : !readOnly && (
 						<Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
 							<History /> {t("watch.summarise")}
 						</Button>

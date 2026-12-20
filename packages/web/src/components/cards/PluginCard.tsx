@@ -13,7 +13,7 @@ import { CardShell } from "./CardShell";
  * A plugin's card (docs/plugins.md §12.3): Reelix's own components draw what the plugin declared as data.
  * A button runs the plugin's operation as the plugin; what it answers may replace the card.
  */
-export function PluginCard({ card, onPressed }: { card: PluginCardData; onPressed?: (label: string, text: string) => void }) {
+export function PluginCard({ card, onPressed, readOnly }: { card: PluginCardData; readOnly?: boolean; onPressed?: (label: string, text: string) => void }) {
 	const { t } = useTranslation("chat");
 	const [shown, setShown] = useState(card);
 	const [busy, setBusy] = useState<number>();
@@ -48,7 +48,7 @@ export function PluginCard({ card, onPressed }: { card: PluginCardData; onPresse
 			) : (
 				<p className="text-sm text-muted-foreground">{shown.empty}</p>
 			)}
-			{shown.buttons.length > 0 && (
+			{!readOnly && shown.buttons.length > 0 && (
 				<div className="mt-2 flex flex-wrap gap-2">
 					{shown.buttons.map((b) => (
 						<Button key={b.index} size="sm" variant="outline" disabled={busy !== undefined} onClick={() => press(b)}>

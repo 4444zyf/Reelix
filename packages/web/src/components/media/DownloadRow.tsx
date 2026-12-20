@@ -21,7 +21,7 @@ export function downloadDescription(d: Download): string {
 	return d.title_name ? i18n.t("media:download.describeFor", { ...vars, title: d.title_name }) : i18n.t("media:download.describe", vars);
 }
 
-export function DownloadRow({ download, compact, onChanged }: { download: Download; compact?: boolean; onChanged?: () => void }) {
+export function DownloadRow({ download, compact, onChanged, readOnly }: { readOnly?: boolean; download: Download; compact?: boolean; onChanged?: () => void }) {
 	const { t } = useTranslation(["media", "common"]);
 	const qc = useQueryClient();
 	const live = useLiveDownload(download.hash);
@@ -93,29 +93,31 @@ export function DownloadRow({ download, compact, onChanged }: { download: Downlo
 			<div className="mt-1.5">
 				<Why reason={d.reason} />
 			</div>
-			<div className="mt-2 flex flex-wrap items-center gap-1">
-				{active && d.state !== "complete" && (
-					<Button variant="outline" size="sm" className="h-8" disabled={!!busy} onClick={() => act(paused ? "download.resume" : "download.pause", { hash: d.hash }, paused ? t("download.resumed") : t("download.paused")).catch(() => undefined)}>
-						{busy === "download.pause" || busy === "download.resume" ? <Spinner /> : paused ? <Play /> : <Pause />}
-						{paused ? t("shared.resume") : t("shared.pause")}
-					</Button>
-				)}
-				{(d.state === "complete" || d.state === "needs_agent") && (
-					<Button variant="outline" size="sm" className="h-8" disabled={!!busy} onClick={() => act("download.file", { hash: d.hash }, t("download.filingDone")).catch(() => undefined)}>
-						{busy === "download.file" ? <Spinner /> : <FolderInput />}
-						{t("download.fileNow")}
-					</Button>
-				)}
-				{d.state !== "removed" && (
-					<Button variant="ghost" size="sm" className="h-8 text-destructive-foreground" disabled={!!busy} onClick={() => setConfirm(true)}>
-						<Trash2 />
-						{t("common:actions.remove")}
-					</Button>
-				)}
-				<AskAbout text={t("download.askAbout", { desc: downloadDescription(d) })} className="ml-auto" />
-			</div>
+			{!readOnly && (
+				<div className="mt-2 flex flex-wrap items-center gap-1">
+					{active && d.state !== "complete" && (
+						<Button variant="outline" size="sm" className="h-8" disabled={!!busy} onClick={() => act(paused ? "download.resume" : "download.pause", { hash: d.hash }, paused ? t("download.resumed") : t("download.paused")).catch(() => undefined)}>
+							{busy === "download.pause" || busy === "download.resume" ? <Spinner /> : paused ? <Play /> : <Pause />}
+							{paused ? t("shared.resume") : t("shared.pause")}
+						</Button>
+					)}
+					{(d.state === "complete" || d.state === "needs_agent") && (
+						<Button variant="outline" size="sm" className="h-8" disabled={!!busy} onClick={() => act("download.file", { hash: d.hash }, t("download.filingDone")).catch(() => undefined)}>
+							{busy === "download.file" ? <Spinner /> : <FolderInput />}
+							{t("download.fileNow")}
+						</Button>
+					)}
+					{d.state !== "removed" && (
+						<Button variant="ghost" size="sm" className="h-8 text-destructive-foreground" disabled={!!busy} onClick={() => setConfirm(true)}>
+							<Trash2 />
+							{t("common:actions.remove")}
+						</Button>
+					)}
+					<AskAbout text={t("download.askAbout", { desc: downloadDescription(d) })} className="ml-auto" />
+				</div>
+			)}
 			<ConfirmDialog
-				open={confirm}
+				open={!readOnly && confirm}
 				onOpenChange={(o) => {
 					setConfirm(o);
 					if (!o) setDeleteData(false);

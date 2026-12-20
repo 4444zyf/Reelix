@@ -33,7 +33,7 @@ function SpeakButton({ text }: { text: string }) {
 	);
 }
 
-export function MessageView({ item, threadId, live }: { item: ChatItem; threadId: string; live: boolean }) {
+export function MessageView({ item, threadId, live, readOnly }: { item: ChatItem; threadId: string; live: boolean; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	switch (item.role) {
 		case "user":
@@ -89,7 +89,7 @@ export function MessageView({ item, threadId, live }: { item: ChatItem; threadId
 						{item.fallback && <FallbackNote failure={item.fallback} to={item.model} />}
 						<ToolLines tools={item.tools} live={live} workedMs={item.workedMs} />
 						{cards.map(({ key, card }) => (
-							<ChatCard key={key} card={card} threadId={threadId} />
+							<ChatCard key={key} card={card} threadId={threadId} readOnly={readOnly} />
 						))}
 						{item.text && <Markdown text={item.text} />}
 						{item.text && !item.streaming && <SpeakButton text={item.text} />}

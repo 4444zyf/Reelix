@@ -379,12 +379,12 @@ function phrase(app: Reelix, id: string, vars?: Record<string, unknown>): string
 function named(app: Reelix, args: any): string {
 	const id = [args?.title_id, args?.id].find((v) => typeof v === "string" && /^(movie|tv|local):/.test(v));
 	const title = id ? getTitle(app, id) : undefined;
-	return String(title?.name ?? args?.query ?? id ?? "");
+	return title?.name ?? (typeof args?.query === "string" ? args.query : id ?? "");
 }
 
 /** Reelix's own line for a tool call: what ran, in the owner's language. */
 function ranLine(app: Reelix, name: string, args: any): string {
-	const first = (v: unknown, max = 160) => String(v ?? "").split("\n")[0]!.slice(0, max);
+	const first = (v: unknown) => typeof v === "string" ? v.split("\n", 1)[0]!.slice(0, 160) : "";
 	switch (name) {
 		case "bash":
 			return phrase(app, "shell", { command: first(args?.command) })!;
@@ -402,17 +402,17 @@ function ranLine(app: Reelix, name: string, args: any): string {
 		case "notify":
 			return phrase(app, "notify", { title: first(args?.title) })!;
 		case "show":
-			return phrase(app, `show_${args?.kind}`) ?? phrase(app, "tool", { name })!;
+			return (typeof args?.kind === "string" && phrase(app, `show_${args.kind}`)) || phrase(app, "tool", { name })!;
 	}
-	const command = name === "reelix" ? String(args?.command ?? "").trim().replace(/\s+/g, ".") : undefined;
+	const command = name === "reelix" ? (typeof args?.command === "string" ? args.command.trim().replace(/\s+/g, ".") : "") : undefined;
 	if (command === "help" || command === "") return phrase(app, "reelix_help")!;
 	const input = command ? args?.input : args;
 	const op = command ? app.operations.get(command) : app.operations.list().find((o) => o.tool === name);
 	if (!op) return command ? phrase(app, "operation", { name: command })! : phrase(app, "tool", { name: name.replace(/_/g, " ") })!;
 	const id = op.name === "organise" ? (input?.mode === "apply" ? "organise_apply" : "organise_plan") : op.name.replace(/\./g, "_");
 	const title = named(app, input);
-	const season = op.name === "release.search" && input?.season !== undefined ? ` S${input.season}` : "";
-	const file = String(input?.path ?? "").split("/").pop() ?? "";
+	const season = op.name === "release.search" && typeof input?.season === "number" ? ` S${input.season}` : "";
+	const file = typeof input?.path === "string" ? input.path.split("/").pop() ?? "" : "";
 	// A phrase that names something says nothing without it.
 	const marked = phrase(app, id, { name: "\u0000", file: "\u0001" });
 	if (!marked || (marked.includes("\u0000") && !title) || (marked.includes("\u0001") && !file)) return phrase(app, "operation", { name: op.name })!;
@@ -423,8 +423,14 @@ function ranLine(app: Reelix, name: string, args: any): string {
  * A tool call as the chat shows it (docs/2026-11-17-reelix-design.md §7, "Steps in an answer"): `label` is the model's
  * own line when it wrote one, else Reelix's; `ran` is Reelix's line when the label is the model's.
  */
-export function describeToolCall(app: Reelix, name: string, args: any): { label: string; ran?: string } {
-	const ran = app.redact(ranLine(app, name, args));
-	const note = typeof args?.[STEP_NOTE] === "string" ? app.redact(args[STEP_NOTE].replace(/\s+/g, " ").trim()).slice(0, 160) : "";
+export function describeToolCall(app: Reelix, name: string, args: any, allowNote = true): { label: string; ran?: string } {
+	let ran: string;
+	try {
+		ran = ranLine(app, name, args);
+	} catch {
+		ran = phrase(app, "tool", { name }) ?? name;
+	}
+	ran = app.redact(ran);
+	const note = allowNote && typeof args?.[STEP_NOTE] === "string" ? app.redact(args[STEP_NOTE].replace(/\s+/g, " ").trim()).slice(0, 160) : "";
 	return note ? { label: note, ran } : { label: ran };
 }

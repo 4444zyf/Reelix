@@ -45,7 +45,7 @@ function useChange() {
  * A draft as the owner decides on it: Reelix's restatement, what it would allow among the torrents now in the downloader,
  * Approve and Decline (docs/standing-approvals.md §5). In chat and in Settings. `onDecided`: tell the conversation.
  */
-export function StandingDraft({ id, onDecided }: { id: string; onDecided?: (approved: boolean, rule: StandingRule) => void }) {
+export function StandingDraft({ id, onDecided, readOnly }: { id: string; readOnly?: boolean; onDecided?: (approved: boolean, rule: StandingRule) => void }) {
 	const { t } = useTranslation("settings");
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["standing", id], queryFn: () => endpoints.standingRule(id) });
 	const { busy, change } = useChange();
@@ -87,7 +87,7 @@ export function StandingDraft({ id, onDecided }: { id: string; onDecided?: (appr
 					</Disclosure>
 				)}
 			</div>
-			{rule.state === "draft" ? (
+			{rule.state === "draft" && !readOnly ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<Button size="sm" disabled={!!busy} onClick={() => decide(true)}>
 						{busy === "approve" && <Spinner />}

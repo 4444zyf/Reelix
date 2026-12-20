@@ -181,7 +181,7 @@ export function ChatPane({ variant, onClose }: { variant: "screen" | "dock"; onC
 					<div role="log" aria-live="off" aria-label={t("pane.conversation")} className={cn("mx-auto w-full space-y-4 px-3 py-4", variant === "screen" && "max-w-3xl space-y-6 md:px-6")}>
 						{items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("pane.noMessages")}</p>}
 						{items.map((it, i) => (
-							<MessageView key={i} item={it} threadId={activeId} live={!!thread.running && i > turnStart} />
+							<MessageView key={i} item={it} threadId={activeId} readOnly={job} live={!!thread.running && i > turnStart} />
 						))}
 						{thread.running && !thread.pending && (!lastIsAssistant || thread.thinking) && (
 							<div className="flex items-center gap-1 pl-10 text-muted-foreground" aria-label={t("pane.thinking")}>
