@@ -3,11 +3,12 @@ import { ArrowDown, ArrowUp, ChevronsUp, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { op } from "../../lib/api";
-import { modelLabel, modelProvider } from "../../lib/models";
+import { THINKING_LEVELS, type ThinkingLevel, formatModelSpec, modelLabel, modelProvider, parseModelSpec } from "../../lib/models";
 import { cn } from "../../lib/utils";
 import { Badge } from "../common/Badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 import { ModelAvatar } from "../common/ModelAvatar";
 import { LIST_BUTTON, Technical, matchesQuery } from "./form";
 import { FILTERS, type Filter, ModelFacts, useModelFacts } from "./modelFacts";
@@ -54,7 +55,13 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 		c.splice(to, 0, m!);
 		onChange(c);
 	};
-	const addable = models.filter((m) => !value.includes(m));
+	const setThinking = (i: number, level?: ThinkingLevel) => {
+		const c = [...value];
+		c[i] = formatModelSpec(parseModelSpec(c[i]!).id, level);
+		onChange(c);
+	};
+	const chosenIds = new Set(value.map((x) => parseModelSpec(x).id));
+	const addable = models.filter((m) => !chosenIds.has(m));
 	const found = addable.filter((m) => matchesQuery(find, m, modelLabel(m), providerName(modelProvider(m))) && filters.every((f) => FILTERS[f](facts(m))));
 	const groups = [...new Set(found.map(modelProvider))].map((p) => ({ provider: p, models: found.filter((m) => modelProvider(m) === p) }));
 	const close = () => (setAdding(false), setFind(""), setFilters([]));
@@ -63,17 +70,38 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 			{value.length > 0 && (
 				<ol className="divide-y divide-border rounded-md border border-border">
 					{value.map((m, i) => {
-						const name = modelLabel(m);
-						const missing = !models.includes(m);
+						const { id, thinking } = parseModelSpec(m);
+						const name = modelLabel(id);
+						const info = facts(id);
+						const missing = !models.includes(id);
+						const supported = info?.thinkingLevels;
+						const showThinking = (supported && supported.length > 1) || !!thinking;
+						const baseLevels = supported && supported.length > 1 ? supported : thinking ? (info && !info.reasoning ? [thinking] : [...THINKING_LEVELS]) : [];
+						const levels = thinking && !baseLevels.includes(thinking) ? [...baseLevels, thinking] : baseLevels;
 						return (
-							<li key={m} className="flex min-h-11 items-center gap-1 pl-3 pr-1">
+							<li key={`${m}-${i}`} className="flex min-h-11 items-center gap-1 pl-3 pr-1">
 								<span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}.</span>
-								<ModelAvatar model={m} className="ml-2" />
+								<ModelAvatar model={id} className="ml-2" />
 								<span className="min-w-0 flex-1 space-y-0.5 py-2 pl-1.5" title={m}>
 									<span className="block break-words text-sm font-medium">{name}</span>
-									<span className={cn("block text-xs", missing ? "text-warning" : "text-muted-foreground")}>{missing ? unknownNote : providerName(modelProvider(m))}</span>
-									{!missing && <ModelFacts info={facts(m)} className="block" />}
-									<UsedFor labels={usedBy(m)} />
+									<span className={cn("block text-xs", missing ? "text-warning" : "text-muted-foreground")}>{missing ? unknownNote : providerName(modelProvider(id))}</span>
+									{!missing && <ModelFacts info={info} className="block" />}
+									{showThinking && (
+										<div className="flex flex-wrap items-center gap-2 pt-1">
+											<label htmlFor={`thinking-${i}`} className="text-xs text-muted-foreground">
+												{t("models.reasoning")}
+											</label>
+											<Select
+												id={`thinking-${i}`}
+												aria-label={t("models.reasoningFor", { name })}
+												value={thinking ?? ""}
+												onValueChange={(v) => setThinking(i, (v || undefined) as ThinkingLevel | undefined)}
+												className="h-8 w-auto min-w-28 text-xs"
+												options={[{ value: "", label: t("models.thinkingLevel.default") }, ...levels.map((l) => ({ value: l, label: t(`models.thinkingLevel.${l}`) }))]}
+											/>
+										</div>
+									)}
+									<UsedFor labels={usedBy(id)} />
 									<Technical>{m}</Technical>
 								</span>
 								{value.length > 2 && (
@@ -87,7 +115,7 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveDown", { name })} disabled={i === value.length - 1} onClick={() => move(i, i + 1)}>
 									<ArrowDown />
 								</Button>
-								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("models.remove", { name })} onClick={() => onChange(value.filter((x) => x !== m))}>
+								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("models.remove", { name })} onClick={() => onChange(value.filter((_, idx) => idx !== i))}>
 									<X />
 								</Button>
 							</li>

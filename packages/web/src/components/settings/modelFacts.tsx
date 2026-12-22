@@ -1,16 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { op } from "../../lib/api";
+import { parseModelSpec, type ThinkingLevel } from "../../lib/models";
 import { cn } from "../../lib/utils";
 
 /** What decides a choice of model (`model.list`, docs/models-page.md). Prices are per million tokens. */
-export type ModelInfo = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; price?: { input: number; output: number } };
+export type ModelInfo = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; thinkingLevels?: ThinkingLevel[]; price?: { input: number; output: number } };
 
 /** The facts of every model the owner can use, by id. */
 export function useModelFacts(): (id: string) => ModelInfo | undefined {
 	const list = useQuery({ queryKey: ["model.list"], queryFn: () => op<ModelInfo[]>("model.list"), retry: false, staleTime: 60_000 });
 	const byId = new Map((list.data ?? []).map((m) => [m.id, m]));
-	return (id) => byId.get(id);
+	return (id) => byId.get(parseModelSpec(id).id);
 }
 
 /** 200000 → "200k", 1048576 → "1M". */

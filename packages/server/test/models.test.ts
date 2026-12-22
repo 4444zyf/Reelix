@@ -52,6 +52,9 @@ test("model failures: each class from what providers really say, with its action
 		['529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', "rate_limited", "wait"],
 		["Quota exceeded for quota metric 'Generate Content API requests per minute'", "rate_limited", "wait"],
 		["429 You exceeded your current quota, please check your plan and billing details.", "budget", "wait"],
+		["429 You've reached your monthly Google AI Ultra allowance in third-party apps. Resets in 12d 4h. Learn more: https://ai.dev/connect", "budget", "wait", "2026-12-04T14:00:00.000Z"],
+		["429 Monthly Google AI Ultra allowance reached (resets in 5h 18m). Use a Gemini API key until then.", "budget", "wait", "2026-11-22T15:18:00.000Z"],
+		["Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again.", "signed_out", "reconnect"],
 		["magpie: this gateway key's spending limit is reached (day $1.00); resets at 2026-11-23T00:00:00Z", "budget", "wait", "2026-11-23T00:00:00.000Z"],
 		["400 This model's maximum context length is 128000 tokens. However, your messages resulted in 130211 tokens.", "capability", "choose_model"],
 		["Range of input length should be [1, 98304]", "capability", "choose_model"],
@@ -104,6 +107,31 @@ test("model router: the reason is recorded with each failed model, the answer na
 		app.setConfig("models.roles", roles({}));
 		assert.equal(router.pick("chat"), undefined);
 		assert.equal((await router.complete("chat", "s", "u", { scope: "chat" })).model, "pi/default");
+	} finally {
+		app.close();
+	}
+});
+
+test("model router: per-model reasoning effort suffixes resolve to the base model and pass reasoning to completeSimple", async () => {
+	const { app } = tempApp();
+	const optionsSeen: (string | undefined)[] = [];
+	const rt = {
+		getModel: (provider: string, id: string) => (provider === "a" && id === "think" ? { provider, id } : undefined),
+		async completeSimple(_m: any, _ctx: unknown, options?: { reasoning?: string }) {
+			optionsSeen.push(options?.reasoning);
+			return { stopReason: "stop", content: [{ type: "text", text: "ok" }], usage: { totalTokens: 1, cost: { total: 0 } } };
+		},
+	};
+	const router = new ModelRouter(app, () => rt);
+	try {
+		app.setConfig("models.roles", roles({ chat: ["a/think:high"], translate: ["a/think:medium"] }));
+		assert.deepEqual(router.pick("chat"), { spec: "a/think:high", model: { provider: "a", id: "think" }, thinking: "high" });
+		await router.complete("translate", "s", "u", { scope: "translation" });
+		app.setConfig("models.roles", roles({ translate: ["a/think"] }));
+		await router.complete("translate", "s", "u", { scope: "translation" });
+		app.setConfig("models.roles", roles({ translate: ["a/think:off"] }));
+		await router.complete("translate", "s", "u", { scope: "translation" });
+		assert.deepEqual(optionsSeen, ["medium", undefined, undefined]);
 	} finally {
 		app.close();
 	}

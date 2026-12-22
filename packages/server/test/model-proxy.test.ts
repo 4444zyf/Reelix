@@ -130,6 +130,58 @@ test("a Gemini request goes through the provider's proxy, through the runtime th
 	assert.equal(asked.length, 1);
 });
 
+test("Google AI Ultra is registered in pi's runtime and google-interactions requests go through the provider's proxy", async (t) => {
+	const { app, root } = tempApp();
+	t.after(() => app.close());
+	const seen: { url: string; auth?: string }[] = [];
+	const server = createServer((req, res) => {
+		seen.push({ url: req.url!, auth: req.headers.authorization });
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		res.write(`data: ${JSON.stringify({ event_type: "step.start", index: 0, step: { type: "model_output" } })}\n\n`);
+		res.write(`data: ${JSON.stringify({ event_type: "step.delta", index: 0, delta: { type: "text", text: "Done." } })}\n\n`);
+		res.write(`data: ${JSON.stringify({ event_type: "step.stop", index: 0 })}\n\n`);
+		res.write(`data: ${JSON.stringify({ event_type: "interaction.completed", interaction: { id: "i1", status: "completed", usage: { total_input_tokens: 3, total_output_tokens: 2, total_tokens: 5 } } })}\n\n`);
+		res.end("data: [DONE]\n\n");
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => (server.closeAllConnections(), server.close()));
+	const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1beta`;
+	const proxy = await countingProxy();
+	t.after(() => proxy.close());
+
+	const piDir = join(root, "pi");
+	mkdirSync(piDir, { recursive: true });
+	writeFileSync(join(piDir, "models.json"), JSON.stringify({
+		providers: {
+			ultra: {
+				baseUrl,
+				api: "google-interactions",
+				apiKey: "local",
+				headers: { Authorization: "Bearer local" },
+				models: [{ id: "gemini-4-hydrogen" }],
+			},
+		},
+	}));
+	app.setConfig("models.roles", { chat: ["ultra/gemini-4-hydrogen"], background: [], glossary: [], translate: [], review: [] });
+	await runOperation(app, "config.set", { path: "proxy.models", value: { ultra: proxy.url } }, { actor: "owner:cli" });
+	const host = new AgentHost(app, { piDir, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "in_1" });
+	await host.init();
+	t.after(() => host.dispose());
+
+	const builtin = host.runtime!.getProviders().find((p) => p.id === "google-ai-ultra");
+	assert.ok(builtin?.auth.oauth, "pi's runtime exposes google-ai-ultra with OAuth");
+	assert.deepEqual(
+		builtin.getModels().map((m) => m.id).sort(),
+		["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"],
+	);
+
+	const answer = await host.router.complete("chat", "Be brief.", "Say hello.", { scope: "chat" });
+	assert.equal(answer.text, "Done.");
+	assert.deepEqual(answer.skipped, []);
+	assert.equal(proxy.carried, 1, "the google-interactions request went through the proxy");
+	assert.deepEqual(seen, [{ url: "/v1beta/interactions:createPerUserQuota", auth: "Bearer local" }]);
+});
+
 async function waitForLogin(logins: ProviderLogins, id: string, status: LoginView["status"]) {
 	for (let i = 0; i < 600; i++) {
 		const view = logins.state(id);

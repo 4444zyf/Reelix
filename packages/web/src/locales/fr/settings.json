@@ -163,11 +163,14 @@
 	"models": {
 		"title": "Modèles",
 		"thinkingLevel": {
+			"default": "Par défaut",
 			"off": "Désactivée",
 			"minimal": "Minimale",
 			"low": "Faible",
 			"medium": "Moyenne",
-			"high": "Élevée"
+			"high": "Élevée",
+			"xhigh": "Très élevé",
+			"max": "Maximum"
 		},
 		"role": {
 			"chat": "Conversation",
@@ -205,7 +208,7 @@
 		"descriptionShort": "Quel modèle fait quel travail. Chaque liste est essayée dans l'ordre : quand l'un ne peut pas répondre, le suivant est utilisé.",
 		"notAvailable": "indisponible pour l'instant",
 		"reasoning": "Effort de raisonnement",
-		"reasoningHelp": "Combien de temps un modèle de raisonnement réfléchit avant de répondre. Plus haut est plus lent et coûte plus.",
+		"reasoningFor": "Effort de raisonnement pour {{name}}",
 		"translatorHelpShort": "Écrit les lignes d'une traduction de sous-titres. Chercher et télécharger des sous-titres fonctionne sans.",
 		"testRole": "Tester un rôle",
 		"testRoleHelp": "Une courte question par le rôle choisi : la réponse, le modèle qui l'a donnée et le temps qu'il a pris.",

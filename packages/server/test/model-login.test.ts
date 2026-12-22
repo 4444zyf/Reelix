@@ -107,6 +107,7 @@ test("the models page lists each signed-in provider's models with their facts, a
 		getModels: () => [
 			{ id: "fast", provider: "acme", contextWindow: 128_000, input: ["text"], cost: { input: 0.1, output: 0.4 } },
 			{ id: "smart", name: "Big Smart", provider: "big", contextWindow: 200_000, input: ["text", "image"], reasoning: true, cost: { input: 3, output: 15 } },
+			{ id: "ultra", name: "Ultra", provider: "big", reasoning: true, thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: null } },
 			{ id: "free", provider: "local", cost: { input: 0, output: 0 } },
 			{ id: "hidden", provider: "off" },
 		],
@@ -119,7 +120,8 @@ test("the models page lists each signed-in provider's models with their facts, a
 	);
 	assert.deepEqual(logins.models(), [
 		{ id: "acme/fast", provider: "acme", name: "fast", context: 128_000, images: false, reasoning: false, price: { input: 0.1, output: 0.4 } },
-		{ id: "big/smart", provider: "big", name: "Big Smart", context: 200_000, images: true, reasoning: true, price: { input: 3, output: 15 } },
+		{ id: "big/smart", provider: "big", name: "Big Smart", context: 200_000, images: true, reasoning: true, thinkingLevels: ["off", "minimal", "low", "medium", "high"], price: { input: 3, output: 15 } },
+		{ id: "big/ultra", provider: "big", name: "Ultra", images: false, reasoning: true, thinkingLevels: ["low", "medium", "high", "xhigh"] },
 		{ id: "local/free", provider: "local", name: "free", images: false, reasoning: false },
 	], "a signed-out provider's models are left out, and a price of nothing is no price");
 });

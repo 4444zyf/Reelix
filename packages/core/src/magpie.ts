@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
-import { MODEL_ROLES, type ModelRole, roleModels } from "./config.ts";
+import { MODEL_ROLES, type ModelRole, parseModelSpec, roleModels } from "./config.ts";
 import { json, kvGet, kvSet } from "./db.ts";
 import { consumeApproval, hasApproval } from "./approvals.ts";
 import { defineOperation } from "./registry.ts";
@@ -438,7 +438,7 @@ export function assessChange(app: Reelix, st: MagpieState, ch: MagpieChange, act
 	const roles = MODEL_ROLES.map((role) => {
 		const specs = roleModels(app.config, role);
 		const affected = specs.filter((s) => touches(aff, s));
-		const works = (s: MagpieState) => specs.some((x) => !x.startsWith("magpie/") || usable(s, x.slice(7)));
+		const works = (s: MagpieState) => specs.some((x) => !x.startsWith("magpie/") || usable(s, parseModelSpec(x).id.slice(7)));
 		const empty_after = specs.length > 0 && works(st) && !works(after);
 		return { role, affected, empty_after };
 	}).filter((r) => r.affected.length || r.empty_after);

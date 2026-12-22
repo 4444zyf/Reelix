@@ -4,7 +4,7 @@ import { failureReason } from "../common/ModelFailure";
 import { ModelAvatar } from "../common/ModelAvatar";
 import { Badge } from "../common/Badge";
 import { intlLocale } from "../../lib/i18n";
-import { modelLabel } from "../../lib/models";
+import { modelLabel, parseModelSpec } from "../../lib/models";
 import type { ModelFailure } from "../../lib/types";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -30,9 +30,11 @@ const path = (r: Role) => `models.roles.${r}`;
 function RestingNote({ model, rest }: { model: string; rest?: Rest }) {
 	const { t } = useTranslation("settings");
 	const { t: tm } = useTranslation("models");
+	const { id, thinking } = parseModelSpec(model);
+	const label = thinking ? `${modelLabel(id)} (${t(`models.thinkingLevel.${thinking}`)})` : modelLabel(id);
 	return (
 		<Badge tone="warning" className="whitespace-normal">
-			{rest ? t("models.restingWhy", { model: modelLabel(model), reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: modelLabel(model) })}
+			{rest ? t("models.restingWhy", { model: label, reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: label })}
 		</Badge>
 	);
 }
@@ -42,15 +44,19 @@ function Chain({ models, faded }: { models: string[]; faded?: boolean }) {
 	const { t } = useTranslation("settings");
 	return (
 		<span className={cn("flex flex-wrap items-center gap-1.5", faded && "opacity-60")}>
-			{models.map((m, i) => (
-				<Fragment key={m}>
-					{i > 0 && <span className="text-xs text-muted-foreground">{t("models.then")}</span>}
-					<span title={m} className="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface-hover py-0.5 pl-0.5 pr-2.5 text-sm font-medium">
-						<ModelAvatar model={m} className="size-5" />
-						{modelLabel(m)}
-					</span>
-				</Fragment>
-			))}
+			{models.map((m, i) => {
+				const { id, thinking } = parseModelSpec(m);
+				return (
+					<Fragment key={`${m}-${i}`}>
+						{i > 0 && <span className="text-xs text-muted-foreground">{t("models.then")}</span>}
+						<span title={m} className="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface-hover py-0.5 pl-0.5 pr-2.5 text-sm font-medium">
+							<ModelAvatar model={id} className="size-5" />
+							{modelLabel(id)}
+							{thinking && <span className="text-xs font-normal text-muted-foreground">{t(`models.thinkingLevel.${thinking}`)}</span>}
+						</span>
+					</Fragment>
+				);
+			})}
 		</span>
 	);
 }
@@ -130,7 +136,12 @@ export function RoleSheet({ role, draft, models, onClose }: { role?: Role; draft
 	const name = role ? t(`models.role.${role}`) : "";
 	const own = (r: Role) => (draft.get(path(r)) as string[] | undefined) ?? [];
 	// "Chat #1": where else a model is listed, and its place there.
-	const usedBy = (m: string) => ROLES.filter((r) => r !== role && own(r).includes(m)).map((r) => (own(r).length > 1 ? t("models.usedRank", { role: t(`models.role.${r}`), n: own(r).indexOf(m) + 1 }) : t(`models.role.${r}`)));
+	const usedBy = (m: string) =>
+		ROLES.filter((r) => r !== role && own(r).some((x) => parseModelSpec(x).id === m)).map((r) => {
+			const list = own(r);
+			const idx = list.findIndex((x) => parseModelSpec(x).id === m);
+			return list.length > 1 ? t("models.usedRank", { role: t(`models.role.${r}`), n: idx + 1 }) : t(`models.role.${r}`);
+		});
 	const cancel = () => {
 		if (role && before?.role === role) draft.set(path(role), before.value);
 		setBefore(undefined);
