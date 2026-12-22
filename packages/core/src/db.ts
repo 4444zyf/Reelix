@@ -649,6 +649,8 @@ const MIGRATIONS: string[] = [
 		AND rowid NOT IN (SELECT MIN(rowid) FROM inbox WHERE json_extract(payload_json, '$.programme') IS NOT NULL GROUP BY json_extract(payload_json, '$.programme'));
 	CREATE UNIQUE INDEX inbox_programme ON inbox (json_extract(payload_json, '$.programme')) WHERE json_extract(payload_json, '$.programme') IS NOT NULL;
 	`,
+	// 24: per-conversation chat model and reasoning-effort override
+	`ALTER TABLE threads ADD COLUMN model_spec TEXT;`,
 ];
 
 export function openDb(path: string): Db {

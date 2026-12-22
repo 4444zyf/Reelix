@@ -1,0 +1,22 @@
+{
+	"name": "场景查找浏览器搜索",
+	"description": "为场景查找提供百度或 Yandex 的实验性图片搜索。",
+	"label": "浏览器图片搜索",
+	"disabled": "百度和 Yandex 图片搜索均已关闭。",
+	"isolatedBrowser": "图片搜索需要 Reelix 的隔离本地 Chromium。外部浏览器或来源未经验证的浏览器不可用。",
+	"invalidImage": "浏览器图片搜索需要不超过 1 MB 的 JPEG 图片。",
+	"unavailable": "{{engine}} 图片搜索不可用。",
+	"rateLimited": "{{engine}} 限制了搜索频率，请稍后重试。",
+	"verificationTitle": "{{engine}} 需要验证",
+	"verificationBody": "请查看截图并完成该网站的验证，然后重试搜索。",
+	"verificationInbox": "{{engine}} 需要验证，请查看收件箱中的截图。",
+	"verificationRequired": "完成 {{engine}} 的验证后可继续搜索。",
+	"settings": {
+		"enabled_baidu": "启用百度图片搜索",
+		"enabled_baidu_help": "允许外部搜索时，将场景图片发送到百度。",
+		"enabled_yandex": "启用 Yandex 图片搜索",
+		"enabled_yandex_help": "允许外部搜索时，将场景图片发送到 Yandex。",
+		"baidu_url": "百度图片搜索网址",
+		"yandex_url": "Yandex 图片搜索网址"
+	}
+}

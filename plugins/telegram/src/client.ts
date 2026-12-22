@@ -7,6 +7,7 @@ export type TgMessage = {
 	date: number;
 	text?: string;
 	caption?: string;
+	media_group_id?: string;
 	photo?: { file_id: string; width: number; height: number }[];
 	/** A voice message: OGG with Opus. `duration` in seconds. */
 	voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };

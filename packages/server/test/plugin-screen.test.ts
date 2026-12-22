@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { type AppEvent, type PluginInfo, runOperation } from "@reelix/core";
 import { startPlugins } from "@reelix/plugin-testing";
+import ts from "typescript";
 import { makeSessionCookie } from "../src/auth.ts";
 import { webApp } from "../src/http.ts";
 import { declarations, readManifest } from "../src/plugins/manifest.ts";
@@ -179,10 +180,11 @@ test("the screen bridge translates messages and validates navigation and actions
 	const port = { postMessage: (m: unknown) => sent.push(m), onmessage: (_: { data: unknown }) => {} };
 	const parent = { postMessage: (m: unknown) => sent.push(m) };
 	const window = {};
+	const navigator = { userActivation: { isActive: true } };
 	let connect: (event: unknown) => void = () => assert.fail("missing connect handler");
 	const fonts: Record<string, string> = {};
 	const element = { lang: "", style: { colorScheme: "", setProperty: (name: string, value: string) => { fonts[name] = value; } } };
-	const frame = runInNewContext(bootstrap.join("\n") + "\nwindow.reelix", { document: { documentElement: element }, window, self: window, parent, addEventListener: (_: string, fn: typeof connect) => { connect = fn; } });
+	const frame = runInNewContext(bootstrap.join("\n") + "\nwindow.reelix", { document: { documentElement: element }, window, self: window, parent, navigator, addEventListener: (_: string, fn: typeof connect) => { connect = fn; } });
 	assert.deepEqual([frame.lang, element.lang], ["fr", "fr"]);
 	assert.equal(frame.t("screen.greeting", { name: "Alex" }), "Salut Alex");
 	assert.equal(frame.t("screen.nested.home"), "Home");
@@ -230,6 +232,59 @@ test("the screen bridge translates messages and validates navigation and actions
 		{ reelix: 1, type: "go", path: "tracker.example", title: "<Details>", replace: true },
 		{ reelix: 1, type: "actions", actions: [{ id: "visit", label: "Visit", primary: true }, { id: "question", label: "Question", open: "inbox" }] },
 	]);
+
+	const allowed = [
+		{ kind: "inbox" },
+		{ kind: "title", id: "movie:123" },
+		{ kind: "title", id: "local:a_b-2" },
+		{ kind: "chat", draft: "First line\nSecond line" },
+		{ kind: "play", titleId: "tv:23", season: 0, episode: 1 },
+	];
+	const refused = [
+		"javascript:alert(1)", "/admin", "../inbox",
+		{ kind: "inbox", url: "/admin" },
+		{ kind: "title", id: "javascript:alert(1)" },
+		{ kind: "title", id: "/admin" },
+		{ kind: "title", id: "local:../inbox" },
+		{ kind: "title", id: "local:" + "x".repeat(41) },
+		{ kind: "title", id: "tv:10\n" },
+		{ kind: "chat", draft: "\x00 " },
+		{ kind: "play", titleId: "tv:23", season: -1 },
+		{ kind: "play", titleId: "tv:23", episode: 1.5 },
+		{ kind: "play", titleId: "tv:23", episode: "2" },
+		{ kind: "play", titleId: "tv:23", url: "https://elsewhere.example" },
+	];
+	sent.length = 0;
+	for (const input of refused) assert.throws(() => frame.open(input), /Invalid screen open target/);
+	navigator.userActivation.isActive = false;
+	frame.open(allowed[0]);
+	assert.deepEqual(sent, []);
+	navigator.userActivation.isActive = true;
+	for (const target of allowed) frame.open(target);
+	frame.open({ kind: "chat", draft: "\t A\x01\r\nB " + "x".repeat(600) });
+	const wire = JSON.parse(JSON.stringify(sent));
+	assert.deepEqual(wire.slice(0, -1), allowed.map((target) => ({ reelix: 1, type: "open", target })));
+	assert.equal(wire.at(-1).target.draft.length, 500);
+	assert.match(wire.at(-1).target.draft, /^A\nB x/);
+
+	const uploaded = { attachmentId: "scene-1", sha256: "a".repeat(64), mimeType: "image/jpeg", thumbDataUrl: "data:image/jpeg;base64,AAAA", width: 10, height: 10 };
+	const uploads: unknown[] = [];
+	frame.onUploaded((attachment: unknown) => uploads.push(attachment));
+	port.onmessage({ data: { reelix: 1, type: "uploaded", attachment: uploaded } });
+	assert.deepEqual(uploads, [uploaded]);
+	assert.match(SCREEN_CSP, /connect-src 'none'/);
+
+	// Load the real host validator independently of the iframe and React renderer.
+	const hostFile = readFileSync(new URL("../../web/src/screens/PluginScreen.tsx", import.meta.url), "utf8");
+	const { outputText } = ts.transpileModule(hostFile, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } });
+	const exports: { parseOpenTarget?: (target: unknown) => unknown } = {};
+	runInNewContext(outputText, { exports, require: () => ({}) });
+	const parse = exports.parseOpenTarget!;
+	for (const input of refused) assert.equal(parse(input), undefined);
+	assert.equal(parse({ kind: "chat", draft: "x".repeat(501) }), undefined);
+	assert.equal(parse(Object.create({ kind: "inbox" })), undefined);
+	for (const target of allowed) assert.deepEqual(JSON.parse(JSON.stringify(parse(target))), target);
+	assert.deepEqual(JSON.parse(JSON.stringify(parse({ kind: "chat", draft: "  A\x00\x7f\r\nB\tC  " }))), { kind: "chat", draft: "A\nB C" });
 });
 
 test("kit 1 is injected ahead of the bridge and excluded from the screen size limit", (test) => {

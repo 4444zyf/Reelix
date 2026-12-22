@@ -1,0 +1,22 @@
+{
+	"name": "Recherche de scènes dans le navigateur",
+	"description": "Recherche par image expérimentale pour Scene Finder avec Baidu ou Yandex.",
+	"label": "Recherche par image dans le navigateur",
+	"disabled": "La recherche par image dans Baidu et Yandex est désactivée.",
+	"isolatedBrowser": "La recherche nécessite le Chromium local isolé de Reelix. Les navigateurs externes ou non vérifiés sont indisponibles.",
+	"invalidImage": "La recherche nécessite une image JPEG de 1 Mo au maximum.",
+	"unavailable": "La recherche par image dans {{engine}} est indisponible.",
+	"rateLimited": "{{engine}} limite les recherches. Réessayez plus tard.",
+	"verificationTitle": "{{engine}} demande une vérification",
+	"verificationBody": "Consultez la capture d’écran et terminez la vérification sur le site avant de relancer la recherche.",
+	"verificationInbox": "{{engine}} demande une vérification. Consultez la capture dans la boîte de réception.",
+	"verificationRequired": "Terminez la vérification sur {{engine}} pour continuer la recherche.",
+	"settings": {
+		"enabled_baidu": "Activer la recherche par image dans Baidu",
+		"enabled_baidu_help": "Envoie les images à Baidu si la recherche externe est autorisée.",
+		"enabled_yandex": "Activer la recherche par image dans Yandex",
+		"enabled_yandex_help": "Envoie les images à Yandex si la recherche externe est autorisée.",
+		"baidu_url": "Adresse de recherche par image Baidu",
+		"yandex_url": "Adresse de recherche par image Yandex"
+	}
+}

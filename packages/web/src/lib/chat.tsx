@@ -4,7 +4,8 @@ import { toast } from "../components/hooks/use-toast";
 import { ApiError, endpoints, useEventStream } from "./api";
 import i18n from "./i18n";
 import { readsAloud, speak, spokenPart, wakeSpeech } from "./speak";
-import type { Ask, Card, ModelFailure, Thread, ThreadDetail, ToolCall, UiEvent, UiMessage } from "./types";
+import type { Ask, Card, ModelFailure, Thread, ThreadDetail, ToolCall, UiAttachmentFile, UiAttachmentImage, UiEvent, UiMessage } from "./types";
+import { formatBytes, newRequestId } from "./utils";
 
 /**
  * Chat state lives above the routes (design §7): navigating between screens never cuts off a
@@ -12,8 +13,10 @@ import type { Ask, Card, ModelFailure, Thread, ThreadDetail, ToolCall, UiEvent, 
  * `GET /api/threads/:id/events?after=<seq>`, and rebuilt again after `run_end`.
  */
 
+type UserItem = Extract<UiMessage, { role: "user" }> & { queued?: boolean; local?: boolean; from?: string; localId?: string };
+
 export type ChatItem =
-	| { role: "user"; text: string; images?: number; queued?: boolean; local?: boolean; from?: string }
+	| UserItem
 	| { role: "assistant"; text: string; tools: ToolCall[]; cards: Card[]; startedAt?: number; workedMs?: number; error?: string; streaming?: boolean; model?: string; failure?: ModelFailure; fallback?: ModelFailure }
 	| { role: "notice"; text: string; level: "info" | "error"; failure?: ModelFailure }
 	| { role: "answer"; text: string };
@@ -37,7 +40,19 @@ export type ThreadState = {
 const empty = (id: string): ThreadState => ({ id, loaded: false, items: [], seq: 0, running: false, thinking: false, epoch: 0 });
 
 function fromMessages(messages: UiMessage[]): ChatItem[] {
-	return messages.map((m) => (m.role === "user" ? { role: "user", text: m.text, images: m.images } : { role: "assistant", text: m.text, tools: m.tools.map((t) => ({ ...t, done: true })), cards: [], workedMs: m.workedMs, error: m.error, model: m.model, failure: m.failure, fallback: m.fallback }));
+	return messages.map((m) => (m.role === "user" ? { role: "user", text: m.text, images: m.images, attachments: m.attachments, files: m.files } : { role: "assistant", text: m.text, tools: m.tools.map((t) => ({ ...t, done: true })), cards: [], workedMs: m.workedMs, error: m.error, model: m.model, failure: m.failure, fallback: m.fallback }));
+}
+
+function imageCount(item: UserItem): number {
+	return item.images ?? item.attachments?.length ?? 0;
+}
+
+function sameUserMessage(a: UserItem, b: UserItem): boolean {
+	return a.text === b.text && imageCount(a) === imageCount(b) && (a.files?.length ?? 0) === (b.files?.length ?? 0)
+		&& (a.files ?? []).every((file, i) => {
+			const other = b.files?.[i];
+			return other?.name === file.name && (file.size === undefined || other.size === undefined || file.size === other.size);
+		});
 }
 
 type Action =
@@ -45,6 +60,7 @@ type Action =
 	| { type: "loadError"; id: string; error: string }
 	| { type: "event"; id: string; ev: UiEvent }
 	| { type: "local"; id: string; item: ChatItem }
+	| { type: "dropLocal"; id: string; localId: string }
 	| { type: "patch"; id: string; patch: Partial<ThreadState> }
 	| { type: "started"; id: string; runId: string };
 
@@ -82,13 +98,27 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 		}
 		case "user_message": {
 			const text = String(ev.text ?? "");
-			const idx = s.items.findIndex((it) => it.role === "user" && it.local && it.text === text);
-			if (idx >= 0) {
-				const items = s.items.slice();
-				items[idx] = { ...(items[idx] as Extract<ChatItem, { role: "user" }>), local: false, queued: !!ev.queued };
-				return { ...s, items };
-			}
-			return { ...s, items: [...s.items, { role: "user", text, queued: !!ev.queued, from: ev.from as string | undefined, images: typeof ev.images === "number" && ev.images ? ev.images : undefined }] };
+			const attachments = Array.isArray(ev.attachments) ? ev.attachments.flatMap<UiAttachmentImage>((att: unknown) => {
+				if (!att || typeof att !== "object" || !("url" in att) || typeof att.url !== "string") return [];
+				return [{ url: att.url, id: "id" in att && typeof att.id === "string" ? att.id : undefined }];
+			}) : undefined;
+			const files = Array.isArray(ev.files) ? ev.files.flatMap<UiAttachmentFile>((file: unknown) => {
+				if (!file || typeof file !== "object" || !("name" in file) || typeof file.name !== "string") return [];
+				return [{ name: file.name, size: "size" in file && typeof file.size === "number" ? file.size : undefined }];
+			}) : undefined;
+			const from = typeof ev.from === "string" ? ev.from : undefined;
+			const message: UserItem = { role: "user", text, from, queued: !!ev.queued, images: typeof ev.images === "number" && ev.images > 0 ? ev.images : undefined, attachments, files };
+			const candidates = !from || from === "web" ? s.items.filter((it): it is UserItem => it.role === "user" && !!it.local && it.text === text) : [];
+			const local = candidates.find((it) => sameUserMessage(it, message)) ?? (candidates.length === 1 ? candidates[0] : undefined);
+			if (!local) return { ...s, items: [...s.items, message] };
+			return {
+				...s,
+				items: s.items.map((it) => it === local ? {
+					...message,
+					attachments: local.attachments?.length === imageCount(message) ? local.attachments : attachments,
+					files: local.files ?? files,
+				} : it),
+			};
 		}
 		case "assistant_start":
 			return {
@@ -167,21 +197,38 @@ function reducer(store: Store, a: Action): Store {
 	switch (a.type) {
 		case "loaded": {
 			const items = fromMessages(a.detail.messages);
-			const known = new Set(items.filter((i) => i.role === "user").map((i) => (i as { text: string }).text));
+			const saved = new Map<string, UserItem[]>();
+			for (const item of items) {
+				if (item.role !== "user") continue;
+				const matches = saved.get(item.text);
+				if (matches) matches.push(item);
+				else saved.set(item.text, [item]);
+			}
+			const currentUsers = cur.items.filter((i) => i.role === "user");
+			const known = new Set<UserItem>();
+			// Match confirmed turns first so they cannot hide a new optimistic turn with the same content.
+			for (const user of [...currentUsers.filter((i) => !i.local), ...currentUsers.filter((i) => i.local)]) {
+				const matches = saved.get(user.text);
+				if (!matches) continue;
+				const index = matches.findIndex((i) => sameUserMessage(i, user));
+				if (index < 0) continue;
+				matches.splice(index, 1);
+				known.add(user);
+			}
 			// The latest turn as seen live: if the saved conversation lacks it (a run that failed
 			// before anything was saved), keep it; otherwise keep only its error lines.
-			let lastUser = -1;
-			if (!a.reset) for (let i = cur.items.length - 1; i >= 0; i--) if (cur.items[i]!.role === "user") (lastUser = i), (i = -1);
-			const after = lastUser >= 0 ? cur.items.slice(lastUser) : [];
-			const turnSaved = lastUser >= 0 && known.has((cur.items[lastUser] as { text: string }).text);
+			const lastUser = a.reset ? undefined : currentUsers.at(-1);
+			const after = lastUser ? cur.items.slice(cur.items.lastIndexOf(lastUser)) : [];
+			const turnSaved = lastUser && known.has(lastUser);
 			const tail = turnSaved ? after.filter((i) => i.role === "notice" && i.level === "error") : after.map((i) => (i.role === "assistant" ? { ...i, streaming: false } : i));
 			// Keep messages typed here that the saved conversation does not have yet.
-			const unsent = cur.items.filter((i) => i.role === "user" && i.local && !known.has(i.text) && !tail.includes(i));
-			items.push(...tail);
+			const unsent = currentUsers.filter((i) => i.local && !known.has(i) && !tail.includes(i));
 			const seq = a.reset ? a.detail.seq : Math.max(cur.seq, a.detail.seq);
+			// A history response can arrive after a newer model selection has already been saved.
+			const row = !a.reset && cur.row && cur.row.updated_at > a.detail.thread.updated_at ? cur.row : a.detail.thread;
 			return {
 				...store,
-				[a.id]: { ...cur, loaded: true, loadError: undefined, row: a.detail.thread, items: [...items, ...unsent], seq, running: a.detail.running, pending: a.detail.pending, thinking: false, epoch: a.reset ? cur.epoch + 1 : cur.epoch },
+				[a.id]: { ...cur, loaded: true, loadError: undefined, row, items: [...items, ...unsent, ...tail], seq, running: a.detail.running, pending: a.detail.pending, thinking: false, epoch: a.reset ? cur.epoch + 1 : cur.epoch },
 			};
 		}
 		case "loadError":
@@ -190,6 +237,8 @@ function reducer(store: Store, a: Action): Store {
 			return { ...store, [a.id]: applyEvent(cur, a.ev) };
 		case "local":
 			return { ...store, [a.id]: { ...cur, items: [...cur.items, a.item] } };
+		case "dropLocal":
+			return { ...store, [a.id]: { ...cur, items: cur.items.filter((i) => i.role !== "user" || !i.local || i.localId !== a.localId) } };
 		case "patch":
 			return { ...store, [a.id]: { ...cur, ...a.patch } };
 		// The send answered; a run that failed at once may already have ended on the stream.
@@ -198,17 +247,50 @@ function reducer(store: Store, a: Action): Store {
 	}
 }
 
-export type ImageAttachment = { data: string; mimeType: string; name: string };
+export type ImageAttachment = { name: string; mimeType: string } & (
+	| { preview: string; attachmentId: string; sha256?: string }
+	| { data: string }
+);
+export type FileAttachment = { path: string; name: string; size: number; mimeType?: string };
+
+type DraftAttachments = { images: ImageAttachment[]; files: FileAttachment[] };
+type AttachmentBucket = DraftAttachments & { uploading: number };
+type AttachmentCounts = { images: number; files: number };
+type SendResult = { ok: boolean; threadId?: string };
+
+const EMPTY_ATTACHMENTS: AttachmentBucket = { images: [], files: [], uploading: 0 };
+const MAX_IMAGE = 8 * 1024 * 1024;
+const MAX_IMAGES = 4;
+const MAX_FILES = 10;
+
+function readPreview(blob: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result));
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(blob);
+	});
+}
 
 type ChatApi = {
 	activeId: string | null;
 	setActive: (id: string | null) => void;
 	thread: ThreadState | undefined;
+	modelSpec: string | undefined;
+	setModelSpec: (modelSpec: string | null) => Promise<void>;
+	updatingModel: boolean;
+	draftKey: string;
 	draft: string;
 	setDraft: (s: string | ((prev: string) => string)) => void;
+	attachmentState: AttachmentBucket;
+	setAttachments: (key: string, update: (bucket: AttachmentBucket) => AttachmentBucket) => void;
+	addAttachmentFiles: (originKey: string, files: File[]) => void;
+	takeAttachments: (originKey: string) => DraftAttachments | undefined;
+	releaseAttachments: (originKey: string, attachments: DraftAttachments, threadId?: string) => void;
+	restoreAttachments: (key: string, attachments: DraftAttachments) => void;
 	/** Words heard from the microphone: they go after the draft, to be checked and sent; the answer is then read aloud. */
 	dictate: (text: string) => void;
-	send: (text: string, images?: ImageAttachment[]) => Promise<void>;
+	send: (text: string, images?: ImageAttachment[], files?: FileAttachment[]) => Promise<SendResult>;
 	/** A card action already ran an operation: tell the agent what the owner did. */
 	note: (threadId: string, text: string) => Promise<void>;
 	answer: (value: string) => Promise<boolean>;
@@ -237,13 +319,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	const qc = useQueryClient();
 	const [store, dispatch] = useReducer(reducer, {});
 	const [activeId, setActiveId] = useState<string | null>(null);
+	const [newModelSpec, setNewModelSpec] = useState<string | undefined>(undefined);
+	const newModelSpecRef = useRef(newModelSpec);
+	const [updatingModel, setUpdatingModel] = useState(false);
+	const updatingModelRef = useRef(false);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const [buckets, setBuckets] = useState(() => new Map<string, AttachmentBucket>());
+	const currentBuckets = useRef(buckets);
+	const pendingCounts = useRef(new Map<string, AttachmentCounts>());
+	const uploadQueues = useRef(new Map<string, Promise<void>>());
 	const [dockOpen, setDockOpen] = useState(false);
 	const [sending, setSending] = useState(false);
+	const sendingRef = useRef(false);
 	const storeRef = useRef(store);
 	storeRef.current = store;
 	const activeRef = useRef(activeId);
-	activeRef.current = activeId;
 	const skipLoad = useRef(new Set<string>());
 	const opener = useRef<() => void>(() => setDockOpen(true));
 	/** Drafts that hold words from the microphone, and threads whose answer is read aloud: on this device only (docs/voice.md §6.2). */
@@ -271,6 +361,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, [activeId, load]);
 
 	const thread = activeId ? store[activeId] : undefined;
+	const modelSpec = activeId ? thread?.row?.model_spec ?? undefined : newModelSpec;
 	const opens = useRef(0);
 
 	useEventStream({
@@ -329,10 +420,97 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
 	const draftKey = activeId ?? "new";
 	const draft = drafts[draftKey] ?? "";
+	const attachmentState = buckets.get(draftKey) ?? EMPTY_ATTACHMENTS;
 	const setDraft = useCallback(
 		(v: string | ((prev: string) => string)) => setDrafts((d) => ({ ...d, [draftKey]: typeof v === "function" ? v(d[draftKey] ?? "") : v })),
 		[draftKey],
 	);
+
+	const setAttachments = useCallback((key: string, update: (bucket: AttachmentBucket) => AttachmentBucket) => {
+		const prev = currentBuckets.current.get(key) ?? EMPTY_ATTACHMENTS;
+		const next = update(prev);
+		if (prev === next) return;
+		const updated = new Map(currentBuckets.current);
+		if (next.images.length || next.files.length || next.uploading) updated.set(key, next);
+		else updated.delete(key);
+		currentBuckets.current = updated;
+		setBuckets(updated);
+	}, []);
+
+	const adjustPending = useCallback((key: string, attachments: DraftAttachments, direction: 1 | -1) => {
+		const prev = pendingCounts.current.get(key);
+		const images = Math.max(0, (prev?.images ?? 0) + direction * attachments.images.length);
+		const files = Math.max(0, (prev?.files ?? 0) + direction * attachments.files.length);
+		if (images || files) pendingCounts.current.set(key, { images, files });
+		else pendingCounts.current.delete(key);
+	}, []);
+
+	const takeAttachments = useCallback((originKey: string): DraftAttachments | undefined => {
+		if (originKey !== (activeRef.current ?? "new") || sendingRef.current || updatingModelRef.current) return;
+		const { images, files, uploading } = currentBuckets.current.get(originKey) ?? EMPTY_ATTACHMENTS;
+		if (uploading) return;
+		const attachments = { images, files };
+		adjustPending(originKey, attachments, 1);
+		if (images.length || files.length) setAttachments(originKey, () => EMPTY_ATTACHMENTS);
+		return attachments;
+	}, [adjustPending, setAttachments]);
+
+	const releaseAttachments = useCallback((originKey: string, attachments: DraftAttachments, threadId?: string) => {
+		adjustPending(threadId ?? originKey, attachments, -1);
+	}, [adjustPending]);
+
+	const restoreAttachments = useCallback((key: string, { images, files }: DraftAttachments) => {
+		if (!images.length && !files.length) return;
+		setAttachments(key, (bucket) => ({ ...bucket, images: [...images, ...bucket.images], files: [...files, ...bucket.files] }));
+	}, [setAttachments]);
+
+	const addAttachmentFiles = useCallback((originKey: string, files: File[]) => {
+		if (!files.length) return;
+		setAttachments(originKey, (bucket) => ({ ...bucket, uploading: bucket.uploading + 1 }));
+		const queue = (uploadQueues.current.get(originKey) ?? Promise.resolve()).then(async () => {
+			const warned = new Set<string>();
+			const atLimit = (kind: keyof AttachmentCounts, limit: number, key: "tooManyImages" | "tooManyFiles") => {
+				const bucket = currentBuckets.current.get(originKey) ?? EMPTY_ATTACHMENTS;
+				const pending = pendingCounts.current.get(originKey)?.[kind] ?? 0;
+				if (bucket[kind].length + pending < limit) return false;
+				if (!warned.has(key)) {
+					warned.add(key);
+					toast({ title: i18n.t(`chat:composer.${key}`, { limit }), variant: "destructive" });
+				}
+				return true;
+			};
+			const atImageLimit = () => atLimit("images", MAX_IMAGES, "tooManyImages");
+			const atFileLimit = () => atLimit("files", MAX_FILES, "tooManyFiles");
+			for (const file of files) {
+				const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+				const name = file.name || i18n.t("chat:composer.pastedImage");
+				if (isImage ? atImageLimit() : atFileLimit()) continue;
+				if (isImage && file.size > MAX_IMAGE) {
+					toast({ title: i18n.t("chat:composer.imageTooLarge"), description: i18n.t("chat:composer.imageTooLargeDetail", { name, size: formatBytes(file.size), limit: formatBytes(MAX_IMAGE) }), variant: "destructive" });
+					continue;
+				}
+				try {
+					const up = await endpoints.upload(file);
+					if (up.attachmentId) {
+						const { attachmentId, sha256, type: mimeType } = up;
+						const preview = await readPreview(new Blob([file], { type: mimeType }));
+						if (atImageLimit()) continue;
+						setAttachments(originKey, (bucket) => ({ ...bucket, images: [...bucket.images, { attachmentId, sha256, mimeType, name, preview }] }));
+					} else if (isImage) {
+						toast({ title: i18n.t("chat:composer.uploadFailed", { name }), variant: "destructive" });
+					} else if (!atFileLimit()) {
+						setAttachments(originKey, (bucket) => ({ ...bucket, files: [...bucket.files, { path: up.path, name: up.name, size: up.size, mimeType: up.type }] }));
+					}
+				} catch (e) {
+					toast({ title: i18n.t("chat:composer.uploadFailed", { name }), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+				}
+			}
+		}).finally(() => {
+			if (uploadQueues.current.get(originKey) === queue) uploadQueues.current.delete(originKey);
+			setAttachments(originKey, (bucket) => ({ ...bucket, uploading: bucket.uploading - 1 }));
+		});
+		uploadQueues.current.set(originKey, queue);
+	}, [setAttachments]);
 
 	// A draft emptied by hand is no longer dictated.
 	useEffect(() => {
@@ -350,53 +528,101 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 		[draftKey],
 	);
 
-	const setActive = useCallback((id: string | null) => setActiveId(id), []);
+	const setActive = useCallback((id: string | null) => {
+		activeRef.current = id;
+		setActiveId(id);
+	}, []);
 
-	const ensureThread = useCallback(async (nameHint?: string): Promise<string> => {
+	const setModelSpec = useCallback(async (spec: string | null) => {
+		if (updatingModelRef.current) return;
+		if (!activeId) {
+			newModelSpecRef.current = spec || undefined;
+			setNewModelSpec(newModelSpecRef.current);
+			return;
+		}
+		updatingModelRef.current = true;
+		setUpdatingModel(true);
+		try {
+			const updated = await endpoints.patchThread(activeId, { model_spec: spec });
+			dispatch({ type: "patch", id: activeId, patch: { row: updated } });
+			void qc.invalidateQueries({ queryKey: ["threads"] });
+		} catch (e) {
+			toast({ title: i18n.t("chat:notices.modelChangeFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+		} finally {
+			updatingModelRef.current = false;
+			setUpdatingModel(false);
+		}
+	}, [activeId, qc]);
+
+	const ensureThread = useCallback(async (): Promise<string> => {
 		const cur = activeRef.current;
 		if (cur) return cur;
-		const t = await endpoints.createThread(nameHint);
+		const t = await endpoints.createThread(undefined, newModelSpecRef.current);
+		newModelSpecRef.current = undefined;
+		setNewModelSpec(undefined);
 		dispatch({ type: "loaded", id: t.id, detail: { thread: t, messages: [], seq: 0, running: false } });
-		skipLoad.current.add(t.id);
-		activeRef.current = t.id;
-		setActiveId(t.id);
+		if (activeRef.current === null) {
+			skipLoad.current.add(t.id);
+			setActive(t.id);
+		}
 		qc.invalidateQueries({ queryKey: ["threads"] });
 		return t.id;
-	}, [qc]);
+	}, [qc, setActive]);
 
 	const send = useCallback(
-		async (text: string, images: ImageAttachment[] = []) => {
-			const body = text.trim();
-			if (!body && !images.length) return;
+		async (text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []): Promise<SendResult> => {
 			const keyBefore = activeRef.current ?? "new";
-			const pending = activeRef.current ? storeRef.current[activeRef.current]?.pending : undefined;
+			let targetId: string | undefined;
+			const body = text.trim();
+			if (sendingRef.current || updatingModelRef.current || (!body && !images.length && !files.length)) return { ok: false };
+			const pending = storeRef.current[keyBefore]?.pending;
 			// Words from the microphone never answer a question, even after a look (docs/voice.md §6.3).
 			if (pending && dictated.current.has(keyBefore)) {
 				toast({ title: i18n.t("chat:voice.answerFirst"), variant: "destructive" });
-				return;
+				return { ok: false };
 			}
+			sendingRef.current = true;
 			setSending(true);
 			const fromVoice = dictated.current.delete(keyBefore);
-			if (fromVoice) wakeSpeech(); // this tap is the touch iPhone needs before the answer can be read
+			const localId = newRequestId();
+			let queuedSpeech = false;
+			setDrafts((d) => (d[keyBefore] ?? "") === text ? { ...d, [keyBefore]: "" } : d);
 			try {
-				const id = await ensureThread();
-				if (fromVoice) spoken.current.add(id);
-				dispatch({ type: "local", id, item: { role: "user", text: body, images: images.length || undefined, local: true } });
-				setDrafts((d) => ({ ...d, [keyBefore]: "", [id]: "" }));
-				const r = await endpoints.sendMessage(id, body, images.map(({ data, mimeType }) => ({ data, mimeType })));
-				if (r.runId) dispatch({ type: "started", id, runId: r.runId });
+				if (fromVoice) wakeSpeech(); // this tap is the touch iPhone needs before the answer can be read
+				targetId = await ensureThread();
+				if (targetId !== keyBefore) {
+					adjustPending(keyBefore, { images, files }, -1);
+					adjustPending(targetId, { images, files }, 1);
+				}
+				if (fromVoice && !spoken.current.has(targetId)) {
+					spoken.current.add(targetId);
+					queuedSpeech = true;
+				}
+				const attachments = images.length ? images.map((img) => ({ url: "preview" in img ? img.preview : `data:${img.mimeType};base64,${img.data}` })) : undefined;
+				const attachedFiles = files.length ? files.map(({ name, size }) => ({ name, size })) : undefined;
+				dispatch({ type: "local", id: targetId, item: { role: "user", text: body, images: images.length || undefined, attachments, files: attachedFiles, local: true, localId } });
+				const r = await endpoints.sendMessage(targetId, body, images, files);
+				if (r.runId) dispatch({ type: "started", id: targetId, runId: r.runId });
 				qc.invalidateQueries({ queryKey: ["threads"] });
+				return { ok: true, threadId: targetId };
 			} catch (e) {
 				// The server refuses too: it knows which words it heard, and a question can open while this is on its way.
 				if (e instanceof ApiError && e.code === "question_waiting") toast({ title: i18n.t("chat:voice.answerFirst"), variant: "destructive" });
 				else toast({ title: i18n.t("chat:notices.messageNotSent"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
-				if (fromVoice) dictated.current.add(keyBefore);
-				setDrafts((d) => ({ ...d, [keyBefore]: body }));
+				const restoreKey = targetId ?? keyBefore;
+				if (targetId) {
+					dispatch({ type: "dropLocal", id: targetId, localId });
+					if (queuedSpeech) spoken.current.delete(targetId);
+				}
+				if (fromVoice) dictated.current.add(restoreKey);
+				if (text) setDrafts((d) => ({ ...d, [restoreKey]: d[restoreKey] ? `${text}\n\n${d[restoreKey]}` : text }));
+				return { ok: false, threadId: targetId };
 			} finally {
+				sendingRef.current = false;
 				setSending(false);
 			}
 		},
-		[ensureThread, qc],
+		[adjustPending, ensureThread, qc],
 	);
 
 	const note = useCallback(
@@ -436,7 +662,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 		}
 	}, []);
 
-	const newChat = useCallback(() => setActiveId(null), []);
+	const newChat = useCallback(() => setActive(null), [setActive]);
 
 	const askAbout = useCallback((text: string) => {
 		const key = activeRef.current ?? "new";
@@ -452,8 +678,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const value = useMemo<ChatApi>(
-		() => ({ activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending, reload: load }),
-		[activeId, setActive, thread, draft, setDraft, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending, load],
+		() => ({ activeId, setActive, thread, modelSpec, setModelSpec, updatingModel, draftKey, draft, setDraft, attachmentState, setAttachments, addAttachmentFiles, takeAttachments, releaseAttachments, restoreAttachments, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, setDockOpen, registerOpener, sending, reload: load }),
+		[activeId, setActive, thread, modelSpec, setModelSpec, updatingModel, draftKey, draft, setDraft, attachmentState, setAttachments, addAttachmentFiles, takeAttachments, releaseAttachments, restoreAttachments, dictate, send, note, answer, abort, newChat, askAbout, dockOpen, registerOpener, sending, load],
 	);
 	return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

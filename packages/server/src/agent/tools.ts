@@ -1,9 +1,9 @@
 import { resolvePromptSecret } from "@reelix/core/tracker-settings.ts";
-import { existsSync, readFileSync } from "node:fs";
-import { extname } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, tr, typedToolsOff } from "@reelix/core";
+import { MAX_IMAGE_BYTES, MAX_REVIEW_BYTES, imageMimeType, isAllowedArtifactPath, makeReviewFrame } from "../media.ts";
 
 /** A film night's operations that are the owner's decision, and those whose result is shown as the plan's card. */
 const FILM_NIGHT_DECISIONS = ["film_night.vote", "film_night.close", "film_night.cancel", "film_night.remove_ballot"];
@@ -46,11 +46,32 @@ export function textResult(text: string, details?: unknown, images: { data: stri
 	return { content: [{ type: "text" as const, text }, ...images.map((i) => ({ type: "image" as const, ...i }))], details: details ?? {} };
 }
 
-function imageOf(path: string): { data: string; mimeType: string } | undefined {
-	if (!existsSync(path)) return undefined;
-	const ext = extname(path).toLowerCase();
-	const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
-	return { data: readFileSync(path).toString("base64"), mimeType };
+async function inspectionFrames(app: Reelix, out: { frame?: unknown; frames?: unknown } | undefined, pluginId?: string, signal?: AbortSignal): Promise<{ data: string; mimeType: string }[]> {
+	const paths = new Set([out?.frame, ...(Array.isArray(out?.frames) ? out.frames.slice(0, 4) : [])]);
+	const images: { data: string; mimeType: string }[] = [];
+	let remaining = 1_200_000;
+	for (const path of paths) {
+		if (images.length >= 4 || remaining <= 0) break;
+		if (typeof path !== "string" || !isAllowedArtifactPath(app, path, pluginId)) continue;
+		try {
+			const real = realpathSync(path);
+			if (!isAllowedArtifactPath(app, real, pluginId) || statSync(real).size > MAX_IMAGE_BYTES) continue;
+			let bytes: Buffer = readFileSync(real);
+			if (bytes.length > MAX_IMAGE_BYTES) continue;
+			let mimeType = imageMimeType(bytes);
+			if (!mimeType) continue;
+			if (!real.endsWith(".review.jpg") || mimeType !== "image/jpeg" || bytes.length > MAX_REVIEW_BYTES) {
+				bytes = await makeReviewFrame(bytes, signal);
+				mimeType = "image/jpeg";
+			}
+			if (bytes.length > remaining || bytes.length > MAX_REVIEW_BYTES) continue;
+			remaining -= bytes.length;
+			images.push({ data: bytes.toString("base64"), mimeType });
+		} catch {
+			signal?.throwIfAborted();
+		}
+	}
+	return images;
 }
 
 export type ApprovalAsk = { title: string; body: string; request: ApprovalRequest; what: string; again: string; againLater: string };
@@ -186,7 +207,7 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 		const out = r.output as any;
 		// On a chat channel the card is text: the owner approves there only if the channel may approve (docs/standing-approvals.md §1).
 		if (opName === "standing.draft" && tc.kind === "channel") return textResult(`${r.text}\n${await approveOnChannel(tc, out, signal)}`, { op: opName, output: out, actionId: r.actionId });
-		const images = out && typeof out === "object" && typeof out.frame === "string" ? [imageOf(out.frame)].filter((x): x is { data: string; mimeType: string } => !!x) : [];
+		const images = await inspectionFrames(tc.app, out, op?.plugin, signal);
 		// A plugin's card is built now, so the conversation keeps it after the plugin is gone (§12.3).
 		// The downloads card says whose downloads it lists, live and in the reloaded history (it is kept with the result).
 		const card = FILM_NIGHT_CARDS.includes(opName) ? { kind: "film_night", id: out?.plan?.id ?? out?.id } : opName === "download.status" ? { kind: "downloads", downloads: out, title: scope, one: !!(params as { hash?: string }).hash } : opName === "watch.ask" ? { kind: "watch", answer: out } : pluginCard(tc.app, opName, out);
@@ -277,7 +298,7 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 				card = { kind: "releases", releases, pick: p.pick, reason: p.reason };
 			} else if (p.kind === "plan") card = { kind: "plan", items: p.items ?? [], reason: p.reason };
 			else if (p.kind === "image" || p.kind === "verification") {
-				if (!p.path || !existsSync(p.path)) throw new Error(`No image at ${p.path}`);
+				if (typeof p.path !== "string" || !isAllowedArtifactPath(tc.app, p.path)) throw new Error(`No image at ${p.path}`);
 				card = { kind: p.kind, image: `/api/files?path=${encodeURIComponent(p.path)}`, path: p.path, text: p.text };
 			} else if (p.kind === "progress") card = { kind: "progress", hash: p.hash };
 			else card = { kind: "text", text: p.text ?? "" };

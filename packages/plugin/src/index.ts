@@ -111,6 +111,7 @@ export type PluginManifest = {
 		inbox?: boolean;
 		/** Pages in a real browser, in profiles of its own (`ctx.browser`, docs/sites.md). */
 		browser?: boolean;
+		media?: boolean;
 		/** Its `skills` folder (pi's layout, `skills/<name>/SKILL.md`) is loaded into the agent's conversations. */
 		skills?: boolean;
 		/**
@@ -261,7 +262,9 @@ export type AgentToolCall = {
 export type ModelRole = "chat" | "background" | "glossary" | "translate" | "review";
 
 /** One question to the owner's model and its answer. `model`: which one answered, as `provider/id`. */
-export type ModelRequest = { role?: ModelRole; system: string; user: string; signal?: AbortSignal };
+export type ImageMimeType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+export type ModelImage = { data: Uint8Array; mimeType: ImageMimeType };
+export type ModelRequest = { role?: ModelRole; system: string; user: string; signal?: AbortSignal; images?: ModelImage[]; maxAttempts?: number };
 export type ModelAnswer = { text: string; model: string };
 
 /** An HTTP request to one of the plugin's routes (`/api/plugins/<id>/<path>`), from the signed-in owner. `body`: a POST's JSON. `signal`: the caller went away. */
@@ -412,7 +415,20 @@ export type MissingSubtitles = {
 };
 
 /** Who is running a plugin's operation. `request.origin`: the checked web origin of a signed-in browser's request. */
-export type OperationCall = { actor: string; request?: { origin?: string } };
+export type OperationCall = { actor: string; request?: { origin?: string }; signal?: AbortSignal };
+
+export type AttachmentRef = { attachmentId: string; sha256?: string };
+export type NormPoint = { x: number; y: number };
+export type MediaRef = { attachmentId?: string; artifactId?: string; timeoutMs?: number };
+export type ImageTransform = MediaRef & {
+	runId: string;
+	mirrored?: boolean;
+	screenQuad?: [NormPoint, NormPoint, NormPoint, NormPoint];
+	cropBox?: { x: number; y: number; w: number; h: number };
+	aspectHint?: "16:9" | "2.39:1" | "4:3" | "21:9" | "unknown";
+	denoise?: boolean;
+};
+export type MediaArtifact = { artifactId: string; path: string; reviewPath: string };
 
 /** A message from a chat app (§7.4). */
 export type ChatIncoming = {
@@ -421,6 +437,7 @@ export type ChatIncoming = {
 	sender: string;
 	text?: string;
 	images?: { data: Uint8Array; mimeType: string }[];
+	attachments?: AttachmentRef[];
 	/**
 	 * A voice message, at most 60 seconds (docs/voice.md §7). Reelix turns it into words with the owner's speech
 	 * service and offers them back to check ("Heard: …", Send, Discard); it never answers a question or a notice.
@@ -490,7 +507,7 @@ export type PluginContext = {
 	/** Become a provider of a seam listed in `uses.provides`: one of Reelix's, or one another plugin owns (its type comes from that plugin's package). */
 	provide<S extends SeamId | PluginSeamId>(seam: S, provider: S extends SeamId ? SeamContracts[S] : PluginSeamProvider): Promise<void>;
 	/** For a seam this plugin owns (`owns.seams`): call one method on every provider, each within the method's time limit. Results that break the contract come back as errors. */
-	seams: { call<R = unknown>(seam: PluginSeamId, method: string, args: unknown[]): Promise<SeamAnswer<R>[]> };
+	seams: { call<R = unknown>(seam: PluginSeamId, method: string, args: unknown[], options?: { timeoutMs?: number }): Promise<SeamAnswer<R>[]> };
 	/** Emit an event this plugin owns (`owns.events`); the payload is checked against its schema. Listeners cannot delay it. */
 	emit(event: PluginEventId, payload: unknown): Promise<void>;
 	/** A check shown in Doctor. Returning nothing leaves it out of this run. */
@@ -534,6 +551,16 @@ export type PluginContext = {
 	 * 100,000 characters of `system` and `user` together.
 	 */
 	model: { complete(request: ModelRequest): Promise<ModelAnswer | Outcome> };
+	/** Host-managed attachments and images scoped to this plugin (`uses.media`). */
+	media: {
+		readAttachment(attachmentId: string): Promise<{ attachmentId: string; bytes: Uint8Array; mimeType: string; sha256: string }>;
+		transformImage(input: ImageTransform): Promise<MediaArtifact & { width: number; height: number; applied: string[]; warning?: string }>;
+		dhash(ref: MediaRef): Promise<{ dhash: string; lowEntropy: boolean; sha256: string }>;
+		saveArtifact(input: { runId: string; bytes: Uint8Array; mimeType: string; timeoutMs?: number }): Promise<MediaArtifact>;
+		readArtifact(input: { runId: string; artifactId: string }): Promise<{ bytes: Uint8Array; mimeType: string }>;
+		deleteArtifacts(input?: { runId?: string }): Promise<{ deleted: number }>;
+		makeThumb(ref: MediaRef): Promise<{ bytes: Uint8Array; mimeType: "image/jpeg" }>;
+	};
 	/**
 	 * A raw pi extension (`uses.pi`, docs/plugins.md §10.4), loaded into every agent session from now on. Its
 	 * tools must be named `<id>_<name>`; one that collides with a Reelix tool or another plugin's is refused.
@@ -551,6 +578,8 @@ export type PluginContext = {
 	agent: { run(turn: { prompt: string; title?: string; browser?: { profile: string; secrets: { name: string; origin: string }[] } }): Promise<PluginAgentOutcome> };
 	/** Pages in a real browser (`uses.browser`, docs/sites.md), in the plugin's own profiles. A page closes with `close` or when the plugin stops. */
 	browser: {
+		/** Whether the active browser provider uses an external browser. */
+		isExternal(): Promise<boolean>;
 		open(profile: string): Promise<{ page: string }>;
 		act(page: string, action: PluginBrowserAction): Promise<BrowserResult>;
 		close(page: string): Promise<void>;
@@ -583,14 +612,14 @@ export type PluginContext = {
 	};
 	reelix: {
 		/** Run a core operation listed in `uses.runs`; recorded under `plugin:<id>`. */
-		run<T = unknown>(operation: string, input: Record<string, unknown>): Promise<T>;
+		run<T = unknown>(operation: string, input: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>;
 		read: {
 			titles(): Promise<{ withTmdb: number }>;
 			/** State of services. Never contains a secret value. */
 			services(): Promise<{ metadataLocale: string; tmdbKey: boolean }>;
 			/** Bytes free at the download folder; absent when unknown. */
 			freeSpace(): Promise<{ bytes?: number }>;
-			title(id: string): Promise<{ id: string; name: string; series: boolean } | undefined>;
+			title(id: string): Promise<{ id: string; name: string; series: boolean; inLibrary: boolean } | undefined>;
 			download(hash: string): Promise<{ name: string; titleId?: string; seasons: number[] } | undefined>;
 			/** Every download Reelix is looking after. */
 			downloads(): Promise<DownloadRecord[]>;

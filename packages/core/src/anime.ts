@@ -140,6 +140,7 @@ defineOperation({
 	input: Type.Object({ title_id: Type.String(), episode: Type.Integer(), season_hint: Type.Optional(Type.Integer()) }),
 	positional: ["title_id", "episode"],
 	async run(ctx, i) {
+		ctx.signal?.throwIfAborted();
 		const r = resolveAbsolute(ctx.app, requireTitle(ctx.app, i.title_id), i.episode, i.season_hint);
 		if (!r) throw new ReelixError("not_found", "Cannot place that episode; run anime.map or add a per-title note.");
 		return r;

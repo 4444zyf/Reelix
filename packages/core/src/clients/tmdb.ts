@@ -106,30 +106,35 @@ export class TmdbClient {
 		this.proxy = opts.proxy;
 	}
 
-	private async get<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
+	private async get<T>(path: string, params: Record<string, string | number | undefined> = {}, signal?: AbortSignal): Promise<T> {
 		const qs = new URLSearchParams();
 		const bearer = this.key.startsWith("eyJ");
 		if (!bearer) qs.set("api_key", this.key);
 		for (const [k, v] of Object.entries(params)) if (v !== undefined) qs.set(k, String(v));
 		const headers: Record<string, string> = { accept: "application/json" };
 		if (bearer) headers.authorization = `Bearer ${this.key}`;
-		const res = await http(`${this.base}${path}?${qs}`, { headers, proxy: this.proxy, timeoutMs: 15_000 });
-		if (res.status === 404) throw new ReelixError("not_found", `TMDB has no ${path}`);
-		if (res.status === 401) throw new ReelixError("tmdb_auth", "TMDB rejected the API key.");
-		await expectOk(res, `TMDB ${path}`);
-		return res.json<T>();
+		try {
+			const res = await http(`${this.base}${path}?${qs}`, { headers, proxy: this.proxy, timeoutMs: 15_000, signal });
+			if (res.status === 404) throw new ReelixError("not_found", `TMDB has no ${path}`);
+			if (res.status === 401) throw new ReelixError("tmdb_auth", "TMDB rejected the API key.");
+			await expectOk(res, `TMDB ${path}`);
+			return await res.json<T>();
+		} catch (e) {
+			if (signal?.aborted) throw signal.reason;
+			throw e;
+		}
 	}
 
-	async search(query: string, kind?: TmdbKind, year?: number): Promise<TmdbSearchItem[]> {
+	async search(query: string, kind?: TmdbKind, year?: number, signal?: AbortSignal): Promise<TmdbSearchItem[]> {
 		if (kind === "movie") {
-			const r = await this.get<{ results: TmdbSearchItem[] }>("/search/movie", { query, language: this.language, year, include_adult: "false" });
+			const r = await this.get<{ results: TmdbSearchItem[] }>("/search/movie", { query, language: this.language, year, include_adult: "false" }, signal);
 			return r.results.map((x) => ({ ...x, media_type: "movie" }));
 		}
 		if (kind === "tv") {
-			const r = await this.get<{ results: TmdbSearchItem[] }>("/search/tv", { query, language: this.language, first_air_date_year: year, include_adult: "false" });
+			const r = await this.get<{ results: TmdbSearchItem[] }>("/search/tv", { query, language: this.language, first_air_date_year: year, include_adult: "false" }, signal);
 			return r.results.map((x) => ({ ...x, media_type: "tv" }));
 		}
-		const r = await this.get<{ results: TmdbSearchItem[] }>("/search/multi", { query, language: this.language, include_adult: "false" });
+		const r = await this.get<{ results: TmdbSearchItem[] }>("/search/multi", { query, language: this.language, include_adult: "false" }, signal);
 		return r.results.filter((x) => x.media_type === "movie" || x.media_type === "tv");
 	}
 
@@ -164,16 +169,16 @@ export class TmdbClient {
 		return { title: raw.title ?? "", overview: raw.overview ?? "", genres: (raw.genres ?? []).map((g) => g.name), runtime: raw.runtime || undefined, year: Number(raw.release_date?.slice(0, 4)) || undefined, poster_path: raw.poster_path ?? null };
 	}
 
-	async find(externalId: string, source: "imdb_id" | "tvdb_id"): Promise<{ kind: TmdbKind; id: number } | undefined> {
-		const r = await this.get<{ movie_results: { id: number }[]; tv_results: { id: number }[] }>(`/find/${encodeURIComponent(externalId)}`, { external_source: source });
+	async find(externalId: string, source: "imdb_id" | "tvdb_id", signal?: AbortSignal): Promise<{ kind: TmdbKind; id: number } | undefined> {
+		const r = await this.get<{ movie_results: { id: number }[]; tv_results: { id: number }[] }>(`/find/${encodeURIComponent(externalId)}`, { external_source: source }, signal);
 		if (r.movie_results[0]) return { kind: "movie", id: r.movie_results[0].id };
 		if (r.tv_results[0]) return { kind: "tv", id: r.tv_results[0].id };
 		return undefined;
 	}
 
-	async details(kind: TmdbKind, id: number): Promise<TmdbDetails> {
+	async details(kind: TmdbKind, id: number, signal?: AbortSignal): Promise<TmdbDetails> {
 		const append = kind === "movie" ? "alternative_titles,translations,external_ids" : "alternative_titles,translations,external_ids,episode_groups";
-		const raw = await this.get<Record<string, any>>(`/${kind}/${id}`, { language: this.language, append_to_response: append });
+		const raw = await this.get<Record<string, any>>(`/${kind}/${id}`, { language: this.language, append_to_response: append }, signal);
 		const names = new Set<string>();
 		const add = (s?: string) => s && s.trim() && names.add(s.trim());
 		add(raw.title ?? raw.name);
@@ -218,8 +223,8 @@ export class TmdbClient {
 		};
 	}
 
-	async season(tvId: number, season: number): Promise<TmdbSeason> {
-		return this.get(`/tv/${tvId}/season/${season}`, { language: this.language });
+	async season(tvId: number, season: number, signal?: AbortSignal): Promise<TmdbSeason> {
+		return this.get(`/tv/${tvId}/season/${season}`, { language: this.language }, signal);
 	}
 
 	/** A film's cast, or one episode's (`ep`, needed for a show): its regular cast and its guests. */

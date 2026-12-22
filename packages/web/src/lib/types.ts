@@ -328,6 +328,7 @@ export type PluginDeclarations = {
 	agent: boolean;
 	inbox: boolean;
 	browser: boolean;
+	media: boolean;
 	model: boolean;
 	modelRoles: string[];
 	unmetered: boolean;
@@ -455,6 +456,7 @@ export type Thread = {
 	kind: "chat" | "channel" | "job" | "setup" | string;
 	title_id?: string | null;
 	job_run_id?: string | null;
+	model_spec?: string | null;
 	updated_at: string;
 	running?: boolean;
 	pending_question?: boolean;
@@ -482,8 +484,11 @@ export type Card =
 /** `label`: the step's line, the assistant's own when it wrote one; `ran`: Reelix's line for what ran, when the label is the assistant's. */
 export type ToolCall = { id: string; name: string; label: string; ran?: string; isError?: boolean; summary?: string; card?: Card; done?: boolean };
 
+export type UiAttachmentImage = { id?: string; url: string };
+export type UiAttachmentFile = { name: string; size?: number };
+
 export type UiMessage =
-	| { role: "user"; text: string; images?: number }
+	| { role: "user"; text: string; images?: number; attachments?: UiAttachmentImage[]; files?: UiAttachmentFile[] }
 	| { role: "assistant"; text: string; tools: ToolCall[]; workedMs?: number; error?: string; model?: string; failure?: ModelFailure; fallback?: ModelFailure };
 
 export type ThreadDetail = { thread: Thread; messages: UiMessage[]; seq: number; running: boolean; pending?: Ask };

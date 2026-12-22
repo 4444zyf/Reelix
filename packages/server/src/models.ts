@@ -1,5 +1,7 @@
 import { Type } from "typebox";
+import type { ModelImage } from "@reelix/plugin";
 import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, type ThinkingLevel, TranslationPaused, errorMessage, modelProxy, parseModelSpec, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
+import { MAX_IMAGE_BYTES } from "./media.ts";
 
 /** The part of pi's model runtime the router uses (tests pass a fake). */
 export type RuntimeLike = {
@@ -18,6 +20,18 @@ function magpieFetch(app: Reelix): typeof fetch {
 
 const REST_START_MS = 60_000;
 const REST_MAX_MS = 30 * 60_000;
+
+export function validateModelImages(images: ModelImage[] | undefined): void {
+	if (images === undefined) return;
+	if (!Array.isArray(images) || images.length > 4) throw new Error("A model call can include at most 4 images.");
+	let bytes = 0;
+	for (const image of images) {
+		if (!(image?.data instanceof Uint8Array) || !image.data.length || !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(image.mimeType)) throw new Error("Expected PNG, JPEG, WebP or GIF image bytes.");
+		if (image.data.length > MAX_IMAGE_BYTES) throw new Error("A model image can be at most 8 MB.");
+		bytes += image.data.length;
+	}
+	if (bytes > 2 * MAX_IMAGE_BYTES) throw new Error("Model images can total at most 16 MB.");
+}
 
 /** Why a model call failed (docs/models.md, "Why a call failed"). */
 type FailureClass = "signed_out" | "timeout" | "rate_limited" | "budget" | "capability" | "other";
@@ -130,7 +144,7 @@ export class ModelRouter {
 	}
 
 	isResting(spec: string): boolean {
-		const r = this.resting.get(spec);
+		const r = this.resting.get(parseModelSpec(spec).id);
 		return !!r && r.until > Date.now();
 	}
 
@@ -139,10 +153,11 @@ export class ModelRouter {
 	 * until the time its provider named (a rate limit or budget).
 	 */
 	rest(spec: string, failure: ModelFailure): void {
-		const strikes = (this.resting.get(spec)?.strikes ?? 0) + 1;
+		const { id } = parseModelSpec(spec);
+		const strikes = (this.resting.get(id)?.strikes ?? 0) + 1;
 		const backoff = Date.now() + Math.min(REST_MAX_MS, REST_START_MS * 2 ** (strikes - 1));
 		const named = failure.until ? Date.parse(failure.until) : Number.NaN;
-		this.resting.set(spec, { until: Number.isNaN(named) ? backoff : Math.max(backoff, named), strikes, failure: { ...failure, model: spec } });
+		this.resting.set(id, { until: Number.isNaN(named) ? backoff : Math.max(backoff, named), strikes, failure: { ...failure, model: spec } });
 	}
 
 	/** Classify a failed call of `spec`; a budget refusal through magpie waits for magpie's renewal. */
@@ -152,7 +167,7 @@ export class ModelRouter {
 	}
 
 	ok(spec: string): void {
-		this.resting.delete(spec);
+		this.resting.delete(parseModelSpec(spec).id);
 	}
 
 	/**
@@ -167,42 +182,70 @@ export class ModelRouter {
 		return known.find((x) => !this.isResting(x.spec)) ?? known[0];
 	}
 
+	pickVision(accept?: (model: any) => boolean): { spec: string; model: any; thinking?: ThinkingLevel } | undefined {
+		const specs = [...new Set([...this.specs("chat"), ...this.specs("background")])];
+		const available = this.runtime()?.getAvailableSnapshot?.();
+		const candidates = specs.length
+			? specs.map((spec) => ({ spec, model: this.resolve(spec), thinking: parseModelSpec(spec).thinking }))
+			: (available ?? []).map((model) => ({ spec: `${model.provider}/${model.id}`, model, thinking: undefined }));
+		const vision = candidates.filter(({ model }) => model?.input?.includes("image") && (!accept || accept(model)));
+		return vision.find(({ spec }) => !this.isResting(spec)) ?? vision[0];
+	}
+
 	/**
 	 * One question, one answer, no tools. Tries the role's models in order, and only those (pi's default
 	 * when the role has none); what it costs is recorded under `scope` (src/spend.ts in core). When none
 	 * can answer, throws ModelsUnavailable (a TranslationPaused) so the caller waits and tries again
 	 * instead of failing. `timeoutS`: one call's time limit, by default `translation.call_timeout_s`.
 	 */
-	async complete(role: ModelRole, system: string, user: string, o: { scope: SpendScope; signal?: AbortSignal; timeoutS?: number }): Promise<RoutedAnswer> {
+	async complete(role: ModelRole, system: string, user: string, o: { scope: SpendScope; signal?: AbortSignal; timeoutS?: number; images?: ModelImage[]; maxAttempts?: number }): Promise<RoutedAnswer> {
+		validateModelImages(o.images);
+		const images = o.images?.length ? o.images : undefined;
+		const requestedAttempts = typeof o.maxAttempts === "number" && !Number.isNaN(o.maxAttempts) ? Math.max(1, Math.trunc(o.maxAttempts)) : Infinity;
+		const maxAttempts = images ? Math.min(3, requestedAttempts) : requestedAttempts;
 		const signal = o.signal;
+		signal?.throwIfAborted();
+		const limitS = o.timeoutS ?? this.app.config.translation.call_timeout_s;
+		const deadline = images ? AbortSignal.timeout(Math.min(limitS, 60) * 1000) : undefined;
+		const content = images ? [{ type: "text", text: user }, ...images.map((img) => ({ type: "image", data: Buffer.from(img.data).toString("base64"), mimeType: img.mimeType }))] : user;
 		const rt = this.runtime();
 		if (!rt) throw new ModelsUnavailable("The model runtime is not available.", []);
 		let candidates = this.specs(role).map((spec) => ({ spec, model: this.resolve(spec), thinking: parseModelSpec(spec).thinking }));
 		if (!candidates.length) {
-			const d = rt.getAvailableSnapshot?.()[0];
-			if (!d) throw new ModelsUnavailable(`No model is set for "${role}" and pi has no default. Set one under Settings → Models.`, [{ class: "signed_out", action: "reconnect", message: "no model provider is signed in" }]);
-			candidates = [{ spec: `${d.provider}/${d.id}`, model: d, thinking: undefined }];
+			const available = rt.getAvailableSnapshot?.() ?? [];
+			if (!available.length) throw new ModelsUnavailable(`No model is set for "${role}" and pi has no default. Set one under Settings → Models.`, [{ class: "signed_out", action: "reconnect", message: "no model provider is signed in" }]);
+			candidates = (images ? available : available.slice(0, 1)).map((model) => ({ spec: `${model.provider}/${model.id}`, model, thinking: undefined }));
 		}
 		const errors: string[] = [];
 		const failures: ModelFailure[] = [];
+		if (images) candidates = candidates.filter(({ spec, model }) => {
+			if (!model || model.input?.includes("image")) return true;
+			const failure = classifyFailure("This model does not support images.", { model: spec });
+			failures.push(failure);
+			errors.push(`${spec}: ${failure.message}`);
+			return false;
+		});
+		let attempts = 0;
 		// Models that are not resting first; resting ones are still tried last rather than giving up.
 		const ordered = [...candidates.filter((c) => !this.isResting(c.spec)), ...candidates.filter((c) => this.isResting(c.spec))];
 		for (const c of ordered) {
-			if (signal?.aborted) throw new Error("aborted");
+			signal?.throwIfAborted();
+			if (deadline?.aborted || attempts >= maxAttempts) break;
 			if (!c.model) {
 				errors.push(`${c.spec}: not known to pi`);
 				failures.push(classifyFailure("not known to pi (its provider is signed out, or the name is wrong)", { model: c.spec }));
 				continue;
 			}
 			// A model that keeps thinking must not hold the job forever.
-			const limitS = o.timeoutS ?? this.app.config.translation.call_timeout_s;
-			const timer = AbortSignal.timeout(limitS * 1000);
+			attempts++;
+			const timer = deadline ?? AbortSignal.timeout(limitS * 1000);
 			const both = signal ? AbortSignal.any([signal, timer]) : timer;
 			const a = this.active.get(c.spec) ?? { count: 0, role, scope: o.scope };
 			a.count++;
 			this.active.set(c.spec, a);
 			try {
-				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] }, { signal: both, ...(c.thinking && c.thinking !== "off" ? { reasoning: c.thinking } : {}) });
+				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal: both, ...(c.thinking && c.thinking !== "off" ? { reasoning: c.thinking } : {}) });
+				signal?.throwIfAborted();
 				if (timer.aborted && !signal?.aborted) throw new Error(`no answer within ${limitS} s (a reasoning model may need its thinking switched off for this role)`);
 				const text = (m?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("");
 				if (m?.stopReason === "error" || m?.stopReason === "aborted" || !text.trim()) throw new Error(m?.errorMessage || `no answer (${m?.stopReason ?? "empty"})`);
@@ -273,7 +316,9 @@ export class ModelRouter {
 			const uses = this.specs(r);
 			roles[r] = { own: this.app.config.models.roles[r], uses, resting: uses.filter((s) => this.isResting(s)) };
 		}
-		const rests = [...this.resting].filter(([spec]) => this.isResting(spec)).map(([model, r]) => ({ ...r.failure, model, until: new Date(r.until).toISOString() }));
+		const rests = [...this.resting].filter(([, r]) => r.until > Date.now()).map(([id, r]) => ({
+			...r.failure, model: r.failure.model ?? id, until: new Date(r.until).toISOString(),
+		}));
 		return { roles, rests, magpie: this.magpie };
 	}
 }

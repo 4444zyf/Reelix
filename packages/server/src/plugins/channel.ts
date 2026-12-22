@@ -59,14 +59,14 @@ export class FrameReader {
 
 const TAG = "$reelix";
 
-export type WireError = { kind: "operation" | "outcome" | "coded" | "error"; message: string; code?: string; outcome?: unknown; data?: unknown };
+export type WireError = { kind: "operation" | "outcome" | "coded" | "dom" | "error"; name?: "AbortError" | "TimeoutError"; message: string; code?: string; outcome?: unknown; data?: unknown };
 
 type Message =
 	| { k: "call"; id: number; to: number | string; args: unknown[]; via?: number }
 	| { k: "post"; to: string; args: unknown[] }
 	| { k: "result"; id: number; value: unknown }
 	| { k: "error"; id: number; error: WireError }
-	| { k: "abort"; signal: number }
+	| { k: "abort"; signal: number; reason?: WireError }
 	| { k: "release"; fn: number };
 
 type ChannelOptions = {
@@ -188,7 +188,7 @@ export class Channel {
 				return;
 			}
 			case "abort":
-				this.mirrored.get(m.signal)?.controller.abort();
+				this.mirrored.get(m.signal)?.controller.abort(m.reason ? this.errorFrom(m.reason) : undefined);
 				return;
 			case "release":
 				this.handlers.delete(m.fn);
@@ -242,7 +242,7 @@ export class Channel {
 		if (known) return known;
 		const id = this.nextSignal++;
 		this.signalIds.set(s, id);
-		if (!s.aborted) s.addEventListener("abort", () => !this.closed && this.trySend({ k: "abort", signal: id }), { once: true });
+		if (!s.aborted) s.addEventListener("abort", () => !this.closed && this.trySend({ k: "abort", signal: id, reason: this.wireAbortReason(s.reason) }), { once: true });
 		return id;
 	}
 
@@ -250,7 +250,7 @@ export class Channel {
 	marshal(value: unknown, seen = new Set<object>()): unknown {
 		if (typeof value === "function") return { [TAG]: "fn", id: this.handler(value as (...args: unknown[]) => unknown) };
 		if (typeof value !== "object" || value === null) return value;
-		if (value instanceof AbortSignal) return { [TAG]: "signal", id: this.signal(value), aborted: value.aborted };
+		if (value instanceof AbortSignal) return { [TAG]: "signal", id: this.signal(value), aborted: value.aborted, reason: this.wireAbortReason(value.reason) };
 		if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || value instanceof Date || value instanceof RegExp) return value;
 		if (value instanceof Error) return { [TAG]: "error", error: this.wireError(value) };
 		if (seen.has(value)) throw new Error("a value sent to or from a plugin cannot refer to itself");
@@ -311,7 +311,7 @@ export class Channel {
 				}
 				s.uses++;
 				carried?.push(id);
-				if (tagged.aborted) s.controller.abort();
+				if (tagged.aborted) s.controller.abort(tagged.reason ? this.errorFrom(tagged.reason) : undefined);
 				return s.controller.signal;
 			}
 			case "iter": {
@@ -346,6 +346,10 @@ export class Channel {
 		return out;
 	}
 
+	private wireAbortReason(reason: unknown): WireError | undefined {
+		return reason instanceof DOMException && (reason.name === "AbortError" || reason.name === "TimeoutError") ? this.wireError(reason) : undefined;
+	}
+
 	private wireError(e: unknown): WireError {
 		const err = e as { message?: unknown; code?: unknown; data?: unknown; detail?: unknown } | null;
 		const message = typeof err?.message === "string" ? err.message : String(e);
@@ -358,12 +362,14 @@ export class Channel {
 		}
 		if (isOperationError(e)) return { kind: "operation", message, code, data };
 		if (isOutcomeError(e)) return { kind: "outcome", message, outcome: e.outcome };
+		if (e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError")) return { kind: "dom", name: e.name, message };
 		return { kind: this.o.coded?.(e) ? "coded" : "error", message, code, data };
 	}
 
 	private errorFrom(w: WireError): Error {
 		if (w.kind === "operation") return new OperationError(w.code ?? "refused", w.message);
 		if (w.kind === "outcome" && isOutcome(w.outcome)) return new OutcomeError(w.outcome);
+		if (w.kind === "dom" && (w.name === "AbortError" || w.name === "TimeoutError")) return new DOMException(w.message, w.name);
 		const revived = w.kind === "coded" ? this.o.revive?.(w) : undefined;
 		if (revived) return revived;
 		return Object.assign(new Error(w.message), w.code === undefined ? {} : { code: w.code }, w.data === undefined ? {} : { data: w.data });

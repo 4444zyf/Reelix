@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { TranslationPaused, runOperation } from "@reelix/core";
 import { tempApp } from "../../core/test/helpers.ts";
 import { AgentHost, REPO_ROOT } from "../src/agent/host.ts";
+import { makeSessionCookie } from "../src/auth.ts";
+import { webApp } from "../src/http.ts";
 import { JobRunner } from "../src/jobs.ts";
 import { ModelRouter, ModelsUnavailable, classifyFailure, modelTestOperation } from "../src/models.ts";
 
@@ -37,6 +39,164 @@ function fakeRuntime(script: Record<string, () => string | Error | { text: strin
 }
 
 const roles = (r: Partial<Record<"chat" | "background" | "glossary" | "translate" | "review", string[]>>) => ({ chat: [], background: [], glossary: [], translate: [], review: [], ...r });
+
+async function chatModelHost(t: TestContext) {
+	const { app, root } = tempApp();
+	const piDir = app.paths.pi;
+	const host = new AgentHost(app, { piDir, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "in_1" });
+	t.after(() => {
+		host.dispose();
+		app.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+	mkdirSync(piDir, { recursive: true });
+	writeFileSync(join(piDir, "models.json"), JSON.stringify({
+		providers: { test: {
+			baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "local",
+			models: [{ id: "plain" }, { id: "reason", reasoning: true }, { id: "outside" }],
+		} },
+	}));
+	app.setConfig("models.roles", roles({ chat: ["test/plain", "test/reason:medium", "test/missing"], background: ["test/outside"] }));
+	await host.init();
+	return { app, host };
+}
+
+test("chat threads save a configured model and reopen with the selected model and reasoning effort", async (t) => {
+	const { host } = await chatModelHost(t);
+	const chat = host.createThread("Chat", "chat", { model_spec: " test/reason:high " });
+	assert.equal(chat.model_spec, "test/reason:high");
+	assert.equal(host.createThread("Plain", "chat", { model_spec: "test/plain" }).model_spec, "test/plain");
+	assert.equal(host.createThread("Default").model_spec, null);
+
+	const initial = await host.load(chat.id);
+	assert.deepEqual([initial.session.model?.id, initial.session.thinkingLevel], ["reason", "high"]);
+	assert.equal(host.setThreadModel(chat.id, "test/plain").model_spec, "test/plain");
+	const plain = await host.load(chat.id);
+	assert.notStrictEqual(plain, initial);
+	assert.deepEqual([plain.session.model?.id, plain.session.thinkingLevel], ["plain", "off"]);
+
+	assert.equal(host.setThreadModel(chat.id, "test/reason").model_spec, "test/reason");
+	const unsuffixed = await host.load(chat.id);
+	assert.deepEqual([unsuffixed.session.model?.id, unsuffixed.session.thinkingLevel], ["reason", "low"]);
+
+	// Change the selection while pi is opening a session. Load must return the new selection.
+	host.setThreadModel(chat.id, "test/reason:medium");
+	const pending = host.load(chat.id);
+	assert.equal(host.setThreadModel(chat.id, "test/reason:off").model_spec, "test/reason:off");
+	const reopened = await pending;
+	assert.deepEqual([reopened.session.model?.id, reopened.session.thinkingLevel], ["reason", "off"]);
+
+	assert.equal(host.setThreadModel(chat.id, null).model_spec, null);
+	assert.equal((await host.load(chat.id)).session.model?.id, "plain");
+});
+
+test("thread model overrides reject models outside chat, unavailable models, and unsupported reasoning", async (t) => {
+	const { host } = await chatModelHost(t);
+	const chat = host.createThread("Chat");
+	const job = host.createThread("Job", "job");
+	const cases = [
+		["test/outside", "Choose a model from your configured chat models."],
+		["test/reason:unknown", "Choose a model from your configured chat models."],
+		["test/missing", "That model is not available right now."],
+		["test/reason:max", "That reasoning effort is not supported by this model."],
+		["test/plain:high", "That reasoning effort is not supported by this model."],
+		["test/plain:off", "That reasoning effort is not supported by this model."],
+	] as const;
+	for (const [model_spec, message] of cases) {
+		assert.throws(() => host.createThread("Invalid", "chat", { model_spec }), { code: "invalid_input", message });
+		assert.throws(() => host.setThreadModel(chat.id, model_spec), { code: "invalid_input", message });
+	}
+	assert.throws(() => host.createThread("Invalid job", "job", { model_spec: "test/plain" }), { code: "invalid_input" });
+	assert.throws(() => host.setThreadModel(job.id, "test/plain"), { code: "invalid_input" });
+	assert.throws(() => host.setThreadModel("missing", null), { code: "not_found" });
+	assert.equal(host.getThread(chat.id)?.model_spec, null);
+});
+
+test("thread model overrides fall back in chat role order while resting or after removal", async (t) => {
+	const { app, host } = await chatModelHost(t);
+	app.setConfig("models.roles", roles({ chat: ["test/reason:medium", "test/plain"] }));
+	const spec = "test/reason:high";
+	const chat = host.createThread("Chat", "chat", { model_spec: spec });
+	assert.equal((await host.load(chat.id)).session.model?.id, "reason");
+
+	host.router.rest(spec, host.router.classify(spec, "429 Too Many Requests"));
+	assert.equal(host.router.isResting("test/reason:medium"), true);
+	assert.equal(host.router.pick("chat")?.spec, "test/plain");
+	const status = host.router.describe();
+	assert.deepEqual(status.roles.chat?.resting, ["test/reason:medium"]);
+	assert.deepEqual(status.rests.map((rest) => rest.model), [spec]);
+	assert.equal((await host.load(chat.id)).session.model?.id, "plain");
+	assert.equal(host.getThread(chat.id)?.model_spec, spec);
+	host.router.ok("test/reason:medium");
+	assert.equal(host.router.isResting(spec), false);
+	assert.equal((await host.load(chat.id)).session.model?.id, "reason");
+
+	const resolve = host.router.resolve.bind(host.router);
+	const changed = t.mock.method(host.router, "resolve", (id: string) => id === "test/reason"
+		? { ...resolve(id), thinkingLevelMap: { high: null } }
+		: resolve(id));
+	const reduced = await host.load(chat.id);
+	assert.deepEqual([reduced.session.model?.id, reduced.session.thinkingLevel], ["reason", "low"]);
+	changed.mock.restore();
+
+	app.setConfig("models.roles", roles({ chat: ["test/missing", "test/plain"], background: ["test/reason"] }));
+	assert.equal((await host.load(chat.id)).session.model?.id, "plain");
+	assert.equal(host.getThread(chat.id)?.model_spec, spec);
+});
+
+test("thread HTTP routes create, update and clear model overrides, and reject invalid or running changes", async (t) => {
+	const { app, host } = await chatModelHost(t);
+	app.setSecret("web.password_hash", "test-password-hash");
+	const api = webApp({ app, host, jobs: new JobRunner(app, host) });
+	const cookie = makeSessionCookie(app, false).split(";")[0]!;
+	const request = (method: "POST" | "PATCH", path: string, body: object) => api.request(path, {
+		method, headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body),
+	});
+	for (const body of [{}, { model_spec: null }, { model_spec: "  " }]) {
+		const result = await request("POST", "/api/threads", body);
+		assert.equal(result.status, 200);
+		assert.equal((await result.json()).model_spec, null);
+	}
+	for (const model_spec of [42, "test/outside"]) {
+		const result = await request("POST", "/api/threads", { model_spec });
+		assert.equal(result.status, 400);
+		assert.equal((await result.json()).code, "invalid_input");
+	}
+	const created = await request("POST", "/api/threads", { name: "Chat", attach: "title", model_spec: "test/reason:high" });
+	assert.equal(created.status, 200);
+	const chat = await created.json();
+	assert.equal(chat.model_spec, "test/reason:high");
+	assert.equal(chat.attach, "title");
+	const path = `/api/threads/${chat.id}`;
+	assert.equal((await request("PATCH", "/api/threads/missing", { model_spec: null })).status, 404);
+	assert.equal((await request("PATCH", path, { model_spec: [] })).status, 400);
+	assert.equal((await request("PATCH", path, { model_spec: "test/plain:high" })).status, 400);
+
+	const updated = await request("PATCH", path, { name: "Renamed", model_spec: "test/plain" });
+	assert.equal(updated.status, 200);
+	const row = await updated.json();
+	assert.deepEqual([row.name, row.model_spec], ["Renamed", "test/plain"]);
+
+	const rt = await host.load(chat.id);
+	let finish!: () => void;
+	const pending = new Promise<void>((resolve) => { finish = resolve; });
+	t.mock.method(rt.session, "prompt", () => pending);
+	try {
+		assert.ok((await host.send(chat.id, "Hello")).runId);
+		assert.throws(() => host.setThreadModel(chat.id, null), { code: "thread_running" });
+		const running = await request("PATCH", path, { name: "Ignored", model_spec: null });
+		assert.equal(running.status, 409);
+		assert.equal((await running.json()).code, "thread_running");
+		assert.equal(host.getThread(chat.id)?.name, "Renamed");
+		assert.equal(host.getThread(chat.id)?.model_spec, "test/plain");
+	} finally {
+		finish();
+		await pending;
+	}
+	const cleared = await request("PATCH", path, { model_spec: null });
+	assert.equal(cleared.status, 200);
+	assert.equal((await cleared.json()).model_spec, null);
+});
 
 test("model failures: each class from what providers really say, with its action and, where named, the time to wait until", () => {
 	const now = Date.parse("2026-11-22T10:00:00Z");

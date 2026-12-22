@@ -20,7 +20,9 @@ export const SCREEN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style
  *
  * The root page is `/plugins/<id>` and has an empty `path`. Subpages use `/plugins/<id>/<path>`. Read `path` or subscribe with `onPath(fn)`. Call `go(path, { title, replace? })` to navigate in the same frame and name the breadcrumb; `go` to the current path with a title only names it. Paths have at most 200 characters from `[A-Za-z0-9._~/-]`. Dot segments and a leading `//` are invalid. Titles are plain text and have at most 120 characters.
  * Call `actions([{ id, label, primary?, busy?, open? }])` to set up to two header buttons. Labels are plain text and have at most 60 characters. Subscribe with `onAction(fn)` to receive the pressed button's ID. The optional `open: "inbox"` tells Reelix to open its Inbox. Subscribe with `onChanged(fn)` to refresh data after a plugin change.
+ * Call `open({ kind, ... })` from a user gesture to open the Inbox, a title (with `id`), a chat draft, or the native player (with `titleId` and optional `season` and `episode`).
  * Call `setup(entry?, part?)` to have Reelix open the plugin's set-up, which a screen cannot draw: its card in Settings, or Reelix's own form over the page where it has one (docs/plugin-pages.md §1.3). `entry` and `part` are the plugin's own names, at most 80 characters from `[A-Za-z0-9._~-]`. Nothing is answered.
+ * Scene Finder's `setup("upload")` opens a native image picker. `onUploaded(fn)` receives one attachment reference and thumbnail per uploaded image.
  * `t(key, values?)` reads the plugin's `screen.*` messages for the current language, with English fallback. It substitutes `{name}` and `{{name}}` placeholders. A numeric `count` selects a plural suffix such as `_one` or `_other`. It returns the key if the message is missing.
  * With kit 1, `format` supplies `bytes(n)`, `number(n)`, `ratio(n)`, `ago(iso)`, and `date(iso)`. `spark(el, numbers)` draws a small chart.
  *
@@ -33,6 +35,7 @@ const BRIDGE = `((messages, lang, tags) => {
 	const paths = new Set();
 	const actions = new Set();
 	const changes = new Set();
+	const uploads = new Set();
 	const waiting = [];
 	const validPath = (path) => typeof path === "string" && path.length <= 200 && !/[^A-Za-z0-9._~/-]/.test(path)
 		&& !path.startsWith("//") && !path.split("/").some((part) => part === "." || part === "..");
@@ -41,6 +44,23 @@ const BRIDGE = `((messages, lang, tags) => {
 	const validAction = (action) => action && typeof action === "object" && typeof action.id === "string" && action.id.length > 0 && action.id.length <= 80 &&
 		!/[^A-Za-z0-9._~-]/.test(action.id) && text(action.label, 60) && flag(action.primary) && flag(action.busy) && (action.open === undefined || action.open === "inbox");
 	const named = (value) => value === undefined || (typeof value === "string" && value.length > 0 && value.length <= 80 && !/[^A-Za-z0-9._~-]/.test(value));
+	const titleId = (value) => typeof value === "string" && /^(?:movie|tv|local):[A-Za-z0-9_-]{1,40}$/.test(value);
+	const index = (value) => value === undefined || (Number.isSafeInteger(value) && value >= 0);
+	const draftText = (value) => value.replace(/\\r\\n?/g, "\\n").replace(/\\t/g, " ").replace(/[\\x00-\\x09\\x0b-\\x1f\\x7f]/g, "").trim()
+		.slice(0, 500).replace(/[\\ud800-\\udbff]$/, "").trimEnd();
+	const openTarget = (target) => {
+		if (!target || typeof target !== "object" || Array.isArray(target) || !Object.hasOwn(target, "kind")) return;
+		const { kind, id, draft, titleId: title, season, episode } = target;
+		const keys = (...allowed) => Object.keys(target).every((key) => key === "kind" || allowed.includes(key));
+		if (kind === "inbox" && keys()) return { kind };
+		if (kind === "title" && keys("id") && Object.hasOwn(target, "id") && titleId(id)) return { kind, id };
+		if (kind === "chat" && keys("draft") && Object.hasOwn(target, "draft") && typeof draft === "string") {
+			const sanitized = draftText(draft);
+			if (sanitized) return { kind, draft: sanitized };
+		}
+		if (kind === "play" && keys("titleId", "season", "episode") && Object.hasOwn(target, "titleId") &&
+			titleId(title) && index(season) && index(episode)) return { kind, titleId: title, season, episode };
+	};
 	let path = "";
 	const state = { lang, theme: {}, scheme: "dark" };
 	let port;
@@ -62,6 +82,8 @@ const BRIDGE = `((messages, lang, tags) => {
 			for (const fn of actions) fn(m.id);
 		} else if (m.type === "changed") {
 			for (const fn of changes) fn();
+		} else if (m.type === "uploaded" && m.attachment && typeof m.attachment.attachmentId === "string") {
+			for (const fn of uploads) fn(m.attachment);
 		} else if (m.type === "result" || m.type === "error") {
 			const p = pending.get(m.id);
 			if (!p) return;
@@ -102,11 +124,18 @@ const BRIDGE = `((messages, lang, tags) => {
 				send({ reelix: 1, type: "actions", actions: list.map(({ id, label, primary, busy, open }) => ({ id, label, primary, busy, ...(open === "inbox" ? { open } : {}) })) });
 			},
 			onAction(fn) { actions.add(fn); },
+			open(target) {
+				const normalized = openTarget(target);
+				if (!normalized) throw new TypeError("Invalid screen open target");
+				if (navigator.userActivation?.isActive === false) return;
+				send({ reelix: 1, type: "open", target: normalized });
+			},
 			setup(entry, part) {
 				if (!named(entry) || !named(part)) throw new TypeError("Invalid set-up entry or part");
 				send({ reelix: 1, type: "setup", entry, part });
 			},
 			onChanged(fn) { changes.add(fn); },
+			onUploaded(fn) { uploads.add(fn); },
 			t(key, values) {
 				const pick = (lang) => {
 					const catalog = messages[lang];

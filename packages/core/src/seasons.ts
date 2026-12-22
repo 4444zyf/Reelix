@@ -40,7 +40,7 @@ function toInfo(s: TmdbSeason, season: number): SeasonInfo {
 }
 
 /** One season of a show from TMDB, through the `tmdb_seasons` cache; the last copy when TMDB cannot be reached. */
-export async function titleSeason(app: Reelix, t: Title, season: number): Promise<SeasonInfo> {
+export async function titleSeason(app: Reelix, t: Title, season: number, opts?: { signal?: AbortSignal }): Promise<SeasonInfo> {
 	if (t.kind !== "tv") throw new ReelixError("invalid_input", `${t.id} is a film: it has no seasons.`);
 	if (!t.tmdb_id) throw new ReelixError("not_found", `${t.id} is not linked to TMDB, so its seasons are known only from its files.`);
 	const tmdb = app.tmdb();
@@ -50,14 +50,18 @@ export async function titleSeason(app: Reelix, t: Title, season: number): Promis
 	const cached = usable(kept) ? kept : null;
 	const now = Date.now();
 	if (cached && row && now - Date.parse(row.fetched_at) < freshFor(cached, now)) return toInfo(cached, season);
+	const signal = opts?.signal;
+	signal?.throwIfAborted();
 	try {
-		const fresh = await tmdb.season(t.tmdb_id, season);
+		const fresh = await tmdb.season(t.tmdb_id, season, signal);
+		signal?.throwIfAborted();
 		if (!usable(fresh)) throw new ReelixError("tmdb_bad_answer", `TMDB's answer for ${t.id} season ${season} has no episode list.`);
 		app.db
 			.prepare("INSERT INTO tmdb_seasons (tmdb_id, season, language, json, fetched_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tmdb_id, season, language) DO UPDATE SET json = excluded.json, fetched_at = excluded.fetched_at")
 			.run(...key, JSON.stringify(fresh), nowIso());
 		return toInfo(fresh, season);
 	} catch (e) {
+		if (signal?.aborted) throw signal.reason;
 		if (cached) return toInfo(cached, season);
 		throw e;
 	}

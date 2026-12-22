@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { ModelFailure } from "../../lib/types";
 import { cn, formatDateTime } from "../../lib/utils";
-import { modelLabel } from "../../lib/models";
+import { modelDisplayName } from "../../lib/models";
+import { useProviderNames } from "../settings/modelFacts";
 
 /** Why a model failed, in the owner's words (docs/models.md, "Why a call failed"). */
 export function failureReason(t: TFunction<"models">, f: ModelFailure): string {
@@ -27,13 +28,14 @@ function FailureAction({ failure }: { failure: ModelFailure }) {
 /** One model failure: which model, why, the action, and the provider's own words behind a disclosure. */
 export function FailureNote({ failure, className }: { failure: ModelFailure; className?: string }) {
 	const { t } = useTranslation("models");
+	const providerName = useProviderNames();
 	const reason = failureReason(t, failure);
 	return (
 		<div className={cn("flex items-start gap-1.5 text-xs", className)}>
 			<AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
 			<div className="min-w-0 space-y-0.5">
 				<p>
-					{failure.model ? t("failure.failed", { model: modelLabel(failure.model), reason }) : t("failure.failedUnnamed", { reason })} <FailureAction failure={failure} />
+					{failure.model ? t("failure.failed", { model: modelDisplayName(failure.model, providerName), reason }) : t("failure.failedUnnamed", { reason })} <FailureAction failure={failure} />
 				</p>
 				<details>
 					<summary className="cursor-pointer opacity-80">{t("failure.details")}</summary>
@@ -47,12 +49,13 @@ export function FailureNote({ failure, className }: { failure: ModelFailure; cla
 /** An answer came from the role's next model because the one before failed. `to`: the model that answered (absent in a job's record). */
 export function FallbackNote({ failure, to, className }: { failure: ModelFailure; to?: string; className?: string }) {
 	const { t } = useTranslation("models");
+	const providerName = useProviderNames();
 	const reason = failureReason(t, failure);
-	const from = failure.model ? modelLabel(failure.model) : "";
+	const from = failure.model ? modelDisplayName(failure.model, providerName) : "";
 	return (
 		<p className={cn("flex items-start gap-1.5 text-xs text-muted-foreground", className)}>
 			<ArrowRightLeft className="mt-0.5 h-3 w-3 shrink-0" />
-			<span>{to ? t("failure.fallback", { from, to: modelLabel(to), reason }) : t("failure.fallbackJob", { from, reason })}</span>
+			<span>{to ? t("failure.fallback", { from, to: modelDisplayName(to, providerName), reason }) : t("failure.fallbackJob", { from, reason })}</span>
 		</p>
 	);
 }
@@ -60,6 +63,7 @@ export function FallbackNote({ failure, to, className }: { failure: ModelFailure
 /** A job record's model line (`job_runs.models_json`): the models that failed on the way, with why, and the one that did the work. */
 export function JobModels({ json }: { json: string }) {
 	const { t } = useTranslation("models");
+	const providerName = useProviderNames();
 	let record: { model?: string; failures?: ModelFailure[] };
 	try {
 		record = JSON.parse(json);
@@ -74,7 +78,7 @@ export function JobModels({ json }: { json: string }) {
 				<FallbackNote key={i} failure={f} />
 			))}
 			{last && <FailureNote failure={last} className="text-warning" />}
-			{record.model && <p className="text-xs text-muted-foreground">{t("job.model", { model: modelLabel(record.model) })}</p>}
+			{record.model && <p className="text-xs text-muted-foreground">{t("job.model", { model: modelDisplayName(record.model, providerName) })}</p>}
 		</div>
 	);
 }

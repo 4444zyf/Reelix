@@ -34,6 +34,7 @@
 		"ok": "机器人 @{{bot}}，账号已绑定"
 	},
 	"voiceTooLong": "语音消息太长：最多 {{seconds}} 秒。请分段说，或直接输入。",
+	"albumTruncated": "已保留前 {{kept}} 张（共 {{total}} 张）照片。",
 	"voice": {
 		"sent": "已发送",
 		"discarded": "已丢弃",

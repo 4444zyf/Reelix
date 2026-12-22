@@ -1,0 +1,212 @@
+{
+	"name": "reelix-plugin-scene-finder",
+	"version": "0.1.0",
+	"description": "Identifies movies, TV shows and anime from screenshots and photos of screens, using skills, atomic tools, memory and self-evolution.",
+	"private": true,
+	"type": "module",
+	"license": "MIT",
+	"keywords": [
+		"reelix-plugin"
+	],
+	"exports": {
+		"./contract": "./src/contract.ts"
+	},
+	"peerDependencies": {
+		"@reelix/plugin": "*"
+	},
+	"reelix": {
+		"api": 0,
+		"id": "scene-finder",
+		"category": "assistant",
+		"entry": "./src/index.ts",
+		"runtime": "in-process",
+		"screen": {
+			"entry": "./screen/index.html",
+			"title": "Scene finder",
+			"icon": "sparkles",
+			"kit": 1
+		},
+		"settings": "./settings.schema.json",
+		"optional": false,
+		"describe": "external search {external_search}; trace.moe {enable_trace_moe} (key {secret:trace_moe_key}); AnimeTrace {enable_animetrace}",
+		"owns": {
+			"seams": {
+				"scene-finder:provider@1": {
+					"summary": "Extra scene/quote recognition engines called by scene-finder_search.",
+					"methods": {
+						"search": {
+							"limitMs": 20000,
+							"result": {
+								"oneOf": [
+									{
+										"type": "object",
+										"required": [
+											"status",
+											"candidates"
+										],
+										"properties": {
+											"status": {
+												"const": "ok"
+											},
+											"candidates": {
+												"type": "array",
+												"maxItems": 10,
+												"items": {
+													"type": "object",
+													"required": [
+														"title",
+														"provider"
+													],
+													"properties": {
+														"title": {
+															"type": "string",
+															"maxLength": 200
+														},
+														"provider": {
+															"type": "string",
+															"maxLength": 40
+														},
+														"year": {
+															"type": "integer"
+														},
+														"episode": {
+															"type": "integer"
+														},
+														"timestampS": {
+															"type": "number"
+														},
+														"score": {
+															"type": "number"
+														},
+														"excerpt": {
+															"type": "string",
+															"maxLength": 300
+														},
+														"url": {
+															"type": "string",
+															"maxLength": 500
+														}
+													},
+													"additionalProperties": false
+												}
+											},
+											"note": {
+												"type": "string",
+												"maxLength": 200
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"status"
+										],
+										"properties": {
+											"status": {
+												"enum": [
+													"rate_limited",
+													"needs_verification",
+													"unavailable"
+												]
+											},
+											"message": {
+												"type": "string",
+												"maxLength": 200
+											},
+											"url": {
+												"type": "string",
+												"maxLength": 500
+											}
+										},
+										"additionalProperties": false
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"uses": {
+			"media": true,
+			"model": {
+				"roles": [
+					"chat",
+					"background"
+				],
+				"unmetered": true
+			},
+			"operations": {
+				"prepare": "read",
+				"search": "read",
+				"memory": "write",
+				"identify": "write",
+				"history": "read",
+				"history_get": "read",
+				"history_delete": "write",
+				"memory_list": "read",
+				"memory_upsert": "write",
+				"memory_delete": "write",
+				"proposals_list": "read",
+				"playbook_get": "read",
+				"playbook_apply": "destructive",
+				"playbook_edit": "admin",
+				"playbook_rollback": "admin",
+				"playbook_approve": "admin",
+				"playbook_reject": "admin",
+				"cache_clear": "write",
+				"stats_reset": "write",
+				"status": "read",
+				"test": "write"
+			},
+			"tools": [
+				"prepare",
+				"search",
+				"memory"
+			],
+			"skills": true,
+			"hooks": [
+				"agent.prompt@1"
+			],
+			"runs": [
+				"title.find",
+				"title.season",
+				"anime.resolve",
+				"subtitle.match_lines"
+			],
+			"network": [
+				"config:trace_moe_url",
+				"config:trace_moe_media_url",
+				"config:animetrace_url",
+				"config:saucenao_url",
+				"config:google_vision_url",
+				"config:serpapi_url",
+				"config:find_scene_url",
+				"config:anime_mapping_url"
+			],
+			"secrets": [
+				{
+					"name": "trace_moe_key",
+					"origin": "trace_moe_url"
+				},
+				{
+					"name": "saucenao_key",
+					"origin": "saucenao_url"
+				},
+				{
+					"name": "google_vision_key",
+					"origin": "google_vision_url"
+				},
+				{
+					"name": "serpapi_key",
+					"origin": "serpapi_url"
+				},
+				{
+					"name": "find_scene_key",
+					"origin": "find_scene_url"
+				}
+			]
+		}
+	}
+}

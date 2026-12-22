@@ -23,15 +23,18 @@ export function metadataSources(app: Reelix): MetadataProvider[] {
 export const looksLikeLink = (s: string): boolean => !/\s/.test(s) && (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[\w-]+(\.[\w-]+)+\//.test(s) || /^[a-z]+:\w+$/i.test(s));
 
 /** The first source that knows the link, with its hit; or what the sources said when none could read it. */
-export async function readLink(app: Reelix, text: string): Promise<{ provider?: MetadataProvider; hit?: MetaHit; notes: string[] }> {
+export async function readLink(app: Reelix, text: string, signal?: AbortSignal): Promise<{ provider?: MetadataProvider; hit?: MetaHit; notes: string[] }> {
+	signal?.throwIfAborted();
 	const notes: string[] = [];
 	for (const p of metadataSources(app)) {
 		if (!p.has("fromLink")) continue;
 		try {
-			const hit = await p.call("fromLink", [text]);
+			const hit = await p.call("fromLink", [text], { signal });
+			signal?.throwIfAborted();
 			if (isOutcome(hit)) notes.push(outcomeText(p.label, hit));
 			else if (hit) return { provider: p, hit, notes };
 		} catch (e) {
+			if (signal?.aborted) throw signal.reason;
 			notes.push(`${p.label}: ${errorMessage(e)}`);
 		}
 	}

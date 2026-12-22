@@ -44,5 +44,46 @@
 	"openPluginSettings": "Open Settings → Plugins",
 	"breadcrumb": "Breadcrumb",
 	"backTo": "Back to {{page}}",
-	"pluginSettings": "Settings of {{name}}"
+	"pluginSettings": "Settings of {{name}}",
+	"sceneFinder": {
+		"titleUnavailable": "Title unavailable",
+		"draftAppended": "Added to your existing chat draft",
+		"play": "Play",
+		"upload": {
+			"title": "Upload image",
+			"description": "Choose up to four JPEG, PNG, WebP, or GIF images. Each can be up to 8 MB.",
+			"dropPaste": "Drop images here or paste them from the clipboard.",
+			"choose": "Choose images",
+			"submit": "Upload",
+			"tooMany": "Choose up to four images.",
+			"invalidFile": "{{name}} must be a supported image between 1 byte and 8 MB.",
+			"remove": "Remove {{name}}",
+			"failed": "Could not upload the image."
+		},
+		"playbook": {
+			"evidence": "Evidence",
+			"evidenceDeleted": "Deleted",
+			"noEvidence": "No evidence cited.",
+			"title": "Scene Finder playbook",
+			"proposals": "Pending proposals",
+			"current": "Current playbook",
+			"history": "Snapshot history",
+			"proposal": "Proposal",
+			"approve": "Approve",
+			"editApprove": "Edit & approve",
+			"cancelEdit": "Discard edits",
+			"reject": "Reject",
+			"noProposals": "There are no pending proposals.",
+			"save": "Save playbook",
+			"version": "Version {{version}}",
+			"rollback": "Rollback",
+			"noHistory": "There are no saved snapshots.",
+			"content": "Markdown",
+			"counter": "{{chars}} characters · {{bytes}} / {{byteLimit}} bytes · {{rules}} / {{ruleLimit}} rules",
+			"before": "Current text",
+			"after": "Proposed text",
+			"proposalDiff": "Proposal changes",
+			"staleProposal": "The playbook has changed. Use Edit & approve to apply these changes to the current text."
+		}
+	}
 }

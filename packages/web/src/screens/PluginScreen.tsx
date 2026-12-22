@@ -4,12 +4,18 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Empty, ErrorState, Spinner } from "../components/common/States";
+import { toast } from "../components/hooks/use-toast";
+import { PlayCard } from "../components/media/PlayButton";
+import { SceneFinderSetup } from "../components/scene-finder/SceneFinderSetup";
 import { TrackerSites } from "../components/trackers/TrackerSites";
 import { Button } from "../components/ui/button";
-import { ApiError, endpoints } from "../lib/api";
+import { Sheet } from "../components/ui/sheet";
+import { ApiError, endpoints, op } from "../lib/api";
+import { useChat } from "../lib/chat";
 import { onPluginScreenChanged } from "../lib/events";
 import { frameFonts } from "../lib/screen-fonts";
 import { findTheme, useTheme } from "../lib/theme";
+import type { PlayTarget } from "../lib/types";
 import { cn } from "../lib/utils";
 
 /** The theme tokens a plugin's screen receives, as CSS variables of the same names (docs/ui-themes.md); the page kit is drawn with them. */
@@ -39,8 +45,31 @@ function validActions(list: unknown): Action[] | undefined {
 const NAMED = /^[A-Za-z0-9._~-]{1,80}$/;
 const named = (v: unknown): v is string | undefined => v === undefined || (typeof v === "string" && NAMED.test(v));
 
+type PlayRequest = { titleId: string; season?: number; episode?: number };
+type OpenTarget = { kind: "inbox" } | { kind: "title"; id: string } | { kind: "chat"; draft: string } | ({ kind: "play" } & PlayRequest);
+const TITLE_ID = /^(?:movie|tv|local):[A-Za-z0-9_-]{1,40}$/;
+const titleId = (value: unknown): value is string => typeof value === "string" && TITLE_ID.test(value);
+const index = (value: unknown): value is number | undefined => value === undefined || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+
+/** This also checks messages constructed directly on the port. */
+export function parseOpenTarget(input: unknown): OpenTarget | undefined {
+	if (!input || typeof input !== "object" || Array.isArray(input) || !Object.hasOwn(input, "kind")) return;
+	const target = input as Record<string, unknown>;
+	const keys = (...allowed: string[]) => Object.keys(target).every((key) => key === "kind" || allowed.includes(key));
+	const { kind, id, draft, titleId: title, season, episode } = target;
+	if (kind === "inbox" && keys()) return { kind };
+	if (kind === "title" && keys("id") && Object.hasOwn(target, "id") && titleId(id)) return { kind, id };
+	if (kind === "chat" && keys("draft") && Object.hasOwn(target, "draft") && typeof draft === "string" && draft.length <= 500) {
+		const cleaned = draft.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").trim();
+		if (cleaned) return { kind, draft: cleaned };
+	}
+	if (kind === "play" && keys("titleId", "season", "episode") && Object.hasOwn(target, "titleId") &&
+		titleId(title) && index(season) && index(episode)) return { kind, titleId: title, season, episode };
+}
+
 /** The screen asked for the plugin's set-up; `at` tells one asking from the next. */
 export type SetupAsked = { entry?: string; part?: string; at: number };
+export type UploadedAttachment = { attachmentId: string; sha256: string; mimeType: string; thumbDataUrl: string; width: number; height: number };
 /** What Reelix draws itself around a frame: header buttons before and after the screen's own, and a band above the frame. */
 export type AroundFrame = { before?: ReactNode; after?: ReactNode; above?: ReactNode };
 /**
@@ -48,9 +77,9 @@ export type AroundFrame = { before?: ReactNode; after?: ReactNode; above?: React
  * never hold a secret. It is given the page shown and what the screen asked for, tells the frame to read again with
  * `changed`, and renders the page through `children`.
  */
-export type OwnSetup = (props: { path: string; asked?: SetupAsked; changed: () => void; children: (around: AroundFrame) => ReactNode }) => ReactNode;
+export type OwnSetup = (props: { path: string; asked?: SetupAsked; changed: () => void; notifyUploaded: (attachment: UploadedAttachment) => void; children: (around: AroundFrame) => ReactNode }) => ReactNode;
 /** The built-in plugins whose set-up is on their page; every other plugin's is its card in Settings. */
-const OWN_SETUP: Record<string, OwnSetup> = { sites: TrackerSites };
+const OWN_SETUP: Record<string, OwnSetup> = { sites: TrackerSites, "scene-finder": SceneFinderSetup };
 
 /** "/hdsky.me/" and "hdsky.me" are the same page; "" is the screen's first page. */
 const tidy = (p: string) => p.replace(/^\/+|\/+$/g, "");
@@ -62,6 +91,7 @@ const titles = new Map<string, string>();
 /** At most one `changed` a second reaches a screen; and after a minute away it is told on coming back (docs/plugin-pages.md §1.6). */
 const CHANGED_EVERY_MS = 1000;
 const AWAY_MS = 60_000;
+const OPEN_EVERY_MS = 800;
 
 /**
  * A plugin's own screen (docs/plugins.md §16, docs/plugin-pages.md). Its document runs in a frame sandboxed to
@@ -76,14 +106,53 @@ const AWAY_MS = 60_000;
  */
 export function PluginScreen() {
 	const { id = "", "*": rest = "" } = useParams();
+	return <PluginPage key={id} id={id} rest={rest} />;
+}
+
+function PluginPage({ id, rest }: { id: string; rest: string }) {
 	const location = useLocation();
 	const navigate = useNavigate();
 	const { t, i18n } = useTranslation("nav");
+	const chat = useChat();
 	const theme = useTheme();
 	const frame = useRef<HTMLIFrameElement | null>(null);
 	const bridge = useRef<Bridge>({ loads: 0, closed: false });
+	const uploaded = useRef<UploadedAttachment[]>([]);
 	const [actions, setActions] = useState<Action[]>([]);
 	const [asked, setAsked] = useState<SetupAsked>();
+	const [play, setPlay] = useState<PlayRequest>();
+	const lastOpen = useRef(-Infinity);
+	const handleOpen = useRef<(input: unknown, active: () => boolean) => Promise<void>>(async () => {});
+	handleOpen.current = async (input, active) => {
+		const now = performance.now();
+		if (navigator.userActivation?.isActive === false || now - lastOpen.current < OPEN_EVERY_MS) return;
+		const target = parseOpenTarget(input);
+		if (!target) return;
+		lastOpen.current = now;
+		switch (target.kind) {
+			case "inbox":
+				navigate("/inbox");
+				break;
+			case "title":
+				try {
+					const found = await endpoints.titleShow(target.id);
+					if (found.title?.id !== target.id) throw new Error();
+				} catch {
+					if (active() && lastOpen.current === now) toast({ title: t("sceneFinder.titleUnavailable") });
+					return;
+				}
+				if (active() && lastOpen.current === now) navigate("/library/" + encodeURIComponent(target.id));
+				break;
+			case "chat":
+				if (chat.draft) toast({ title: t("sceneFinder.draftAppended") });
+				chat.setDraft((draft) => draft ? `${draft}\n\n${target.draft}` : target.draft);
+				navigate("/chat");
+				break;
+			case "play":
+				setPlay(target);
+				break;
+		}
+	};
 	const Own = Object.hasOwn(OWN_SETUP, id) ? OWN_SETUP[id] : undefined;
 	// Loaded once per language: a refetch would load the frame again and lose what the screen shows.
 	const { data, dataUpdatedAt, error, isLoading, refetch } = useQuery({ queryKey: ["plugin-screen", id, i18n.language], queryFn: () => endpoints.pluginScreen(id, i18n.language), staleTime: Infinity, refetchOnWindowFocus: false });
@@ -142,7 +211,8 @@ export function PluginScreen() {
 			b.port = port1;
 			port1.onmessage = async (ev: MessageEvent) => {
 				const r = ev.data as Record<string, unknown> | null;
-				if (!r || r.reelix !== 1 || b.port !== port1) return;
+				const active = () => bridge.current === b && b.port === port1;
+				if (!r || r.reelix !== 1 || !active()) return;
 				if (r.type === "go") {
 					const title = r.title === undefined ? undefined : text(r.title, 120);
 					if (!validPath(r.path) || (r.title !== undefined && !title)) return;
@@ -154,6 +224,8 @@ export function PluginScreen() {
 				} else if (r.type === "actions") {
 					const list = validActions(r.actions);
 					if (list) setActions(list);
+				} else if (r.type === "open") {
+					await handleOpen.current(r.target, active);
 				} else if (r.type === "setup") {
 					if (!named(r.entry) || !named(r.part)) return;
 					if (Own) setAsked((old) => ({ entry: r.entry as string | undefined, part: r.part as string | undefined, at: (old?.at ?? 0) + 1 }));
@@ -170,6 +242,7 @@ export function PluginScreen() {
 			win.postMessage({ reelix: 1, type: "connect" }, "*", [port2]);
 			port1.postMessage(context());
 			port1.postMessage({ reelix: 1, type: "path", path: pathRef.current });
+			for (const attachment of uploaded.current.splice(0)) port1.postMessage({ reelix: 1, type: "uploaded", attachment });
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
@@ -293,11 +366,33 @@ export function PluginScreen() {
 	);
 	// The frame reads again when Reelix's own form changed what it shows.
 	const changed = () => bridge.current.port?.postMessage({ reelix: 1, type: "changed" });
-	return Own ? (
-		<Own path={path} asked={asked} changed={changed}>
-			{page}
-		</Own>
-	) : (
-		page({})
+	const notifyUploaded = (attachment: UploadedAttachment) => {
+		const current = bridge.current;
+		if (current.port) current.port.postMessage({ reelix: 1, type: "uploaded", attachment });
+		else if (!current.closed) uploaded.current.push(attachment);
+	};
+	return (
+		<>
+			{Own ? <Own path={path} asked={asked} changed={changed} notifyUploaded={notifyUploaded}>{page}</Own> : page({})}
+			{play && <PlaySheet request={play} close={() => setPlay(undefined)} />}
+		</>
+	);
+}
+
+function PlaySheet({ request: { titleId, season, episode }, close }: { request: PlayRequest; close: () => void }) {
+	const { t } = useTranslation("nav");
+	const target = useQuery({
+		queryKey: ["plugin-screen-play", titleId, season, episode],
+		queryFn: () => op<PlayTarget>("title.play", { id: titleId, season, episode }),
+		retry: false,
+	});
+	return (
+		<Sheet open onOpenChange={(open) => !open && close()} title={t("sceneFinder.play")} className="max-w-lg">
+			{target.isPending ? <Spinner /> : target.isError ? (
+				<ErrorState error={target.error} onRetry={() => target.refetch()} />
+			) : (
+				<PlayCard target={target.data} />
+			)}
+		</Sheet>
 	);
 }

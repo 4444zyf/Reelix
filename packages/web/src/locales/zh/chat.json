@@ -37,12 +37,18 @@
 		"orType": "也可以在下方输入回答。"
 	},
 	"composer": {
+		"modelRestingFallback": "暂时改用 {{fallback}}",
+		"modelResting": "出错后冷却中",
+		"model": "对话模型",
+		"thinking": "思考强度",
+		"tooManyFiles": "最多可以附加 {{limit}} 个文件。",
+		"tooManyImages": "最多可以附加 {{limit}} 张图片。",
 		"pastedImage": "粘贴的图片",
 		"imageTooLarge": "图片过大",
 		"imageTooLargeDetail": "{{name}}：{{size}}（上限 {{limit}}）",
-		"droppedFile": "我上传了一个文件到 {{path}}（{{name}}，{{size}}）。",
 		"uploadFailed": "上传失败：{{name}}",
-		"dropHint": "松开即可上传并告诉助手",
+		"dropHint": "拖放文件以添加附件",
+		"removeFile": "移除文件",
 		"removeImage": "移除图片",
 		"uploading": "上传中…",
 		"attach": "添加附件",
@@ -54,6 +60,7 @@
 		"send": "发送"
 	},
 	"message": {
+		"imageAlt": "附加的图片",
 		"from": "来自 {{source}}",
 		"images_other": "{{count}} 张图片",
 		"queued": "将在当前步骤完成后送达",
@@ -65,6 +72,7 @@
 		"worked": "用时 {{time}} · {{steps}}"
 	},
 	"notices": {
+		"modelChangeFailed": "无法切换模型",
 		"stopped": "已停止。",
 		"failed": "出了点问题。",
 		"messageNotSent": "消息未发送",

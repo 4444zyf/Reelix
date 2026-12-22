@@ -472,6 +472,7 @@
 			"agent": "Background assistant turns: {{v}}",
 			"inbox": "Inbox and proposals: {{v}}",
 			"browser": "Pages in the browser, in profiles of its own: {{v}}",
+			"media": "Image processing and attachments: {{v}}",
 			"model": "Your model: {{v}}",
 			"pi": "Raw pi extension (advanced): {{v}}",
 			"native": "Compiled dependencies: {{v}}",

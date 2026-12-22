@@ -1,6 +1,8 @@
 import { resolvePromptSecret } from "@reelix/core/tracker-settings.ts";
-import { existsSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, renameSync, rmSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	type BashOperations,
@@ -19,9 +21,10 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
-import { type Reelix, ReelixError, type ThinkingLevel, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, parseModelSpec, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
+import { type AgentToolCall, type AttachmentRef, type BrowserGrant, outsideLine } from "@reelix/plugin";
+import { type Reelix, ReelixError, type ThinkingLevel, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, formatModelSpec, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, parseModelSpec, recordSpend, runOperation, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
+import { MAX_IMAGE_BYTES, hasChatAttachment, imageMimeType, readChatAttachment, resolveUploadedFile, saveChatAttachment } from "../media.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
 import { modelPaths, proxyModelRefresh, proxyModelRequests } from "../model-proxy.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
@@ -36,12 +39,193 @@ export type UiEvent = { seq: number; threadId: string; type: string; [k: string]
 /** How a run ended. `model`: the model it ran on (none: pi's default); `failure`: why that model failed, if it did. */
 type RunOutcome = { state: string; text: string; parkedOn?: string; model?: string; failure?: ModelFailure };
 
-export type ThreadRow = { id: string; name: string; kind: string; session_file: string | null; title_id: string | null; job_run_id: string | null; created_at: string; updated_at: string; archived: number };
+export type ThreadRow = { id: string; name: string; kind: string; session_file: string | null; title_id: string | null; job_run_id: string | null; created_at: string; updated_at: string; archived: number; model_spec: string | null };
 
 type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
 
 const WEB_OWNER = "owner:web";
 const STEP_NOTE_ENTRY = "reelix.step-notes";
+const MEDIA_NOTE = "reelix.chat-media";
+const MEDIA_REPLY = "reelix.chat-media-reply";
+const LOCAL_ONLY_MEDIA_ENTRY = "reelix.local-only-media";
+const ATTACHMENT_TAG = /\[attached image id=(\d{4}-\d{2}-\d{2}_[a-f0-9-]{36})\]/g;
+const EXPLICIT_ID_COMMAND = /^\/id(?:@\S+)?(?:\s|$)/i;
+const REFUSAL_REQUEST = [
+	/\b(?:do not|don['’]t|mustn['’]t|never|no|not|without|stop|avoid|refuse)\b[^.?!\n]{0,40}\b(?:upload(?:ed|s|ing)?|send(?:s|ing)?|sent|shar(?:e[sd]?|ing)|submit(?:s|ted|ting)?|transmit(?:s|ted|ting)?|forward(?:s|ed|ing)?|search(?:es|ing)?|identif(?:y|ying)|recogni[sz](?:e|ing)|look(?:ing)?\s+up|external|online|remote|cloud|internet|network|web|third[- ]party|services?|servers?|providers?|leav(?:es?|ing)\s+(?:my|this|the)\s+(?:device|machine|computer|phone|nas|server|network))\b/i,
+	/\b(?:locally|offline(?:[- ]only)?|local[- ]only|on[- ]device|local\s+(?:processing|models?|vision|recognition|identification|inference|analysis|mode|only))\b|\blocal\b[^.?!\n]{0,20}\bonly\b/i,
+	/\b(?:keep|stay)\b[^.?!\n]{0,25}\b(?:local|private)\b(?!\s+library\b)|\b(?:only|purely|strictly|exclusively)\b[^.?!\n]{0,25}\b(?:local|private)\b/i,
+	/\b(?:(?:only|stay|keep)\b[^.?!\n]{0,25}\bon\s+(?:my|this|the)\s+(?:device|machine|computer|phone|nas|server)|on\s+(?:my|this|the)\s+(?:device|machine|computer|phone|nas|server)\s+only)\b/i,
+	/(?:不要|别|別|勿|禁止|不用|不必|不能|不可|拒绝|拒絕|无须|無須|不须|不須|不许|不許|不会|不會|不得|不让|不讓|不允许|不允許)[^。？！?!\n]{0,24}(?:离开|離開|云端|雲端|远程|遠程|上传|上傳|发送|發送|发出去|發出去|外发|外發|外传|外傳|传到|傳到|传给|傳給|联网|聯網|上网|上網|网上|網上|网络|網絡|網路|在线|在線|外部|第三方|搜|查|识别|識別|识剧|識劇)/u,
+	/不(?:离开|離開|上传|上傳|发送|發送|外发|外發|外传|外傳|联网|聯網|上网|上網|使用(?:云端|雲端|远程|遠程|外部|第三方))/u,
+	/离线|離線|本地(?:模式|处理|處理|识别|識別|模型)|本[机機](?:处理|處理|模型)|(?:仅限|僅限|只限|限[于於]|仅用|僅用|只用|仅在|僅在|只在|保持|留在|纯|純)(?:本地|本[机機]|(?:此|本)?[设設][备備])|(?:请在|請在|在)(?:本地|本[机機]|(?:此|本)?[设設][备備])上?的?(?=模型|识别|識別|查|搜|处理|處理|运行|運行|推理|分析|仅|僅|而已|模式|看|使用|执行|執行|进行|進行|$|[，,。？！?!\s])/u,
+	/(?<!\p{L})(?:(?:ne|pas\s+de|aucune?|sans)(?!\p{L})|(?:n|pas\s+d)['’])[^.?!\n]{0,40}(?<!\p{L})(?:télévers|envoy|envoi|partag|soumett|transfér|transfert|quitt|sortir|identifi|recherch|cherch|externe|en\s+ligne|internet|réseau|web|cloud|service|tiers|serveur)/iu,
+	/(?<!\p{L})(?:hors\s+ligne|localement|en\s+local|traitement\s+local|modèle\s+local|local\s+(?:uniquement|seulement)|sur\s+(?:(?:cet|mon)\s+|l['’])appareil\s+(?:uniquement|seulement)|(?:uniquement|seulement)\s+sur\s+(?:(?:cet|mon)\s+|l['’])appareil)(?!\p{L})/iu,
+	/(?<!\p{L})(?:gard(?:e[rz]?|er)|rest(?:e[rz]?|er)|uniquement|seulement)(?!\p{L})[^.?!\n]{0,20}(?<!\p{L})(?:local|privé)(?!\p{L})/iu,
+	/(?<!\p{L})(?:не|без|никогда\s+не)(?!\p{L})[^.?!\n]{0,40}(?<!\p{L})(?:загруж|загрузк|отправ|пересыл|переда|покида|выход|дел[ия]|определ|распозна|ищ|иск|внешн|онлайн|интернет|сеть|сети|облак|облачн|сервис|сервер|сторонн)/iu,
+	/(?<!\p{L})(?:офлайн|оффлайн|локально|локальн\p{L}*\s+(?:модел\p{L}*|обработк\p{L}*|распозна\p{L}*|только)|на\s+(?:(?:этом|мо[её]м)\s+)?устройств\p{L}*\s+(?:только|исключительно))(?!\p{L})/iu,
+	/(?<!\p{L})(?:только|исключительно|остав\p{L}*)(?!\p{L})[^.?!\n]{0,25}(?<!\p{L})(?:локальн\p{L}*|офлайн|оффлайн|приватн\p{L}*|на\s+(?:(?:этом|мо[её]м)\s+)?(?:устройств|компьютер)\p{L}*|на\s+месте)(?!\p{L})/iu,
+];
+const CLEAR_SCENE_REQUEST = [
+	/^(?:please\s+)?(?:(?:what|which)\s+(?:movie|film|(?:tv\s+)?show|tv\s+series|anime|episode|scene)\s+(?:is\s+(?:this|that)(?:\s+(?:scene|frame|shot|clip|still|capture|screencap|screenshot|image|photo|picture|pic|video|moment|character|actor|actress))?(?:\s+from)?|(?:does|did)\s+(?:this|that)(?:\s+(?:scene|frame|shot|clip|still|capture|screencap|screenshot|image|photo|picture|pic|video|moment|character|actor|actress))?\s+come\s+from)|(?:identify|recogniz[es])\s+(?:this|that|the)\s+(?:movie|film|(?:tv\s+)?show|tv\s+series|anime|episode|scene|frame))(?:\s+(?:please|for\s+me))?\s*[?.!]?$/i,
+	/^(?:(?:请|請)?(?:帮我|幫我)?)?(?:(?:这|這|那)?(?:是|在)?(?:什[么麼](?:剧|劇|电视剧|電視劇|电影|電影|动漫|動漫|动画|動畫)|哪(?:一)?(?:部(?:电视剧|電視劇|电影|電影|剧|劇|动漫|動漫|动画|動畫)|[集季])|几分几秒|幾分幾秒)|(?:识别|識別|查一下|找一下)(?:一下)?(?:这|這|那)?(?:个|個|张|張|部)?(?:电影|電影|剧集|劇集|剧|劇|动漫|動漫|动画|動畫|场景|場景|画面|畫面)|识剧|識劇)\s*[？?!！。.]?$/u,
+	/^(?:s['’]il vous pla[îi]t\s+)?(?:(?:quel(?:le)?\s+est\s+(?:ce|cet|cette)|c['’]est\s+quel(?:le)?|identifi(?:e[rz]?|er)\s+(?:ce|cet|cette))\s+(?:film|série|animé|anime|épisode|scène|plan)|(?:de\s+)?quel(?:le)?\s+(?:film|série|animé|anime|épisode)\s+(?:est-ce|vient|provient|est\s+tir[ée]e?|s['’]agit-il)(?:\s+(?:cette\s+(?:image|scène|capture)|ce\s+(?:plan|cadre|clip)))?)(?:\s+s['’]il vous pla[îi]t)?\s*[?.!]?$/iu,
+	/^(?:пожалуйста\s+)?(?:(?:что\s+(?:это\s+)?за|како(?:й|е)\s+это|как\s+называется\s+(?:этот|эта|это)|(?:определи(?:те|ть)?|узнай(?:те)?)\s+(?:этот|эту|это))\s+(?:фильм|сериал|аниме|эпизод|сцену|кадр)|из\s+какого\s+(?:фильма|сериала|аниме|эпизода)\s+(?:этот\s+кадр|эта\s+сцена|этот\s+скриншот|это))(?:\s+пожалуйста)?\s*[?.!]?$/iu,
+];
+const SCENE_REQUEST = [
+	/\b(?:what|which) (?:movie|film|(?:tv )?show|tv series|anime|episode) (?:is (?:this|that)(?=\s*(?:[?.!,]|$)|\s+(?:from|called|named|please|for me|scene|frame|shot|clip|still|capture|screencap|screenshot|image|photo|picture|pic|video|moment|character|actor|actress)\b)|(?:does|did) (?:this|that)\b[^?]* come from)|\b(?:identify|recogniz[es]) (?:this|that|the) (?:movie|film|(?:tv )?show|tv series|anime|episode)(?=\s*(?:[?.!,]|$)| (?:please|for me|from)\b)/i,
+	/什[么麼](?:剧|劇|电视剧|電視劇|电影|電影|动漫|動漫|动画|動畫)|哪(?:一)?(?:部(?:电视剧|電視劇|电影|電影|剧|劇|动漫|動漫|动画|動畫)|[集季])|识剧|識劇|几分几秒|幾分幾秒|识别.{0,5}(?:电影|剧集)|識別.{0,5}(?:電影|劇集)/u,
+	/\b(?:quel(?:le)? est (?:ce|cet|cette) |c['’]est quel(?:le)? |identifi(?:e[rz]?|er) (?:ce|cet|cette) )(?:film|série|animé|anime|épisode)(?!\p{L})|\b(?:de )?quel(?:le)? (?:film|série|animé|anime|épisode) (?:est-ce|vient|provient|est tir[ée]|s['’]agit-il)/iu,
+	/(?:что (?:это )?за |како(?:й|е) это |как называется (?:этот |это )|(?:определи(?:те|ть)?|узнай(?:те)?) (?:этот |это )?)(?:фильм|сериал|аниме|эпизод)(?!\p{L})|из какого (?:фильма|сериала|аниме|эпизода) (?:этот кадр|эта сцена|это)(?!\p{L})/iu,
+];
+const SCENE_FRAME_REQUEST = /\b(?:what|which) scene is (?:this|that)\b|\b(?:identify|recogniz[es]) (?:this|that) (?:scene|frame)(?! rate\b)\b|识别.{0,5}场景|識別.{0,5}場景|\bidentifi(?:e[rz]?|er) (?:cette scène|ce plan)(?!\p{L})|(?:определи(?:те|ть)?|узнай(?:те)?) (?:эту сцену|этот кадр)(?!\p{L})/iu;
+const NON_SCENE_SCREENSHOT = [
+	/\b(?:errors?|exceptions?|crashes?|bugs?|logs?|tracebacks?|stacktraces?|warnings?|console|terminal|settings?|config(?:uration)?s?|preferences?|options?|menus?|accounts?|profiles?|logins?|passwords?|receipts?|bills?|billing|statements?|invoices?|charges?|payments?|transactions?|orders?|purchases?|refunds?|subscriptions?|vouchers?|tickets?|debts?|debits?|credits?|banks?|cards?|balances?|emails?|messages?|notifications?|paypal|venmo|stripe|apple pay|google pay|alipay|wechat pay|transfers?|wires?|activity|payouts?|deposits?|withdrawals?|fees?|tax(?:es)?|salary|payroll|wallets?|checkout|cart|shipping|tracking|confirmations?|bookings?|reservations?|passcodes?|otp|2fa|tokens?|secrets?|api keys?|credentials?|dashboards?|diagnostics?|browser tabs?|history)\b/iu,
+	/报错|報錯|错误|錯誤|异常|異常|崩溃|崩潰|警告|设置|設置|配置|参数|參數|选项|選項|菜单|菜單|账号|賬號|账户|賬戶|登录|登錄|密码|密碼|收据|收據|账单|帳單|发票|發票|扣款|付款|支付|消费|消費|交易|订单|訂單|退款|明细|明細|票据|票據|银行|銀行|信用卡|余额|餘額|日志|日誌|通知|邮件|郵件|聊天记录|聊天記錄|转账|轉賬|转帐|轉帳|扣费|扣費|费用|費用|手续费|手續費|充值|提现|提現|汇款|匯款|收款|支付宝|支付寶|微信支付|账目|賬目|流水|消费记录|消費記錄|验证码|驗證碼|密钥|密鑰|令牌|后台|後台|诊断|診斷/u,
+	/(?:erreurs?|plantages?|bogues?|exceptions?|alertes?|avertissements?|consoles?|paramètres?|réglages?|configurations?|préférences?|options?|menus?|comptes?|profils?|connexions?|reçus?|factures?|paiements?|prélèvements?|débits?|crédits?|relevés?|transactions?|commandes?|achats?|remboursements?|abonnements?|billets?|banques?|cartes?|soldes?|journaux|journal|courriels?|emails?|notifications?|virements?|transferts?|frais|cotisations?|dépôts?|retraits?|portefeuilles?|activités?|paypal|réservations?|confirmations?|mots?\s+de\s+passe|codes?|jetons?|clés?|diagnostics?|historiques?)(?!\p{L})/iu,
+	/ошибк|сбо[йяею]|баг|исключен|предупрежден|консол|настройк|конфигурац|параметр|опци|меню|аккаунт|профил|вход|парол|чек|квитанц|сч[её]т|оплат|плат[её]ж|списан|транзакц|выписк|заказ|покупк|возврат|подписк|билет|банк|карт[аыеуой]|баланс|журнал|лог|уведомлен|письм|перевод|денег|деньг|денежн|комисс|пополнен|вывод|кошел[её]к|кошельк|выручк|зарплат|налог|активност|paypal|бронирован|подтвержден|код|токен|ключ|диагностик|истори/iu,
+];
+const AMBIGUOUS_SCENE_QUESTION = /\b(?:what|which) (?:movie|film|(?:tv )?show|tv series|anime|episode) (?:is (?:this|that)\b|(?:does|did) (?:this|that)\b)/i;
+const HAS_EXTRA_CLAUSE = /[.?!,;:。？！，；：\n]+\s*\S/u;
+const SCENE_CONFIRMATION = /^(?:yes(?:,? please)?|oui|да|是|好|可以|确认|搜索)[.!。！]?$/i;
+type ChatImage = { data: string; mimeType: string };
+type UploadedFile = ReturnType<typeof resolveUploadedFile>;
+type SendOptions = { images?: ChatImage[]; attachments?: AttachmentRef[]; files?: { path: string; name?: string; size?: number }[]; from?: string; by?: string; chatOnly?: boolean };
+
+function isLocalModel(model: any): boolean {
+	if (typeof model?.baseUrl !== "string") return false;
+	try {
+		const { hostname } = new URL(model.baseUrl);
+		return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+	} catch {
+		return false;
+	}
+}
+
+function withAttachmentTags(text: string, ids: string[], files: UploadedFile[] = []): string {
+	return [
+		text,
+		...ids.map((id) => `[attached image id=${id}]`),
+		...files.map(({ path, name, size }) => `[attached file ${JSON.stringify({ path, name, size })}]`),
+	].filter(Boolean).join("\n");
+}
+
+const MAX_MEDIA_SCAN_DEPTH = 8;
+const DERIVED_MEDIA_KEY = /^(?:runId|artifactId|originalArtifactId|sourceId|sourceAttachmentId|attachmentId|attachmentIds|artifactIds|path|reviewPath|frames|previewArtifactIds)$/i;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (!value || typeof value !== "object") return false;
+	const prototype = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
+function hasToken(value: unknown, tokens: ReadonlySet<string>, depth = 0): boolean {
+	if (depth > MAX_MEDIA_SCAN_DEPTH) return false;
+	if (typeof value === "string") {
+		for (const token of tokens) if (value.includes(token)) return true;
+		return false;
+	}
+	if (Array.isArray(value)) return value.some((item) => hasToken(item, tokens, depth + 1));
+	return isPlainObject(value) && Object.entries(value).some(([key, item]) =>
+		hasToken(key, tokens, depth + 1) || hasToken(item, tokens, depth + 1));
+}
+
+function hasExactToken(value: unknown, exactTokens: ReadonlySet<string>, depth = 0): boolean {
+	if (!exactTokens.size || depth > MAX_MEDIA_SCAN_DEPTH) return false;
+	if (typeof value === "string") return exactTokens.has(value.trim());
+	if (Array.isArray(value)) return value.some((item) => hasExactToken(item, exactTokens, depth + 1));
+	return isPlainObject(value) && Object.entries(value).some(([key, item]) =>
+		hasExactToken(key, exactTokens, depth + 1) || hasExactToken(item, exactTokens, depth + 1));
+}
+
+function redactText(text: string, localOnlyIds: ReadonlySet<string>): string {
+	let redacted = text;
+	for (const id of localOnlyIds) redacted = redacted.replaceAll("[attached image id=" + id + "]", "");
+	if (redacted !== text) redacted = redacted.trimEnd();
+	for (const id of localOnlyIds) redacted = redacted.replaceAll(id, "[local-only]");
+	return redacted;
+}
+
+function redactValue(value: unknown, localOnlyIds: ReadonlySet<string>, depth = 0): unknown {
+	if (depth > MAX_MEDIA_SCAN_DEPTH) return value;
+	if (typeof value === "string") return redactText(value, localOnlyIds);
+	if (Array.isArray(value)) return value.map((item) => redactValue(item, localOnlyIds, depth + 1));
+	if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+		[redactValue(key, localOnlyIds, depth + 1), redactValue(item, localOnlyIds, depth + 1)]));
+	return value;
+}
+
+function collectDerivedTokens(details: unknown, longTokens: Set<string>, exactTokens: Set<string>, underKey = false, depth = 0): void {
+	if (depth > MAX_MEDIA_SCAN_DEPTH) return;
+	if (typeof details === "string") {
+		if (!underKey) return;
+		const trimmed = details.trim();
+		if (trimmed) {
+			exactTokens.add(trimmed);
+			if (trimmed.length >= 6) longTokens.add(trimmed);
+		}
+	} else if (Array.isArray(details)) {
+		for (const item of details) collectDerivedTokens(item, longTokens, exactTokens, underKey, depth + 1);
+	} else if (isPlainObject(details)) {
+		for (const [key, value] of Object.entries(details)) collectDerivedTokens(value, longTokens, exactTokens, DERIVED_MEDIA_KEY.test(key), depth + 1);
+	}
+}
+
+function stripLocalOnlyImages<T extends { role?: string; content?: unknown; details?: unknown; toolCallId?: string }>(messages: T[], localOnlyIds: ReadonlySet<string>): T[] {
+	if (!localOnlyIds.size) return messages;
+	const taintedTokens = new Set(localOnlyIds);
+	const taintedExactTokens = new Set<string>();
+	const taintedCallIds = new Set<string>();
+	let inPrivateTurn = false;
+	const hasTaint = (value: unknown) => hasToken(value, taintedTokens) || hasExactToken(value, taintedExactTokens);
+	const redactContent = (content: unknown): unknown => {
+		if (typeof content === "string") return redactText(content, localOnlyIds);
+		if (!Array.isArray(content)) return content;
+		return content.filter((part) => part?.type !== "image").map((part) =>
+			part?.type === "text" && typeof part.text === "string" && hasToken(part.text, localOnlyIds)
+				? { ...part, text: redactText(part.text, localOnlyIds) }
+				: part);
+	};
+	return messages.map((message) => {
+		const { content } = message;
+		if (message.role === "user") {
+			inPrivateTurn = hasToken(content, localOnlyIds);
+			if (!inPrivateTurn) return message;
+		} else if (message.role === "assistant") {
+			if (typeof content === "string" && hasToken(content, localOnlyIds)) return { ...message, content: redactText(content, localOnlyIds) };
+			if (!Array.isArray(content)) return message;
+			const parts = content.filter((part) => !inPrivateTurn || part?.type !== "image").map((part) => {
+				if (part?.type === "toolCall") {
+					const privateArgs = hasToken(part.arguments, localOnlyIds);
+					if (typeof part.id === "string" && (inPrivateTurn || hasTaint(part.arguments))) {
+						taintedCallIds.add(part.id);
+					}
+					if (privateArgs) return { ...part, arguments: redactValue(part.arguments, localOnlyIds) };
+				}
+				if (part?.type === "text" && typeof part.text === "string" && hasToken(part.text, localOnlyIds)) return { ...part, text: redactText(part.text, localOnlyIds) };
+				if (part?.type === "thinking" && typeof part.thinking === "string" && hasToken(part.thinking, localOnlyIds)) return { ...part, thinking: redactText(part.thinking, localOnlyIds) };
+				return part;
+			});
+			return { ...message, content: parts };
+		} else if (message.role === "toolResult") {
+			const tainted = inPrivateTurn
+				|| (typeof message.toolCallId === "string" && taintedCallIds.has(message.toolCallId))
+				|| hasTaint(content) || hasTaint(message.details);
+			if (!tainted) return message;
+			collectDerivedTokens(message.details, taintedTokens, taintedExactTokens);
+			return {
+				...message,
+				content: redactContent(content),
+				...(message.details !== undefined && hasToken(message.details, localOnlyIds)
+					? { details: redactValue(message.details, localOnlyIds) }
+					: {}),
+			};
+		} else {
+			return message;
+		}
+		return { ...message, content: redactContent(content) };
+	});
+}
+
 export const JOB_CONVERSATION = "This is a background job's conversation: continue it in chat first.";
 /** Said when words from a microphone meet a waiting question (docs/voice.md §6.3). */
 export const QUESTION_WAITING = "A question is waiting in this conversation: answer it with a tap first. Voice never answers a question.";
@@ -52,10 +236,13 @@ class ThreadRuntime {
 	sessionManager?: SessionManager;
 	/** The model this conversation runs on, and why its last answer failed, if it did (docs/models.md). */
 	modelSpec?: string;
+	threadModelSpec: string | null = null;
+	restoreModel?: () => void;
 	failure?: ModelFailure;
 	stale = false;
 	describesSteps = false;
 	stepNoteTools = new Set<string>();
+	localOnlyMedia = new Set<string>();
 	events: UiEvent[] = [];
 	seq = 0;
 	running = false;
@@ -75,6 +262,26 @@ class ThreadRuntime {
 		this.kind = kind;
 		this.actor = actor;
 	}
+}
+
+function recordLocalOnlyMedia(rt: ThreadRuntime, ids: string[]): void {
+	for (const id of ids) rt.localOnlyMedia.add(id);
+	rt.sessionManager?.appendCustomEntry(LOCAL_ONLY_MEDIA_ENTRY, { attachmentIds: ids });
+	persistMediaSession(rt.session);
+}
+
+function persistMediaSession(session: AgentSession): void {
+	const file = session.sessionFile;
+	if (!file || session.isStreaming || existsSync(file)) return;
+	// Pi's normal append path creates the file only after a real user or assistant message.
+	const tmp = `${file}.${newId("media_")}.tmp`;
+	try {
+		session.exportToJsonl(tmp);
+		renameSync(tmp, file);
+	} finally {
+		rmSync(tmp, { force: true });
+	}
+	session.sessionManager.setSessionFile(file);
 }
 
 export type HostOptions = {
@@ -234,6 +441,36 @@ export class AgentHost {
 		return this.router.pick(kind === "job" || kind === "mcp" ? "background" : "chat");
 	}
 
+	private validateChatModelSpec(raw: string): string {
+		const { id, thinking } = parseModelSpec(raw.trim());
+		if (!this.router.specs("chat").some((spec) => parseModelSpec(spec).id === id)) {
+			throw new ReelixError("invalid_input", "Choose a model from your configured chat models.");
+		}
+		const model = this.router.resolve(id);
+		if (!model) throw new ReelixError("invalid_input", "That model is not available right now.");
+		if (thinking !== undefined) {
+			const supported = model.reasoning ? getSupportedThinkingLevels(model) : [];
+			if (!supported.includes(thinking)) throw new ReelixError("invalid_input", "That reasoning effort is not supported by this model.");
+		}
+		return formatModelSpec(id, thinking);
+	}
+
+	private pickThreadModel(row: ThreadRow, kind: SessionKind): { spec: string; model: any; thinking?: ThinkingLevel } | undefined {
+		if (kind === "chat" && row.model_spec) {
+			const { id, thinking } = parseModelSpec(row.model_spec);
+			if (this.router.specs("chat").some((spec) => parseModelSpec(spec).id === id)) {
+				const model = this.router.resolve(id);
+				if (model) {
+					const supported = model.reasoning ? getSupportedThinkingLevels(model) : [];
+					const validThinking = thinking !== undefined && supported.includes(thinking) ? thinking : undefined;
+					const spec = formatModelSpec(id, validThinking);
+					if (!this.router.isResting(spec)) return { spec, model, thinking: validThinking };
+				}
+			}
+		}
+		return this.modelFor(kind);
+	}
+
 	availableModels(): string[] {
 		const rt: any = this.runtime;
 		return (rt?.getModels() ?? []).filter((m: any) => (rt.hasConfiguredAuth ? rt.hasConfiguredAuth(m.provider) : true)).map((m: any) => `${m.provider}/${m.id}`);
@@ -250,9 +487,26 @@ export class AgentHost {
 		return this.app.db.prepare("SELECT * FROM threads WHERE id = ?").get(id) as ThreadRow | undefined;
 	}
 
-	createThread(name: string, kind: SessionKind = "chat", extra: { title_id?: string; job_run_id?: string; id?: string } = {}): ThreadRow {
+	createThread(name: string, kind: SessionKind = "chat", extra: { title_id?: string; job_run_id?: string; id?: string; model_spec?: string } = {}): ThreadRow {
+		let modelSpec: string | null = null;
+		if (extra.model_spec?.trim()) {
+			if (kind !== "chat") throw new ReelixError("invalid_input", "Only chat conversations can choose a model.");
+			modelSpec = this.validateChatModelSpec(extra.model_spec);
+		}
 		const id = extra.id ?? newId("t_");
-		this.app.db.prepare("INSERT INTO threads (id, name, kind, title_id, job_run_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, name, kind, extra.title_id ?? null, extra.job_run_id ?? null, nowIso(), nowIso());
+		this.app.db.prepare("INSERT INTO threads (id, name, kind, title_id, job_run_id, created_at, updated_at, model_spec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, name, kind, extra.title_id ?? null, extra.job_run_id ?? null, nowIso(), nowIso(), modelSpec);
+		return this.getThread(id)!;
+	}
+
+	setThreadModel(id: string, modelSpec: string | null): ThreadRow {
+		const row = this.getThread(id);
+		if (!row) throw new ReelixError("not_found", "No such conversation.");
+		if (row.kind !== "chat") throw new ReelixError("invalid_input", "Only chat conversations can choose a model.");
+		if (this.isRunning(id)) throw new ReelixError("thread_running", "Cannot change the model while the conversation is running.");
+		const next = modelSpec?.trim() ? this.validateChatModelSpec(modelSpec) : null;
+		this.app.db.prepare("UPDATE threads SET model_spec = ?, updated_at = ? WHERE id = ?").run(next, nowIso(), id);
+		const rt = this.threads.get(id);
+		if (rt) rt.stale = true;
 		return this.getThread(id)!;
 	}
 
@@ -288,9 +542,12 @@ export class AgentHost {
 			const rt = await pending;
 			const row = this.getThread(threadId);
 			if (!row) throw new Error(`No thread ${threadId}`);
-			// Taking over a job can change its persisted kind while pi is opening the old session.
 			const describes = row.kind !== "mcp" && this.app.config.chat.describe_steps;
-			if (rt.actor === this.actorFor(row) && (rt.running || (!rt.stale && rt.describesSteps === describes))) return rt;
+			if (rt.actor === this.actorFor(row)) {
+				if (rt.running) return rt;
+				if (!rt.stale && rt.describesSteps === describes && (rt.threadModelSpec ?? null) === (row.model_spec ?? null)
+					&& (!row.model_spec || rt.modelSpec === this.pickThreadModel(row, rt.kind)?.spec)) return rt;
+			}
 			rt.stale = true;
 		}
 	}
@@ -306,8 +563,14 @@ export class AgentHost {
 		const outside = kind === "mcp";
 		const sections = outside ? "" : await pluginSections(this.app, kind, channel); // the prompt itself is built synchronously
 		const rt = new ThreadRuntime(threadId, kind, this.actorFor(row));
+		rt.threadModelSpec = row.model_spec ?? null;
 		const cwd = this.app.paths.workspace;
 		const sessionManager = row.session_file && existsSync(row.session_file) ? SessionManager.open(row.session_file, this.app.paths.sessions, cwd) : SessionManager.create(cwd, this.app.paths.sessions);
+		for (const entry of sessionManager.getBranch()) {
+			if (entry.type !== "custom" || entry.customType !== LOCAL_ONLY_MEDIA_ENTRY) continue;
+			const ids = (entry.data as { attachmentIds?: unknown } | undefined)?.attachmentIds;
+			if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") rt.localOnlyMedia.add(id);
+		}
 		const file = sessionManager.getSessionFile();
 		if (file && file !== row.session_file) this.app.db.prepare("UPDATE threads SET session_file = ? WHERE id = ?").run(file, threadId);
 
@@ -390,7 +653,7 @@ export class AgentHost {
 		if (outside) settingsManager.setCompactionEnabled(false);
 		await resourceLoader.reload();
 
-		const picked = this.modelFor(kind);
+		const picked = this.pickThreadModel(row, kind);
 		rt.modelSpec = picked?.spec;
 		const { session: created } = await createAgentSession({
 			cwd,
@@ -405,16 +668,29 @@ export class AgentHost {
 			tools: outside ? [...taken] : undefined,
 			customTools: tools as any,
 		});
-		if (this.getThread(threadId)?.kind !== row.kind) {
+		const currentRow = this.getThread(threadId);
+		if (currentRow?.kind !== row.kind || (currentRow?.model_spec ?? null) !== rt.threadModelSpec) {
 			created.dispose();
 			rt.stale = true;
 			return rt;
 		}
-		if (outside) {
-			const agent = created.agent;
-			const stream = agent.streamFunction;
-			const who = mcpActor(actor)!;
-			agent.streamFunction = (model, context, options) => {
+		const agent = created.agent;
+		const previousPrepareRequest = agent.prepareRequest;
+		agent.prepareRequest = async (request, signal) => {
+			const result = await previousPrepareRequest?.(request, signal);
+			if (isLocalModel(result?.model ?? agent.state.model) || !rt.localOnlyMedia.size) return result ?? undefined;
+			const context = result?.context ?? request.context;
+			return { ...result, context: { ...context, messages: stripLocalOnlyImages(context.messages, rt.localOnlyMedia) } };
+		};
+		const previousTransformContext = agent.transformContext;
+		agent.transformContext = async (messages, signal) => {
+			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+			return isLocalModel(agent.state.model) ? transformed : stripLocalOnlyImages(transformed, rt.localOnlyMedia);
+		};
+		const stream = agent.streamFunction;
+		const who = outside ? mcpActor(actor)! : undefined;
+		agent.streamFunction = (model, context, options) => {
+			if (who) {
 				try {
 					if (rt!.parkedOn) throw new Error("This request is waiting for the owner.");
 					checkMcpRun(app, who);
@@ -422,9 +698,10 @@ export class AgentHost {
 					agent.abort();
 					throw e;
 				}
-				return stream(model, context, options);
-			};
-		}
+			}
+			const messages = isLocalModel(model) ? context.messages : stripLocalOnlyImages(context.messages, rt.localOnlyMedia);
+			return stream(model, messages === context.messages ? context : { ...context, messages }, options);
+		};
 		rt.session = created;
 		rt.sessionManager = sessionManager;
 		if (!outside) rt.shellToken = this.tokens.issue(rt.actor);
@@ -473,28 +750,189 @@ export class AgentHost {
 	 * microphone and must never be an answer (docs/voice.md §6.3); refused here, at the moment a question would
 	 * be answered, so no check made earlier can be overtaken by a question.
 	 */
-	async send(threadId: string, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string; by?: string; chatOnly?: boolean } = {}): Promise<{ runId?: string; queued?: boolean; answered?: boolean }> {
+	async send(threadId: string, text: string, opts: SendOptions = {}): Promise<{ runId?: string; queued?: boolean; answered?: boolean }> {
 		const kind = this.getThread(threadId)?.kind;
 		if (kind === "mcp") throw new ReelixError("not_allowed", "An outside agent's request cannot continue in chat.");
 		if (kind === "job") throw new ReelixError("job_conversation", JOB_CONVERSATION);
 		const rt = await this.load(threadId);
 		if (opts.chatOnly && rt.pendingAsk) throw new ReelixError("question_waiting", QUESTION_WAITING);
+		const pending = rt.pendingAsk;
+		const trimmed = text.trim();
+		const explicitCommand = EXPLICIT_ID_COMMAND.test(trimmed);
+		const clearScene = CLEAR_SCENE_REQUEST.some((pattern) => pattern.test(trimmed));
+		const refusedExternal = REFUSAL_REQUEST.some((pattern) => pattern.test(trimmed));
+		const nonScene = NON_SCENE_SCREENSHOT.some((pattern) => pattern.test(trimmed));
+		const hasExtraClause = HAS_EXTRA_CLAUSE.test(trimmed);
+		const mayBeSceneQuestion = SCENE_REQUEST.some((pattern) => pattern.test(trimmed))
+			|| SCENE_FRAME_REQUEST.test(trimmed) || AMBIGUOUS_SCENE_QUESTION.test(trimmed);
+		const recognizeScene = explicitCommand || (clearScene && !refusedExternal && !nonScene && !hasExtraClause);
+		const blockedAsNonScene = mayBeSceneQuestion && !recognizeScene;
+		const confirmation = !pending && !opts.images?.length && !opts.attachments?.length && !opts.files?.length && (recognizeScene || SCENE_CONFIRMATION.test(trimmed)) ? this.confirmedMedia(rt) : undefined;
+		if (confirmation) opts = { ...opts, attachments: confirmation.map((attachmentId) => ({ attachmentId })) };
+		const resolvedFiles = this.attachFiles(opts);
+		const attachments = this.attachImages(threadId, opts);
+		const ids = attachments.map((attachment) => attachment.attachmentId);
+		const files = resolvedFiles.map(({ name, size }) => ({ name, size }));
+		const modelText = withAttachmentTags(text, ids, resolvedFiles);
+		const displayText = parseAttachmentText(text).text;
+		const localOnly = !explicitCommand && (refusedExternal || ids.some((id) => rt.localOnlyMedia.has(id)));
+		if (ids.length && localOnly) recordLocalOnlyMedia(rt, ids);
 		this.app.db.prepare("UPDATE threads SET updated_at = ? WHERE id = ?").run(nowIso(), threadId);
+		if (pending && (ids.length || files.length)) {
+			await this.saveMediaNote(rt, displayText, ids, files, opts.from);
+			if (!trimmed || pending.req.kind === "secret" || pending !== rt.pendingAsk) {
+				if (ids.length) this.mediaNotice(rt, tr(this.app, "chat.media.pending"));
+				return { queued: true };
+			}
+		}
 		if (rt.pendingAsk && rt.pendingAsk.req.kind !== "secret") {
-			this.push(rt, { type: "user_message", text, from: opts.from });
+			if (!ids.length && !files.length) this.push(rt, { type: "user_message", text: displayText, from: opts.from });
 			const p = rt.pendingAsk;
 			rt.pendingAsk = undefined;
 			p.resolve({ value: text, by: opts.by ?? WEB_OWNER });
 			this.push(rt, { type: "ask_answered", id: p.req.id });
 			return { answered: true };
 		}
+		let images: ChatImage[] | undefined;
+		if (ids.length) {
+			const sessionSupportsImages = Boolean(rt.session.model?.input?.includes("image"));
+			const sessionAllowed = sessionSupportsImages && (!localOnly || isLocalModel(rt.session.model));
+			const vision = sessionAllowed ? undefined : this.router.pickVision(localOnly ? isLocalModel : undefined);
+			if (!sessionAllowed && !vision) {
+				await this.saveMediaNote(rt, displayText, ids, files, opts.from);
+				const search = !localOnly && (recognizeScene || !!confirmation);
+				const ask = !search && !localOnly && (!trimmed || blockedAsNonScene);
+				const reply = (search ? await this.searchAttachedScene(rt, ids) : undefined)
+					?? tr(this.app, ask ? "chat.media.confirm" : "chat.media.unavailable");
+				await rt.session.sendCustomMessage({ customType: MEDIA_REPLY, content: reply, display: true, details: { confirmation: ask } }, { triggerTurn: false });
+				this.mediaNotice(rt, reply);
+				return {};
+			}
+			if (vision) this.useVisionModel(rt, vision, tr(this.app, "chat.media.switched"));
+			images = attachments.map(({ data, mimeType }) => ({ data: data.toString("base64"), mimeType }));
+		} else if (files.length && !rt.session.model) {
+			await this.saveMediaNote(rt, displayText, ids, files, opts.from);
+			return {};
+		}
 		if (!rt.running && !(rt.session.messages as unknown[]).length) this.noteTitle(threadId, text);
+		const media = uiAttachments(threadId, ids, files);
 		if (rt.running) {
-			this.push(rt, { type: "user_message", text, from: opts.from, queued: true });
-			await rt.session.steer(text, opts.images as any);
+			this.push(rt, { type: "user_message", text: displayText, from: opts.from, queued: true, images: ids.length, ...media });
+			await rt.session.steer(modelText, images?.map((image) => ({ type: "image", ...image })));
 			return { queued: true };
 		}
-		return { runId: this.startRun(rt, text, opts) };
+		return { runId: this.startRun(rt, displayText, { images, modelText, media, from: opts.from }) };
+	}
+
+	private attachFiles(opts: SendOptions): UploadedFile[] {
+		const files = new Map<string, UploadedFile>();
+		for (const ref of opts.files ?? []) {
+			const file = resolveUploadedFile(this.app, ref?.path, ref?.name);
+			if (!files.has(file.path)) files.set(file.path, file);
+			if (files.size > 10) throw new ReelixError("invalid_input", "A message may have at most 10 file attachments.");
+		}
+		return [...files.values()];
+	}
+
+	private attachImages(threadId: string, opts: SendOptions): ReturnType<typeof readChatAttachment>[] {
+		const refs = new Map<string, ReturnType<typeof readChatAttachment>>();
+		const byId = new Map<string, ReturnType<typeof readChatAttachment>>();
+		const checkCount = (count: number) => {
+			if (count > 4) throw new ReelixError("invalid_input", tr(this.app, "chat.media.batchLimit"));
+		};
+		for (const ref of opts.attachments ?? []) {
+			if (typeof ref?.attachmentId !== "string") throw new ReelixError("invalid_input", "Invalid image attachment.");
+			const attachment = byId.get(ref.attachmentId) ?? readChatAttachment(this.app, ref.attachmentId);
+			if (attachment.threadId !== undefined && attachment.threadId !== threadId) throw new ReelixError("not_found", tr(this.app, "chat.media.expired"));
+			if (ref.sha256 !== undefined && ref.sha256 !== attachment.sha256) throw new ReelixError("invalid_input", "Image attachment checksum did not match.");
+			if (!refs.has(attachment.sha256)) {
+				refs.set(attachment.sha256, attachment);
+				byId.set(ref.attachmentId, attachment);
+			}
+			checkCount(refs.size);
+		}
+		const inline = new Map<string, Buffer>();
+		let count = refs.size;
+		for (const image of opts.images ?? []) {
+			if (typeof image?.data !== "string") throw new ReelixError("invalid_input", "Expected a base64 image.");
+			if (image.data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4) throw new ReelixError("file_too_large", "An image may be at most 8 MB.");
+			const data = Buffer.from(image.data, "base64");
+			if (data.length > MAX_IMAGE_BYTES) throw new ReelixError("file_too_large", "An image may be at most 8 MB.");
+			const hash = createHash("sha256").update(data).digest("hex");
+			if (inline.has(hash)) continue;
+			if (!refs.has(hash)) {
+				checkCount(++count);
+				if (!imageMimeType(data)) throw new ReelixError("invalid_input", "Expected a PNG, JPEG, WebP or GIF image.");
+			}
+			inline.set(hash, data);
+		}
+		// The inline list carries the composer order, including copies of managed uploads.
+		const order = new Set([...inline.keys(), ...refs.keys()]);
+		return [...order].map((hash) => {
+			const ref = refs.get(hash);
+			if (ref) return ref.threadId === threadId ? ref : readChatAttachment(this.app, ref.attachmentId, threadId, true);
+			const data = inline.get(hash)!;
+			return { ...saveChatAttachment(this.app, data, threadId), data };
+		});
+	}
+
+	private useVisionModel(rt: ThreadRuntime, vision: NonNullable<ReturnType<ModelRouter["pickVision"]>>, notice: string): void {
+		const state = rt.session.agent.state;
+		const { model, thinkingLevel } = state;
+		const spec = rt.modelSpec;
+		rt.restoreModel = () => {
+			state.model = model;
+			state.thinkingLevel = thinkingLevel;
+			rt.modelSpec = spec;
+		};
+		state.model = vision.model;
+		state.thinkingLevel = vision.thinking ?? "low";
+		rt.modelSpec = vision.spec;
+		this.mediaNotice(rt, notice);
+	}
+
+	private mediaNotice(rt: ThreadRuntime, text: string): void {
+		this.push(rt, { type: "notice", text, channel: true });
+	}
+
+	private async saveMediaNote(rt: ThreadRuntime, text: string, ids: string[], files: UiAttachmentFile[], from?: string): Promise<void> {
+		// Store references in details. An unlabeled photo waiting for confirmation gives a later model no image or ID to send.
+		await rt.session.sendCustomMessage({ customType: MEDIA_NOTE, content: text, display: true, details: { attachmentIds: ids, ...(files.length ? { files } : {}) } }, { triggerTurn: false });
+		persistMediaSession(rt.session);
+		this.push(rt, { type: "user_message", text, from, images: ids.length, ...uiAttachments(rt.id, ids, files) });
+	}
+
+	private confirmedMedia(rt: ThreadRuntime): string[] | undefined {
+		const reply = rt.session.messages.at(-1);
+		const note = rt.session.messages.at(-2);
+		if (reply?.role !== "custom" || reply.customType !== MEDIA_REPLY || (reply.details as { confirmation?: boolean } | undefined)?.confirmation !== true) return undefined;
+		if (note?.role !== "custom" || note.customType !== MEDIA_NOTE) return undefined;
+		const ids = (note.details as { attachmentIds?: unknown } | undefined)?.attachmentIds;
+		return Array.isArray(ids) && ids.every((id): id is string => typeof id === "string") ? ids : undefined;
+	}
+
+	private async searchAttachedScene(rt: ThreadRuntime, ids: string[]): Promise<string | undefined> {
+		const prepare = this.app.operations.get("scene-finder.prepare");
+		const search = this.app.operations.get("scene-finder.search");
+		if (prepare?.plugin !== "scene-finder" || search?.plugin !== "scene-finder" || prepare.effect !== "read" || search.effect !== "read") return undefined;
+		return originatedBy(rt.actor, async () => {
+			const signal = AbortSignal.timeout(60_000);
+			const invoke = async (op: typeof prepare, input: unknown) => {
+				signal.throwIfAborted();
+				const reason = await toolBlocked(this.app, { tool: op.tool ?? "reelix", input, operation: { name: op.name, effect: op.effect }, session: { threadId: rt.id, kind: rt.kind as Exclude<SessionKind, "mcp"> } });
+				if (reason) throw new Error(reason);
+				return runOperation(this.app, op.name, input, { actor: rt.actor, signal });
+			};
+			try {
+				const result = await invoke(prepare, { attachmentIds: ids });
+				const prepared = result.output as { runId?: string; items?: { artifactId: string }[] };
+				if (!prepared?.runId) return result.text;
+				const input = { runId: prepared.runId, ...(prepared.items?.length ? { artifactIds: prepared.items.map((item) => item.artifactId) } : {}), engines: ["auto"] };
+				return (await invoke(search, input)).text;
+			} catch (e) {
+				return this.app.redact(errorMessage(e));
+			}
+		});
 	}
 
 	/**
@@ -507,7 +945,7 @@ export class AgentHost {
 		this.app.db.prepare("UPDATE threads SET title_id = ? WHERE id = ? AND title_id IS NULL AND kind = 'chat'").run(ids[0], threadId);
 	}
 
-	private startRun(rt: ThreadRuntime, text: string, opts: { images?: { data: string; mimeType: string }[]; from?: string } = {}): string {
+	private startRun(rt: ThreadRuntime, text: string, opts: { images?: ChatImage[]; modelText?: string; media?: UiAttachments; from?: string } = {}): string {
 		const runId = newId("run_");
 		rt.running = true;
 		rt.runId = runId;
@@ -516,16 +954,17 @@ export class AgentHost {
 		if (rt.idleTimer) clearTimeout(rt.idleTimer);
 		this.app.db.prepare("INSERT INTO runs (id, thread_id, state, prompt, started_at) VALUES (?, ?, 'running', ?, ?)").run(runId, rt.id, text.slice(0, 2000), nowIso());
 		this.push(rt, { type: "run_start", runId });
-		this.push(rt, { type: "user_message", text, from: opts.from, images: opts.images?.length ?? 0 });
+		this.push(rt, { type: "user_message", text, from: opts.from, images: opts.images?.length ?? 0, ...opts.media });
 		// Everything the turn sets off, through an operation or not, is the agent's doing (docs/standing-approvals.md §6.1).
-		originatedBy(rt.actor, () => rt.session.prompt(text, { images: opts.images as any }))
+		const modelText = opts.modelText ?? text;
+		originatedBy(rt.actor, () => rt.session.prompt(modelText, { images: opts.images?.map((image) => ({ type: "image", ...image })), ...(opts.images?.length || opts.media?.files?.length ? { expandPromptTemplates: false } : {}) }))
 			.then(() => this.finishRun(rt, "done"))
 			.catch((e) => {
 				// Refused before any answer (no key for the provider): a failure of the model too, unless it is something else.
 				const failure = rt.modelSpec ? this.router.classify(rt.modelSpec, errorMessage(e)) : undefined;
 				if (failure && failure.class !== "other") {
 					this.modelFailed(rt, failure);
-					this.saveRefusedTurn(rt, text, errorMessage(e));
+					this.saveRefusedTurn(rt, modelText, errorMessage(e));
 				}
 				this.push(rt, { type: "error", message: this.app.redact(errorMessage(e)), failure: rt.failure });
 				this.finishRun(rt, "failed");
@@ -578,6 +1017,8 @@ export class AgentHost {
 			this.runWaiters.delete(rt.id);
 			for (const w of waiters) w({ state, text: rt.lastText, parkedOn: rt.parkedOn, model: rt.modelSpec, failure });
 		}
+		rt.restoreModel?.();
+		rt.restoreModel = undefined;
 		// Bound the buffer: after the run, the page is rebuilt from the saved conversation.
 		rt.idleTimer = setTimeout(() => {
 			if (!rt.running) rt.events = rt.events.filter((e) => e.seq > rt.seq - 1);
@@ -778,7 +1219,7 @@ export class AgentHost {
 			for (const call of data.calls) if (Array.isArray(call) && typeof call[0] === "string" && typeof call[1] === "boolean") notes.set(`${data.timestamp}:${call[0]}`, call[1]);
 		}
 		const messages = rt?.session.messages ?? manager.buildSessionContext().messages;
-		return toUiMessages(this.app, messages, (spec, message) => this.router.classify(spec, message), notes);
+		return toUiMessages(this.app, threadId, messages, (spec, message) => this.router.classify(spec, message), notes);
 	}
 
 	threadSeq(threadId: string): number {
@@ -816,8 +1257,12 @@ function pluginOfJob(app: Reelix, threadId: string): string | undefined {
 	return r?.kind.includes(".") ? r.kind.slice(0, r.kind.indexOf(".")) : undefined;
 }
 
+export type UiAttachmentImage = { id?: string; url: string };
+export type UiAttachmentFile = { name: string; size?: number };
+type UiAttachments = { attachments?: UiAttachmentImage[]; files?: UiAttachmentFile[] };
+
 export type UiMessage =
-	| { role: "user"; text: string; images?: number }
+	| ({ role: "user"; text: string; images?: number } & UiAttachments)
 	| {
 			role: "assistant";
 			text: string;
@@ -862,7 +1307,73 @@ function modelOf(m: any): string | undefined {
 	return m?.provider && m?.model ? `${m.provider}/${m.model}` : undefined;
 }
 
-function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, message: string) => ModelFailure, notes: Map<string, boolean>): UiMessage[] {
+const FILE_TAG = /^\[attached file (\{.*\})\]$/s;
+const LEGACY_FILE_PROMPTS = [
+	/^I dropped a file at .*?\/uploads\/\d{4}-\d{2}-\d{2}\/[^(]+\s*\((.+?)(?:[，,]\s*[\d.,\u00a0\u202f ]+\s*(?:[KMGTP]?B|[KMGTP]?o|[КМГТ]?Б))?\)\.?$/,
+	/^我上传了一个文件到\s*.*?\/uploads\/\d{4}-\d{2}-\d{2}\/[^（(]+\s*[（(](.+?)(?:[，,]\s*[\d.,\u00a0\u202f ]+\s*(?:[KMGTP]?B|[KMGTP]?o|[КМГТ]?Б))?[）)][。.]?$/,
+	/^J['’]ai déposé un fichier dans\s+.*?\/uploads\/\d{4}-\d{2}-\d{2}\/[^(]+\s*\((.+?)(?:[，,]\s*[\d.,\u00a0\u202f ]+\s*(?:[KMGTP]?B|[KMGTP]?o|[КМГТ]?Б))?\)\.?$/,
+	/^Я загрузил файл в\s+.*?\/uploads\/\d{4}-\d{2}-\d{2}\/[^(]+\s*\((.+?)(?:[，,]\s*[\d.,\u00a0\u202f ]+\s*(?:[KMGTP]?B|[KMGTP]?o|[КМГТ]?Б))?\)\.?$/,
+];
+
+function uiFile(value: unknown): UiAttachmentFile | undefined {
+	const file = value as Partial<{ name: unknown; size: unknown }> | undefined;
+	if (typeof file?.name !== "string") return undefined;
+	const name = basename(file.name.replaceAll("\\", "/").replace(/[\r\n\0\u2028\u2029]/g, " ")).trim().slice(0, 180);
+	if (!name) return undefined;
+	const size = file.size;
+	return { name, ...(typeof size === "number" && Number.isSafeInteger(size) && size >= 0 ? { size } : {}) };
+}
+
+function parseAttachmentText(text: string, hasImages = false): { text: string; ids: string[]; files: UiAttachmentFile[] } {
+	const ids = [...text.matchAll(ATTACHMENT_TAG)].map((tag) => tag[1]!);
+	const files: UiAttachmentFile[] = [];
+	const lines: string[] = [];
+	let stripped = false;
+	for (const line of text.split(/\r?\n/)) {
+		const clean = line.replace(ATTACHMENT_TAG, "");
+		if (clean !== line) {
+			stripped = true;
+			if (!clean.trim()) continue;
+		}
+		const tag = FILE_TAG.exec(clean.trim())?.[1];
+		if (tag) {
+			try {
+				const file = uiFile(JSON.parse(tag));
+				if (file) files.push(file);
+				stripped = true;
+				continue;
+			} catch {
+				// A malformed tag is ordinary text.
+			}
+		}
+		const legacy = LEGACY_FILE_PROMPTS.map((pattern) => pattern.exec(clean.trim())).find(Boolean)?.[1];
+		if (legacy) {
+			const file = uiFile({ name: legacy });
+			if (file && (!(hasImages || ids.length) || !/\.(png|jpe?g|webp|gif)$/i.test(file.name))) files.push(file);
+			stripped = true;
+			continue;
+		}
+		lines.push(clean);
+	}
+	return { text: stripped ? lines.join("\n").trimEnd() : text, ids, files };
+}
+
+export function threadTitleFromMessage(text: string): string {
+	return parseAttachmentText(text).text.replace(/\s+/g, " ").trim().slice(0, 48);
+}
+
+function uiAttachments(threadId: string, ids: string[], files: UiAttachmentFile[], inline: UiAttachmentImage[] = []): UiAttachments {
+	const attachments = ids.length
+		? ids.map((id) => ({ id, url: `/api/threads/${encodeURIComponent(threadId)}/attachments/${encodeURIComponent(id)}` }))
+		: inline;
+	return { ...(attachments.length ? { attachments } : {}), ...(files.length ? { files } : {}) };
+}
+
+function withExpiredMediaNotice(app: Reelix, text: string, ids: string[]): string {
+	return ids.some((id) => !hasChatAttachment(app, id)) ? [text, tr(app, "chat.media.expired")].filter(Boolean).join("\n\n") : text;
+}
+
+function toUiMessages(app: Reelix, threadId: string, messages: any[], classify: (spec: string, message: string) => ModelFailure, notes: Map<string, boolean>): UiMessage[] {
 	const out: UiMessage[] = [];
 	// The last model failure not yet followed by an answer: the next answer from another model names it.
 	let failed: ModelFailure | undefined;
@@ -874,7 +1385,11 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 		if (m.role === "user") {
 			const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
 			const text = content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
-			out.push({ role: "user", text, images: content.filter((c: any) => c.type === "image").length || undefined });
+			const images = content.filter((c: any) => c.type === "image");
+			const { text: clean, ids, files } = parseAttachmentText(text, !!images.length);
+			const inline = ids.length ? [] : images.filter((c: any) => typeof c.data === "string" && /^image\/(?:png|jpeg|webp|gif)$/.test(c.mimeType)).slice(0, 4)
+				.map((c: ChatImage) => ({ url: `data:${c.mimeType};base64,${c.data}` }));
+			out.push({ role: "user", text: withExpiredMediaNotice(app, clean, ids), images: ids.length || images.length || undefined, ...uiAttachments(threadId, ids.filter((id) => hasChatAttachment(app, id)), files, inline) });
 		} else if (m.role === "assistant") {
 			const text = (m.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
 			const tools = (m.content ?? [])
@@ -903,8 +1418,19 @@ function toUiMessages(app: Reelix, messages: any[], classify: (spec: string, mes
 				if (failure) prev.failure = failure;
 				if (fallback) prev.fallback ??= fallback;
 			} else out.push({ role: "assistant", text, tools, workedMs, error: m.errorMessage, model, failure, fallback });
+		} else if (m.role === "custom" && m.customType === MEDIA_REPLY) {
+			out.push({ role: "assistant", text: typeof m.content === "string" ? m.content : "", tools: [] });
 		} else if (m.role === "custom" && m.display) {
-			out.push({ role: "user", text: typeof m.content === "string" ? m.content : "" });
+			const text = typeof m.content === "string" ? m.content : "";
+			if (m.customType !== MEDIA_NOTE) {
+				out.push({ role: "user", text });
+				continue;
+			}
+			const noteIds: string[] = Array.isArray(m.details?.attachmentIds) ? m.details.attachmentIds.filter((id: unknown) => typeof id === "string") : [];
+			const parsed = parseAttachmentText(text, !!noteIds.length);
+			const ids = [...new Set([...noteIds, ...parsed.ids])];
+			const noteFiles: UiAttachmentFile[] = Array.isArray(m.details?.files) ? m.details.files.map(uiFile).filter(Boolean) : [];
+			out.push({ role: "user", text: withExpiredMediaNotice(app, parsed.text, ids), ...(ids.length ? { images: ids.length } : {}), ...uiAttachments(threadId, ids.filter((id) => hasChatAttachment(app, id)), [...parsed.files, ...noteFiles]) });
 		}
 	}
 	return out;

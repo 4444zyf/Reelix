@@ -1,67 +1,28 @@
-import { FileUp, Paperclip, Send, Square, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { FileText, FileUp, Paperclip, Send, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { endpoints } from "../../lib/api";
-import { type ImageAttachment, useChat } from "../../lib/chat";
-import i18n from "../../lib/i18n";
+import { useChat } from "../../lib/chat";
+import { THINKING_LEVELS, type ThinkingLevel, formatModelSpec, modelDisplayName, parseModelSpec } from "../../lib/models";
 import { cn, formatBytes } from "../../lib/utils";
+import { ModelAvatar } from "../common/ModelAvatar";
 import { Spinner } from "../common/States";
-import { toast } from "../hooks/use-toast";
+import { useModelFacts, useProviderNames } from "../settings/modelFacts";
 import { Button } from "../ui/button";
+import { Select } from "../ui/select";
 import { MicButton, RecordingBar, useMic } from "./Mic";
-
-const MAX_IMAGE = 8 * 1024 * 1024;
-
-function readBase64(file: File): Promise<ImageAttachment> {
-	return new Promise((resolve, reject) => {
-		const r = new FileReader();
-		r.onload = () => {
-			const s = String(r.result);
-			resolve({ data: s.slice(s.indexOf(",") + 1), mimeType: file.type || "image/png", name: file.name || i18n.t("chat:composer.pastedImage") });
-		};
-		r.onerror = () => reject(r.error);
-		r.readAsDataURL(file);
-	});
-}
 
 /** Shared by the composer and the drop zone around the conversation. */
 export function useAttachments() {
-	const { t } = useTranslation("chat");
-	const { setDraft } = useChat();
-	const [images, setImages] = useState<ImageAttachment[]>([]);
-	const [uploading, setUploading] = useState(0);
-
-	const addImage = async (f: File) => {
-		if (f.size > MAX_IMAGE) {
-			toast({ title: t("composer.imageTooLarge"), description: t("composer.imageTooLargeDetail", { name: f.name, size: formatBytes(f.size), limit: formatBytes(MAX_IMAGE) }), variant: "destructive" });
-			return;
-		}
-		const img = await readBase64(f);
-		setImages((l) => [...l, img]);
+	const { draftKey, attachmentState, setAttachments, addAttachmentFiles } = useChat();
+	const addFiles = (files: File[]) => {
+		const originKey = draftKey;
+		addAttachmentFiles(originKey, files);
 	};
-
-	/** Pasted images go into the message itself. */
-	const addPasted = async (files: File[]) => {
-		for (const f of files) if (f.type.startsWith("image/")) await addImage(f);
-	};
-
-	/** Dropped or picked files are uploaded; the agent is told where. Images are also attached. */
-	const addFiles = async (files: File[]) => {
-		for (const f of files) {
-			setUploading((n) => n + 1);
-			try {
-				const up = await endpoints.upload(f);
-				setDraft((d) => `${d}${d && !d.endsWith("\n") ? "\n" : ""}${t("composer.droppedFile", { path: up.path, name: up.name, size: formatBytes(up.size) })}`);
-				if (f.type.startsWith("image/")) await addImage(f);
-			} catch (e) {
-				toast({ title: t("composer.uploadFailed", { name: f.name }), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
-			} finally {
-				setUploading((n) => n - 1);
-			}
-		}
-	};
-
-	return { images, setImages, uploading, addFiles, addPasted };
+	const removeImage = (index: number) => setAttachments(draftKey, (bucket) => ({ ...bucket, images: bucket.images.filter((_, i) => i !== index) }));
+	const removeFile = (index: number) => setAttachments(draftKey, (bucket) => ({ ...bucket, files: bucket.files.filter((_, i) => i !== index) }));
+	return { ...attachmentState, removeImage, removeFile, addFiles };
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;
@@ -92,7 +53,7 @@ export function DropZone({ attachments, children, className }: { attachments: At
 				e.preventDefault();
 				depth.current = 0;
 				setOver(false);
-				void attachments.addFiles(Array.from(e.dataTransfer.files));
+				attachments.addFiles(Array.from(e.dataTransfer.files));
 			}}
 		>
 			{children}
@@ -106,17 +67,85 @@ export function DropZone({ attachments, children, className }: { attachments: At
 	);
 }
 
+function ChatModelBar() {
+	const { t } = useTranslation("chat");
+	const { t: tSettings } = useTranslation("settings");
+	const { activeId, thread, modelSpec, setModelSpec, sending, updatingModel } = useChat();
+	const { data: status } = useQuery({ queryKey: ["status"], queryFn: endpoints.status, staleTime: 30_000 });
+	const providerName = useProviderNames();
+	const facts = useModelFacts();
+	const raw = status?.model.roles.chat?.own?.length ? status.model.roles.chat.own : (status?.model.roles.chat?.uses ?? []);
+	const candidates = new Map<string, { id: string; defaultThinking?: ThinkingLevel }>();
+	for (const spec of raw) {
+		const { id, thinking } = parseModelSpec(spec);
+		if (status?.models.includes(id) && !candidates.has(id)) candidates.set(id, { id, defaultThinking: thinking });
+	}
+	const first = candidates.values().next().value;
+	if (!first) return null;
+
+	const saved = modelSpec ? parseModelSpec(modelSpec) : undefined;
+	const { id: selectedId, thinking: selectedThinking } = saved && candidates.has(saved.id) ? saved : { id: first.id, thinking: first.defaultThinking };
+	const restingIds = new Set([...(status?.model.roles.chat?.resting ?? []), ...(status?.model.rests.map((r) => r.model) ?? [])].map((m) => parseModelSpec(m).id));
+	const isResting = restingIds.has(selectedId);
+	const fallback = isResting ? Array.from(candidates.values()).find((c) => !restingIds.has(c.id)) : undefined;
+	const info = facts(selectedId);
+	const supported = info?.thinkingLevels;
+	const showThinking = (supported && supported.length > 1) || !!selectedThinking;
+	const baseLevels = supported && supported.length > 1 ? supported : selectedThinking ? (info && !info.reasoning ? [selectedThinking] : [...THINKING_LEVELS]) : [];
+	const levels = selectedThinking && !baseLevels.includes(selectedThinking) ? [...baseLevels, selectedThinking] : baseLevels;
+	const disabled = thread?.running || sending || updatingModel || (!!activeId && thread?.row?.kind !== "chat");
+	const changeModel = (id: string) => {
+		const next = candidates.get(id);
+		if (!next) return;
+		const nextSupported = facts(id)?.thinkingLevels;
+		const thinking = next.defaultThinking;
+		void setModelSpec(formatModelSpec(id, thinking && (!nextSupported || nextSupported.includes(thinking)) ? thinking : undefined));
+	};
+
+	return (
+		<div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-1.5">
+			<div className="flex min-w-0 max-w-full items-center gap-1.5">
+				<ModelAvatar model={selectedId} className="size-4 shrink-0" />
+				<Select
+					value={selectedId}
+					onValueChange={changeModel}
+					options={Array.from(candidates.values(), (c) => ({ value: c.id, label: modelDisplayName(c.id, providerName) }))}
+					aria-label={t("composer.model")}
+					className="h-7 w-auto min-w-0 max-w-[min(100%,18rem)] text-xs [&>select]:h-full [&>select]:truncate [&>select]:text-xs"
+					disabled={disabled}
+				/>
+			</div>
+			{showThinking && (
+				<Select
+					value={selectedThinking ?? ""}
+					onValueChange={(v) => void setModelSpec(formatModelSpec(selectedId, (v || undefined) as ThinkingLevel | undefined))}
+					options={[{ value: "", label: tSettings("models.thinkingLevel.default") }, ...levels.map((l) => ({ value: l, label: tSettings(`models.thinkingLevel.${l}`) }))]}
+					aria-label={t("composer.thinking")}
+					className="h-7 w-auto min-w-24 max-w-full text-xs [&>select]:h-full [&>select]:truncate [&>select]:text-xs"
+					disabled={disabled}
+				/>
+			)}
+			{isResting && (
+				<span className="min-w-0 max-w-full wrap-anywhere text-[11px] text-warning">
+					{fallback && fallback.id !== selectedId ? t("composer.modelRestingFallback", { fallback: modelDisplayName(fallback.id, providerName) }) : t("composer.modelResting")}
+				</span>
+			)}
+		</div>
+	);
+}
+
 export function Composer({ attachments, compact }: { attachments: Attachments; compact?: boolean }) {
 	const { t } = useTranslation("chat");
-	const { draft, setDraft, dictate, send, sending, thread, abort } = useChat();
+	const { draftKey, draft, setDraft, takeAttachments, releaseAttachments, restoreAttachments, dictate, send, sending, thread, abort, updatingModel } = useChat();
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [stopping, setStopping] = useState(false);
 	const running = !!thread?.running;
-	const { images, setImages, uploading } = attachments;
+	const { images, files, removeImage, removeFile, uploading } = attachments;
 	const mic = useMic(thread?.id, dictate);
+	const hasMessage = !!draft.trim() || images.length > 0 || files.length > 0;
 	// With an empty draft, Send is the microphone (docs/voice.md §1). A waiting question is answered with a tap, never by voice.
-	const showMic = mic.available && (mic.active || (!draft.trim() && !images.length));
+	const showMic = mic.available && (mic.active || (!hasMessage && !sending && !uploading));
 
 	useEffect(() => {
 		const el = ref.current;
@@ -140,10 +169,19 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 	}, [running]);
 
 	const submit = async () => {
-		if ((!draft.trim() && !images.length) || uploading) return;
-		const imgs = images;
-		setImages([]);
-		await send(draft, imgs);
+		if (!hasMessage || uploading || sending || updatingModel) return;
+		const originKey = draftKey;
+		const pending = takeAttachments(originKey);
+		if (!pending) return;
+		const { images: imgs, files: attachedFiles } = pending;
+		let threadId: string | undefined;
+		try {
+			const res = await send(draft, imgs, attachedFiles);
+			threadId = res.threadId;
+			if (!res.ok) restoreAttachments(threadId ?? originKey, pending);
+		} finally {
+			releaseAttachments(originKey, pending, threadId);
+		}
 	};
 
 	const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -154,21 +192,31 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 	};
 
 	const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-		const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+		const files = Array.from(e.clipboardData.files);
 		if (files.length) {
 			e.preventDefault();
-			void attachments.addPasted(files);
+			attachments.addFiles(files);
 		}
 	};
 
 	return (
 		<div className="raised rounded-[min(var(--radius-control),1.75rem)] p-2 pl-3 focus-within:ring-2 focus-within:ring-ring">
-			{(images.length > 0 || uploading > 0) && (
-				<div className="mb-2 flex flex-wrap gap-2 px-1">
+			{(images.length > 0 || files.length > 0 || uploading > 0) && (
+				<div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 px-1">
 					{images.map((img, i) => (
 						<div key={i} className="relative">
-							<img src={`data:${img.mimeType};base64,${img.data}`} alt={img.name} className="h-14 w-14 rounded-md object-cover" />
-							<button type="button" aria-label={t("composer.removeImage")} className="absolute -right-1.5 -top-1.5 rounded-full bg-background p-0.5 ring-1 ring-border" onClick={() => setImages((l) => l.filter((_, j) => j !== i))}>
+							<img src={"preview" in img ? img.preview : `data:${img.mimeType};base64,${img.data}`} alt={img.name} className="h-14 w-14 rounded-md object-cover" />
+							<button type="button" aria-label={t("composer.removeImage")} className="absolute -right-1.5 -top-1.5 rounded-full bg-background p-0.5 ring-1 ring-border" onClick={() => removeImage(i)}>
+								<X className="h-3 w-3" />
+							</button>
+						</div>
+					))}
+					{files.map((file, i) => (
+						<div key={i} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/40 bg-background/60 px-2 py-1 text-xs">
+							<FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+							<span className="min-w-0 truncate" title={file.name}>{file.name}</span>
+							<span className="shrink-0 whitespace-nowrap text-muted-foreground">{formatBytes(file.size)}</span>
+							<button type="button" aria-label={t("composer.removeFile")} className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => removeFile(i)}>
 								<X className="h-3 w-3" />
 							</button>
 						</div>
@@ -192,7 +240,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 					onChange={(e) => {
 						const files = Array.from(e.target.files ?? []);
 						e.target.value = "";
-						void attachments.addFiles(files);
+						attachments.addFiles(files);
 					}}
 				/>
 				{mic.active ? (
@@ -207,7 +255,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						onPaste={onPaste}
 						aria-label={t("composer.label")}
 						placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
-						className="max-h-60 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
+						className="max-h-60 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
 					/>
 				)}
 				{running && (
@@ -230,11 +278,12 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 				{showMic ? (
 					<MicButton mic={mic} className="h-9 w-9 rounded-control" blocked={thread?.pending ? t("voice.answerFirst") : undefined} />
 				) : (
-					<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || uploading > 0 || (!draft.trim() && !images.length)} onClick={() => void submit()}>
+					<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || updatingModel || uploading > 0 || !hasMessage} onClick={() => void submit()}>
 						{sending ? <Spinner /> : <Send />}
 					</Button>
 				)}
 			</div>
+			<ChatModelBar />
 		</div>
 	);
 }

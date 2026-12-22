@@ -37,12 +37,18 @@
 		"orType": "Ou saisissez une réponse ci-dessous."
 	},
 	"composer": {
+		"modelRestingFallback": "Utilise temporairement {{fallback}}",
+		"modelResting": "En pause après une erreur",
+		"model": "Modèle de discussion",
+		"thinking": "Intensité de réflexion",
+		"tooManyFiles": "Vous pouvez joindre jusqu’à {{limit}} fichiers.",
+		"tooManyImages": "Vous pouvez joindre jusqu’à {{limit}} images.",
 		"pastedImage": "image collée",
 		"imageTooLarge": "Image trop volumineuse",
 		"imageTooLargeDetail": "{{name}} : {{size}} (limite {{limit}})",
-		"droppedFile": "J’ai déposé un fichier dans {{path}} ({{name}}, {{size}}).",
 		"uploadFailed": "Échec de l’envoi : {{name}}",
-		"dropHint": "Déposez pour envoyer et prévenir l’agent",
+		"dropHint": "Déposez les fichiers à joindre",
+		"removeFile": "Retirer le fichier",
 		"removeImage": "Retirer l’image",
 		"uploading": "Envoi…",
 		"attach": "Joindre des fichiers",
@@ -54,6 +60,7 @@
 		"send": "Envoyer"
 	},
 	"message": {
+		"imageAlt": "Image jointe",
 		"from": "via {{source}}",
 		"images_one": "{{count}} image",
 		"images_many": "{{count}} d’images",
@@ -71,6 +78,7 @@
 		"worked": "A travaillé {{time}} · {{steps}}"
 	},
 	"notices": {
+		"modelChangeFailed": "Impossible de changer de modèle",
 		"stopped": "Arrêté.",
 		"failed": "Une erreur s’est produite.",
 		"messageNotSent": "Message non envoyé",
