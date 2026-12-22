@@ -1,15 +1,13 @@
-import { execFile } from "node:child_process";
 import { type Outcome, type TranslateJob, type TranslateResult, isOutcome } from "@reelix/plugin";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { promisify } from "node:util";
 import type { Reelix } from "../app.ts";
 import type { ModelRole } from "../config.ts";
 import { json } from "../db.ts";
 import { subtitlePathFor } from "../naming.ts";
 import { allLibraryFolders } from "../library-folders.ts";
 import { parseReleaseName } from "../parser.ts";
-import { findBinary, probe } from "../probe.ts";
+import { findBinary, probe, runMediaTool } from "../probe.ts";
 import { requireTitle } from "../titles.ts";
 import { VIDEO_EXT } from "../torrent.ts";
 import { ReelixError, errorMessage, newId, nowIso, safeName } from "../util.ts";
@@ -18,8 +16,6 @@ import { type SubLang, family, fileMatches, trackMatches, wantedLanguages } from
 import { type VideoTarget, videosOf } from "./pipeline.ts";
 import { type Effects, type Look, checkLook, getPreset, renderAss, toPiqad } from "./styles.ts";
 import { SUB_FILE, decodeSubtitle, detectLanguage } from "./text.ts";
-
-const run = promisify(execFile);
 
 /**
  * Subtitle translation (docs/subtitle-translation.md): an existing text subtitle becomes a
@@ -146,11 +142,12 @@ export function pickSource(list: SourceList, language?: string): TranslationSour
 export const trackFormat = (src: Extract<TranslationSource, { kind: "embedded" }>): "ass" | "srt" => (src.codec === "ass" || src.codec === "ssa" ? "ass" : "srt");
 
 /** Write an embedded text track to `out` with ffmpeg. */
-export async function extractTrack(video: string, src: Extract<TranslationSource, { kind: "embedded" }>, out: string): Promise<void> {
+export async function extractTrack(video: string, src: Extract<TranslationSource, { kind: "embedded" }>, out: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<void> {
+	opts.signal?.throwIfAborted();
 	const ffmpeg = findBinary("ffmpeg");
 	if (!ffmpeg) throw new ReelixError("missing_tool", "ffmpeg is not installed, so embedded subtitle tracks cannot be read.");
 	mkdirSync(dirname(out), { recursive: true });
-	await run(ffmpeg, ["-v", "error", "-y", "-i", video, "-map", `0:${src.index}`, "-c:s", trackFormat(src), out], { timeout: 300_000 });
+	await runMediaTool(ffmpeg, ["-v", "error", "-y", "-i", video, "-map", `0:${src.index}`, "-c:s", trackFormat(src), out], { timeoutMs: opts.timeoutMs ?? 300_000, signal: opts.signal });
 }
 
 export async function loadSource(app: Reelix, video: string, src: TranslationSource): Promise<ParsedSubtitle> {

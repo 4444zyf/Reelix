@@ -19,6 +19,7 @@ import { StandingApprovals } from "../components/settings/StandingApprovals";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
 import { ProxyAddressBar, ProxyItemChip, ProxyLegend, isProxyAddress } from "../components/settings/ProxyChoice";
 import { ModelSetup } from "../components/settings/ModelSetup";
+import { useProviderNames } from "../components/settings/modelFacts";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
 import { type ConfigDraft, Disclosure, GO_TO, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, Technical, getPath, goTo, matchesQuery, useConfigDraft, useSettingsView } from "../components/settings/form";
@@ -32,7 +33,7 @@ import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
 import { intlLocale } from "../lib/i18n";
-import { POPULAR_PROVIDERS, modelLabel, parseModelSpec, providerSearchTerms, providerTooltip } from "../lib/models";
+import { POPULAR_PROVIDERS, modelDisplayName, parseModelSpec, providerSearchTerms, providerTooltip } from "../lib/models";
 import { cn, formatNumber, timeAgo, weekdayName, weekdays } from "../lib/utils";
 import { serviceChoice, withServiceChoice, withoutEmpty } from "../lib/proxy-choice";
 import { readsAloud, setReadsAloud } from "../lib/speak";
@@ -87,6 +88,7 @@ type Attention = { key: string; cause: string; effect: string; action: string; t
 
 function StatusSection({ warning }: { warning?: string }) {
 	const { t } = useTranslation("settings");
+	const providerName = useProviderNames();
 	const { data: status } = useStatus();
 	const plugins = useQuery({ queryKey: ["plugins"], queryFn: endpoints.plugins });
 	const secrets = useQuery({ queryKey: ["secrets"], queryFn: endpoints.secrets });
@@ -113,7 +115,7 @@ function StatusSection({ warning }: { warning?: string }) {
 		models
 			?.map((m) => {
 				const { id, thinking } = parseModelSpec(m);
-				const label = thinking ? `${modelLabel(id)} (${t(`models.thinkingLevel.${thinking}`)})` : modelLabel(id);
+				const label = modelDisplayName(id, providerName) + (thinking ? ` (${t(`models.thinkingLevel.${thinking}`)})` : "");
 				return available.includes(id) ? label : t("status.modelOff", { model: label });
 			})
 			.join(" › ");

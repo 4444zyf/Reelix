@@ -52,5 +52,6 @@ export function dropRecentTables(db: DatabaseSync): void {
 		DROP TABLE mcp_asks;
 		DROP TABLE mcp_calls;
 		DROP TABLE mcp_clients;
+		ALTER TABLE threads DROP COLUMN model_spec;
 	`);
 }

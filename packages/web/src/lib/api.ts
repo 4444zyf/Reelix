@@ -109,6 +109,8 @@ export async function op<T = unknown>(name: string, input: object = {}): Promise
 
 // ------------------------------------------------------------------ endpoints
 
+type MessageImage = { data: string; mimeType: string } | { attachmentId: string; sha256?: string };
+
 export const endpoints = {
 	session: () => api<Session>("/api/session"),
 	setupPassword: (password: string) => api<{ ok: true }>("/api/setup-password", { body: { password } }),
@@ -118,11 +120,25 @@ export const endpoints = {
 	status: () => api<Status>("/api/status"),
 
 	threads: () => api<Thread[]>("/api/threads"),
-	createThread: (name?: string) => api<Thread>("/api/threads", { body: { name } }),
-	patchThread: (id: string, patch: { name?: string; archived?: boolean }) => api<Thread>(`/api/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: patch }),
+	createThread: (name?: string, model_spec?: string) => api<Thread>("/api/threads", { body: { name, ...(model_spec ? { model_spec } : {}) } }),
+	patchThread: (id: string, patch: { name?: string; archived?: boolean; model_spec?: string | null }) => api<Thread>(`/api/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: patch }),
 	thread: (id: string) => api<ThreadDetail>(`/api/threads/${encodeURIComponent(id)}`),
-	sendMessage: (id: string, text: string, images?: { data: string; mimeType: string }[]) =>
-		api<{ runId?: string; queued?: boolean; answered?: boolean }>(`/api/threads/${encodeURIComponent(id)}/messages`, { body: { text, images: images?.length ? images : undefined } }),
+	sendMessage: (id: string, text: string, images: MessageImage[] = [], files: { path: string; name: string; size: number }[] = []) => {
+		const inline: { data: string; mimeType: string }[] = [];
+		const attachments: { attachmentId: string; sha256?: string }[] = [];
+		for (const image of images) {
+			if ("attachmentId" in image) attachments.push({ attachmentId: image.attachmentId, sha256: image.sha256 });
+			else inline.push({ data: image.data, mimeType: image.mimeType });
+		}
+		return api<{ runId?: string; queued?: boolean; answered?: boolean }>(`/api/threads/${encodeURIComponent(id)}/messages`, {
+			body: {
+				text,
+				images: inline.length ? inline : undefined,
+				attachments: attachments.length ? attachments : undefined,
+				files: files.length ? files.map(({ path, name, size }) => ({ path, name, size })) : undefined,
+			},
+		});
+	},
 	answer: (id: string, questionId: string, value: string) => api<{ ok: true }>(`/api/threads/${encodeURIComponent(id)}/answer`, { body: { questionId, value } }),
 	abort: (id: string) => api<{ ok: true }>(`/api/threads/${encodeURIComponent(id)}/abort`, { method: "POST" }),
 
@@ -150,7 +166,7 @@ export const endpoints = {
 	upload: (file: File) => {
 		const form = new FormData();
 		form.append("file", file);
-		return api<{ path: string; name: string; size: number; type: string }>("/api/upload", { method: "POST", body: form });
+		return api<{ path: string; name: string; size: number; type: string; attachmentId?: string; sha256?: string }>("/api/upload", { method: "POST", body: form });
 	},
 
 	// operations used by the screens

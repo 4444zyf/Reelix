@@ -118,13 +118,21 @@ export async function http(url: string, opts: HttpOptions = {}): Promise<HttpRes
 			dispatcher: opts.dispatcher ?? dispatcher(opts.proxy),
 		});
 	} catch (e) {
+		if (opts.signal?.aborted) throw opts.signal.reason;
 		const host = safeHost(url);
 		if (timeout.aborted) throw new ReelixError("network_timeout", `${host} did not answer within ${Math.round((opts.timeoutMs ?? 20_000) / 1000)}s`);
 		throw new ReelixError("network", `Could not reach ${host}: ${errorMessage(e)}`);
 	}
 	const r = res;
 	let buf: Uint8Array | undefined;
-	const bytes = async (limit?: number) => (buf ??= limit === undefined ? new Uint8Array(await r.arrayBuffer()) : await readUpTo(r as unknown as Response, limit, safeHost(url)));
+	const bytes = async (limit?: number) => {
+		try {
+			return (buf ??= limit === undefined ? new Uint8Array(await r.arrayBuffer()) : await readUpTo(r as unknown as Response, limit, safeHost(url)));
+		} catch (e) {
+			if (opts.signal?.aborted) throw opts.signal.reason;
+			throw e;
+		}
+	};
 	return {
 		status: r.status,
 		ok: r.ok,

@@ -355,6 +355,8 @@ export class Provider<S extends SeamId = SeamId> {
 	}
 
 	async call<M extends keyof MethodsOf<S> & string>(method: M, args: ArgsOf<MethodsOf<S>[M]>, o: CallOptions = {}): Promise<ResultOf<MethodsOf<S>[M]>> {
+		const callerSignal = o.signal;
+		callerSignal?.throwIfAborted();
 		const spec = this.hub.specOf(this.seam)?.methods[method];
 		if (!spec) throw new ReelixError("no_such_method", `${this.seam} has no method ${method}, or its owner has stopped.`);
 		const registration = `provider ${this.id} (${this.seam})`;
@@ -362,7 +364,7 @@ export class Provider<S extends SeamId = SeamId> {
 		const grace = this.hub.limitMs ? 0 : (spec.graceMs ?? 0);
 		const startedAt = Date.now();
 		const stop = new AbortController();
-		const signal = AbortSignal.any([this.owner.signal, stop.signal, ...(o.signal ? [o.signal] : [])]);
+		const signal = AbortSignal.any([this.owner.signal, stop.signal, ...(callerSignal ? [callerSignal] : [])]);
 		const call: Call = { signal, deadline: startedAt + limit, verification: o.verification };
 		let timer!: NodeJS.Timeout;
 		let timedOut = false;
@@ -373,14 +375,22 @@ export class Provider<S extends SeamId = SeamId> {
 				reject(new ReelixError("provider_timeout", `${this.label} did not answer within ${Math.round((limit + grace) / 1000)} seconds.`));
 			}, limit + grace);
 		});
+		let onCallerAbort: (() => void) | undefined;
+		const callerAbort = callerSignal && new Promise<never>((_, reject) => {
+			onCallerAbort = () => {
+				stop.abort(callerSignal.reason);
+				reject(callerSignal.reason);
+			};
+			callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+		});
 		let result: unknown;
 		try {
 			const running = this.owner.track(async () => (this.impl as any)[method](...structuredClone(args), call));
 			running.catch(() => undefined); // it may lose the race below and fail later
-			result = structuredClone(await Promise.race([running, timeout]));
+			result = structuredClone(await Promise.race(callerAbort ? [running, timeout, callerAbort] : [running, timeout]));
 		} catch (e) {
 			if (!this.owner.isOpen()) throw new ReelixError("provider_gone", `${this.label} has been switched off.`);
-			if (o.signal?.aborted) throw e;
+			if (callerSignal?.aborted) throw callerSignal.reason;
 			// An expected answer of the service, from a method whose type has no room for it (§7).
 			if (isOutcomeError(e) && !timedOut) {
 				this.hub.record(this.seam, this.id, method, e.outcome);
@@ -393,6 +403,7 @@ export class Provider<S extends SeamId = SeamId> {
 			throw new ReelixError("provider_error", `${this.label}: ${errorMessage(e)}`);
 		} finally {
 			clearTimeout(timer);
+			if (onCallerAbort) callerSignal?.removeEventListener("abort", onCallerAbort);
 		}
 		if (spec.outcomes && isOutcome(result)) {
 			this.hub.record(this.seam, this.id, method, result);
@@ -489,6 +500,7 @@ export class SeamHub {
 	/**
 	 * The owner of a plugin seam calls one method on every provider (`ctx.seams.call`). Each answer is checked
 	 * against the declared result; a provider that fails or breaks the contract answers with an error.
+	 * Caller cancellation rejects the call as a whole.
 	 */
 	async callOwned(seam: PluginSeamId, plugin: string, method: string, args: unknown[], signal?: AbortSignal): Promise<SeamAnswer[]> {
 		const owned = this.owned.get(seam);
@@ -502,6 +514,7 @@ export class SeamHub {
 				try {
 					return { ...base, result: await (p as Provider<any>).call(method as never, args as never, { signal }) };
 				} catch (e) {
+					signal?.throwIfAborted();
 					return { ...base, error: errorMessage(e) };
 				}
 			}),

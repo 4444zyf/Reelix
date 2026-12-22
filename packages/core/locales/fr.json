@@ -4,7 +4,14 @@
 		"noDefault": "Configurez d’abord un proxy commun ou choisissez une autre connexion."
 	},
 	"chat": {
-		"photo": "(photo)",
+		"media": {
+			"switched": "Ce message utilise un modèle de vision.",
+			"pending": "L’image a été enregistrée dans cette conversation. La question reste ouverte.",
+			"confirm": "Souhaitez-vous que Reelix recherche cette scène ? Vous pouvez aussi configurer un modèle de vision dans Réglages → Modèles.",
+			"unavailable": "La recherche de scène est indisponible. Activez Scene Finder ou configurez un modèle de vision dans Réglages → Modèles, puis réessayez.",
+			"expired": "Une image originale a expiré ou est manquante. Veuillez l’envoyer à nouveau.",
+			"batchLimit": "Vous pouvez envoyer jusqu’à 4 images par message."
+		},
 		"secretInWeb": "Les mots de passe et les clés se saisissent dans le champ secret de l’application web : répondez-y dans l’application web.",
 		"error": "Erreur : {{message}}",
 		"model": {

@@ -34,6 +34,7 @@
 		"ok": "Bot @{{bot}}, your account is linked"
 	},
 	"voiceTooLong": "The voice message is too long: at most {{seconds}} seconds. Say it in parts, or type it.",
+	"albumTruncated": "Using the first {{kept}} of {{total}} photos.",
 	"voice": {
 		"sent": "Sent",
 		"discarded": "Discarded",

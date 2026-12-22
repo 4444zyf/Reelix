@@ -3,10 +3,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type ModelAnswer, OperationError, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
+import { types } from "node:util";
+import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type MediaRef, type ModelAnswer, type ModelImage, OperationError, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
 import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, proposalOutcome, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getPath, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, originatedBy, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
 import type { ChatBridge } from "../chat.ts";
 import { CapReached, type JobContext, type JobRunner, Postpone } from "../jobs.ts";
+import { deleteArtifacts, dhash, makeThumb, readArtifact, readChatAttachment, saveArtifact, transformImage } from "../media.ts";
+import { validateModelImages } from "../models.ts";
 import { boundSecret, originOf } from "./bound-secrets.ts";
 import { pluginCheckResult } from "./checks.ts";
 import { type HttpTransport, pluginFetch, pluginHome } from "./http.ts";
@@ -16,7 +19,7 @@ import type { PluginRoutes } from "./routes.ts";
 import { type Scope, ScopeClosed } from "./scope.ts";
 
 /** The owner's models, as the kernel reaches them: the server's model router. */
-export type ModelAccess = { complete(role: ModelRole, system: string, user: string, o: { scope: SpendScope; signal?: AbortSignal }): Promise<ModelAnswer> };
+export type ModelAccess = { complete(role: ModelRole, system: string, user: string, o: { scope: SpendScope; signal?: AbortSignal; images?: ModelImage[]; maxAttempts?: number }): Promise<ModelAnswer> };
 
 type ContextDeps = {
 	app: Reelix;
@@ -85,11 +88,19 @@ export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.http.home": "uses.network",
 	"ctx.agent.run": "uses.agent",
 	"ctx.model.complete": "uses.model",
+	"ctx.media.readAttachment": "uses.media",
+	"ctx.media.transformImage": "uses.media",
+	"ctx.media.dhash": "uses.media",
+	"ctx.media.saveArtifact": "uses.media",
+	"ctx.media.readArtifact": "uses.media",
+	"ctx.media.deleteArtifacts": "uses.media",
+	"ctx.media.makeThumb": "uses.media",
 	"ctx.pi": "uses.pi",
 	"ctx.route": null,
 	"ctx.folder": null,
 	"ctx.inbox.add": "uses.inbox",
 	"ctx.inbox.jobHasOpenQuestion": "uses.inbox",
+	"ctx.browser.isExternal": "uses.browser",
 	"ctx.browser.open": "uses.browser",
 	"ctx.browser.act": "uses.browser",
 	"ctx.browser.close": "uses.browser",
@@ -135,8 +146,39 @@ const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A picture with a plugin's question (a captcha, a QR code). */
 const IMAGE_LIMIT = 5_000_000;
 
+function withTimeout(base: AbortSignal, timeoutMs?: number): AbortSignal {
+	if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return base;
+	const delay = Math.max(1, Math.min(600_000, Math.trunc(timeoutMs)));
+	return AbortSignal.any([base, AbortSignal.timeout(delay)]);
+}
+
 /** Only plain data crosses between Reelix and a plugin (§6). */
 const plain = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
+
+/** Clone seam payloads as plain data, copying only the bytes visible in each view. */
+function cloneSeamData(value: unknown, ancestors = new Set<object>()): unknown {
+	if (value === null || value === undefined || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return value;
+	const invalid = () => new ReelixError("invalid_input", "Seam calls accept plain data and Uint8Array bytes.");
+	if (typeof value !== "object" || types.isProxy(value) || ancestors.has(value)) throw invalid();
+	const proto = Object.getPrototypeOf(value);
+	if (types.isUint8Array(value) && (proto === Uint8Array.prototype || proto === Buffer.prototype)) return new Uint8Array(value);
+	const array = Array.isArray(value);
+	if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) throw invalid();
+	const copy = array ? new Array(value.length) : {};
+	ancestors.add(value);
+	try {
+		for (const key of Reflect.ownKeys(value)) {
+			if (array && key === "length") continue;
+			if (typeof key !== "string") throw invalid();
+			const desc = Object.getOwnPropertyDescriptor(value, key)!;
+			if (!("value" in desc) || !desc.enumerable) throw invalid();
+			Object.defineProperty(copy, key, { ...desc, value: cloneSeamData(desc.value, ancestors) });
+		}
+		return copy;
+	} finally {
+		ancestors.delete(value);
+	}
+}
 
 /** Wait, or stop waiting when the signal fires. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -188,7 +230,34 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 	let modelTurn: Promise<unknown> = Promise.resolve();
 	const registered: Registered = { jobs: [], events: [], provides: [], hooks: [], operations: [], tools: [], checks: [], tasks: [], cards: [], routes: [], pi: false };
 	const currentJob = new AsyncLocalStorage<JobContext>();
-	const settingsOperation = new AsyncLocalStorage<{ open: boolean; changed: boolean }>();
+	const settingsOperation = new AsyncLocalStorage<{ open: boolean; changed: boolean; active: boolean; actor: string; screen: boolean; input: unknown; signal?: AbortSignal }>();
+	const operationSignal = () => {
+		const operation = settingsOperation.getStore();
+		return operation?.active && operation.signal ? AbortSignal.any([scope.signal, operation.signal]) : scope.signal;
+	};
+	const mediaSignal = (timeoutMs?: number) => {
+		scope.assertNotClosed();
+		if (!uses.media) throw refuse("managed media", "media");
+		const signal = withTimeout(operationSignal(), timeoutMs);
+		signal.throwIfAborted();
+		return signal;
+	};
+	const readAttachment = (attachmentId: string) => {
+		const operation = settingsOperation.getStore();
+		const actor = operation?.active ? operation.actor : undefined;
+		if (actor?.startsWith("agent:")) return readChatAttachment(app, attachmentId, actor.slice(6));
+		if (actor && (actor.startsWith("owner:") || operation?.screen)) {
+			const contains = (input: unknown): boolean => input === attachmentId || (!!input && typeof input === "object" && Object.values(input).some(contains));
+			if (contains(operation?.input)) return readChatAttachment(app, attachmentId);
+		}
+		throw new OperationError("refused", "This operation does not have access to that attachment.");
+	};
+	const mediaImage = (ref: MediaRef, runId?: string) => {
+		if (!!ref?.attachmentId === !!ref?.artifactId) throw new OperationError("invalid_input", "Specify one attachment or artifact ID.");
+		if (ref.artifactId) return readArtifact(app, id, ref.artifactId, runId);
+		const attachment = readAttachment(ref.attachmentId!);
+		return { bytes: attachment.data, mimeType: attachment.mimeType };
+	};
 	/** The browser pages this plugin opened; they close when it stops. */
 	const pages = new Set<string>();
 	scope.add(() => {
@@ -357,10 +426,12 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 					card: card === undefined ? undefined : `${id}.${card}`,
 					preview: preview && ((_op, i) => guarded(`preview ${name}`, async () => plain(await preview(plain(i) as never)))),
 					run: (op, i) => guarded(`operation ${name}`, async () => {
-						const operation = { open: effect !== "read", changed: false };
+						const input = plain(i);
+						const operation = { open: effect !== "read", changed: false, active: true, actor: op.actor, screen: op.requestId.startsWith("screen_") && op.actor === `plugin:${id}`, input, signal: op.signal };
 						try {
-							return plain(await settingsOperation.run(operation, () => run(plain(i) as never, { actor: op.actor, request: op.request })));
+							return plain(await settingsOperation.run(operation, () => run(input as never, { actor: op.actor, request: op.request, ...(op.signal ? { signal: op.signal } : {}) })));
 						} finally {
+							operation.active = false;
 							operation.open = false;
 							if (operation.changed) op.afterAnswer?.(d.restartAfterSettings);
 						}
@@ -380,10 +451,13 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			registered.provides.push(seam);
 		},
 		seams: {
-			async call(seam, method, args) {
+			async call(seam, method, args, options) {
 				scope.assertNotClosed();
 				if (!Object.hasOwn(manifest.owns.seams, seam)) throw new Error(`${id} does not own the seam "${seam}"; declare it in reelix.owns.seams of package.json`);
-				return plain(await app.seams.callOwned(seam, id, method, plain(args), scope.signal)) as never;
+				const signal = withTimeout(operationSignal(), options?.timeoutMs);
+				signal.throwIfAborted();
+				const queries = cloneSeamData(args) as unknown[];
+				return cloneSeamData(await app.seams.callOwned(seam, id, method, queries, signal)) as never;
 			},
 		},
 		async emit(event, payload) {
@@ -533,6 +607,11 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			},
 		},
 		browser: {
+			async isExternal() {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				return browserProvider().impl.external === true;
+			},
 			async open(profile) {
 				scope.assertNotClosed();
 				if (!uses.browser) throw refuse("the browser", "browser");
@@ -545,6 +624,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				scope.assertNotClosed();
 				ownPage(page);
 				const a = plain(action) as BrowserAction & { secret?: string };
+				if ("bytes" in action && action.bytes instanceof Uint8Array) Object.assign(a, { bytes: new Uint8Array(action.bytes) });
 				let given: BrowserAction = a;
 				if (a.do === "fill" && a.secret !== undefined) {
 					if (!declaredSecret(uses.secrets, a.secret)) throw refuse(`secret "${a.secret}"`, "secrets");
@@ -575,11 +655,13 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			async complete(request) {
 				scope.assertNotClosed();
 				if (!uses.model) throw new Error("the owner's models are not declared: set reelix.uses.model in package.json");
-				const { role = "background", system, user, signal } = request ?? ({} as never);
+				const { role = "background", system, user, signal, images, maxAttempts } = request ?? ({} as never);
 				if (!MODEL_ROLES.includes(role as ModelRole)) throw new Error(`there is no model role "${role}"; the roles are ${MODEL_ROLES.join(", ")}`);
 				if (typeof system !== "string" || typeof user !== "string") throw new Error("system and user must be text");
 				if (system.length + user.length > MODEL_CALL_LIMIT) throw new Error(`a model call is at most ${MODEL_CALL_LIMIT} characters of system and user together; this one has ${system.length + user.length}`);
-				const stop = signal ? AbortSignal.any([signal, scope.signal]) : scope.signal;
+				validateModelImages(images);
+				const active = operationSignal();
+				const stop = signal ? AbortSignal.any([signal, active]) : active;
 				// One call at a time: each is checked against the budget after the one before has recorded what it spent.
 				const before = modelTurn;
 				let done!: () => void;
@@ -599,7 +681,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 					if (!state.roles.includes(role as ModelRole)) return { outcome: "unavailable", message: tr(app, "plugins.roleRefused", { id, role }) };
 					if (state.reached) return { outcome: "unavailable", message: tr(app, "plugins.budgetReached", { id, usd: state.budgetUsd }) };
 					if (!d.model) return { outcome: "unavailable", message: "The model runtime is not available." };
-					const { text, model } = await d.model.complete(role as ModelRole, system, user, { scope: `plugin:${id}`, signal: stop });
+					const { text, model } = await d.model.complete(role as ModelRole, system, user, { scope: `plugin:${id}`, signal: stop, images, maxAttempts });
 					return { text, model };
 				} catch (e) {
 					// No model could answer for now: an expected answer, not a broken plugin.
@@ -608,6 +690,37 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				} finally {
 					done();
 				}
+			},
+		},
+		media: {
+			async readAttachment(attachmentId) {
+				mediaSignal();
+				const { data, mimeType, sha256 } = readAttachment(attachmentId);
+				return { attachmentId, bytes: data, mimeType, sha256 };
+			},
+			async transformImage(input) {
+				const signal = mediaSignal(input?.timeoutMs);
+				return transformImage(app, id, mediaImage(input), input, signal);
+			},
+			async dhash(ref) {
+				const signal = mediaSignal(ref?.timeoutMs);
+				return dhash(mediaImage(ref), signal);
+			},
+			async saveArtifact({ runId, bytes, mimeType, timeoutMs }) {
+				return saveArtifact(app, id, runId, bytes, mimeType, mediaSignal(timeoutMs));
+			},
+			async readArtifact({ runId, artifactId }) {
+				mediaSignal();
+				return readArtifact(app, id, artifactId, runId);
+			},
+			async deleteArtifacts(input) {
+				mediaSignal();
+				return deleteArtifacts(app, id, input);
+			},
+			async makeThumb(ref) {
+				const signal = mediaSignal(ref?.timeoutMs);
+				const { bytes, mimeType } = await makeThumb(mediaImage(ref), signal);
+				return { bytes, mimeType };
 			},
 		},
 		async pi(extension) {
@@ -708,11 +821,19 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			},
 		},
 		reelix: {
-			async run<T>(operation: string, input: Record<string, unknown>) {
+			async run<T>(operation: string, input: Record<string, unknown>, options?: { timeoutMs?: number }) {
 				scope.assertNotClosed();
 				if (!uses.runs.includes(operation)) throw refuse(`operation "${operation}"`, "runs");
-				const r = await runOperation(app, operation, plain(input), { actor: `plugin:${id}` });
-				return plain(r.output) as T;
+				const signal = withTimeout(operationSignal(), options?.timeoutMs);
+				signal.throwIfAborted();
+				try {
+					const r = await runOperation(app, operation, plain(input), { actor: `plugin:${id}`, signal });
+					signal.throwIfAborted();
+					return plain(r.output) as T;
+				} catch (err) {
+					if (signal.aborted) throw signal.reason;
+					throw err;
+				}
 			},
 			read: {
 				async titles() {
@@ -730,7 +851,9 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				async title(titleId) {
 					scope.assertNotClosed();
 					const t = getTitle(app, titleId);
-					return t && { id: t.id, name: t.name, series: t.kind === "tv" };
+					if (!t) return;
+					const inLibrary = Boolean(app.db.prepare("SELECT 1 FROM files WHERE title_id = ? AND kind = 'video' LIMIT 1").get(titleId));
+					return { id: t.id, name: t.name, series: t.kind === "tv", inLibrary };
 				},
 				async download(hash) {
 					scope.assertNotClosed();

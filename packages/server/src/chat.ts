@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { type ChatIncoming, type ChatOut, type ChatReceipt, isOutcome } from "@reelix/plugin";
 import { CHAT_SEAM, type Reelix, ReelixError, answerApproves, listen, answerInbox, channelActor, channelMayApprove, channelOfThread, channelRow, errorMessage, getInbox, inboxOfDelivery, outcomeText, ownerLanguage, playTargetText, recordChannelResult, setChannelOwner, setChannelThread, tr } from "@reelix/core";
 import type { AgentHost, UiEvent } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
+import { isAllowedArtifactPath } from "./media.ts";
 import { toWav } from "./voice.ts";
 import { watchCommand } from "./watch.ts";
 
@@ -24,7 +25,14 @@ function firstReleases(card: any): any[] {
 /** A card as a chat app shows it. Cards it cannot say in words are left to the web app. */
 function cardOut(app: Reelix, card: any): Extract<ChatOut, { type: "card" }> | undefined {
 	const kind = String(card?.kind ?? "");
-	if ((kind === "image" || kind === "verification") && card.path && existsSync(card.path)) return { type: "card", kind, text: card.text ?? "", image: new Uint8Array(readFileSync(card.path)) };
+	if ((kind === "image" || kind === "verification") && typeof card.path === "string") {
+		try {
+			const path = realpathSync(card.path);
+			if (isAllowedArtifactPath(app, path)) return { type: "card", kind, text: card.text ?? "", image: new Uint8Array(readFileSync(path)) };
+		} catch {
+			// An expired or deleted frame is no longer available.
+		}
+	}
 	if (kind === "play" && card.play) return { type: "card", kind, text: playTargetText(card.play) };
 	if (kind === "releases") return { type: "card", kind, text: firstReleases(card).map((r: any) => `${r.handle}${r.handle === card.pick ? " ★" : ""} ${r.title}`).join("\n") };
 	if (kind === "text" && card.text) return { type: "card", kind, text: String(card.text) };
@@ -126,7 +134,7 @@ export class ChatBridge {
 		}
 
 		const images = (m.images ?? []).map((i) => ({ data: Buffer.from(i.data).toString("base64"), mimeType: i.mimeType }));
-		if (!text && !images.length) return { status: "ignored" };
+		if (!text && !images.length && !m.attachments?.length) return { status: "ignored" };
 		// A watch question goes to the watch handler, never to the agent (docs/watch-along.md §5).
 		const watch = /^\/watch(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(text);
 		if (watch) {
@@ -136,7 +144,7 @@ export class ChatBridge {
 		}
 		this.say(m.channel, { type: "working" });
 		try {
-			await this.host.send(threadId, text || tr(this.app, "chat.photo"), { images, from: m.channel, by });
+			await this.host.send(threadId, text, { images, attachments: m.attachments, from: m.channel, by });
 		} catch (e) {
 			this.say(m.channel, { type: "text", text: tr(this.app, "chat.error", { message: this.app.redact(errorMessage(e)) }) });
 		}
@@ -235,7 +243,7 @@ export class ChatBridge {
 	}
 
 	private onEvent = (e: UiEvent) => {
-		if (!["assistant_start", "text_delta", "assistant_end", "tool_start", "card", "ask", "error"].includes(e.type)) return;
+		if (!["assistant_start", "text_delta", "assistant_end", "tool_start", "card", "ask", "error", "notice"].includes(e.type)) return;
 		const channel = channelOfThread(this.app, e.threadId);
 		if (!channel || !channelRow(this.app, channel)?.owner) return;
 		switch (e.type) {
@@ -272,6 +280,9 @@ export class ChatBridge {
 			case "error":
 				// A model refused before any answer: said in words with its action, not the provider's own text.
 				this.say(channel, { type: "text", text: e.failure ? this.failed(e.failure as ModelFailure) : tr(this.app, "chat.error", { message: e.message }) });
+				break;
+			case "notice":
+				if (e.channel === true) this.say(channel, { type: "text", text: String(e.text ?? "") });
 				break;
 		}
 	};

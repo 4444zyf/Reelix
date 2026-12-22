@@ -37,12 +37,18 @@
 		"orType": "Or type an answer below."
 	},
 	"composer": {
+		"modelRestingFallback": "Temporarily using {{fallback}}",
+		"modelResting": "Resting after error",
+		"model": "Chat model",
+		"thinking": "Reasoning effort",
+		"tooManyFiles": "You can attach up to {{limit}} files.",
+		"tooManyImages": "You can attach up to {{limit}} images.",
 		"pastedImage": "pasted image",
 		"imageTooLarge": "Image too large",
 		"imageTooLargeDetail": "{{name}}: {{size}} (limit {{limit}})",
-		"droppedFile": "I dropped a file at {{path}} ({{name}}, {{size}}).",
 		"uploadFailed": "Upload failed: {{name}}",
-		"dropHint": "Drop to upload and tell the agent",
+		"dropHint": "Drop to attach files",
+		"removeFile": "Remove file",
 		"removeImage": "Remove image",
 		"uploading": "Uploading…",
 		"attach": "Attach files",
@@ -54,6 +60,7 @@
 		"send": "Send"
 	},
 	"message": {
+		"imageAlt": "Attached image",
 		"from": "from {{source}}",
 		"images_one": "{{count}} image",
 		"images_other": "{{count}} images",
@@ -68,6 +75,7 @@
 		"worked": "Worked for {{time}} · {{steps}}"
 	},
 	"notices": {
+		"modelChangeFailed": "Could not change model",
 		"stopped": "Stopped.",
 		"failed": "Something went wrong.",
 		"messageNotSent": "Message not sent",

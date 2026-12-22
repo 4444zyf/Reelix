@@ -4,13 +4,14 @@ import { failureReason } from "../common/ModelFailure";
 import { ModelAvatar } from "../common/ModelAvatar";
 import { Badge } from "../common/Badge";
 import { intlLocale } from "../../lib/i18n";
-import { modelLabel, parseModelSpec } from "../../lib/models";
+import { modelDisplayName, modelLabel, modelProvider, parseModelSpec } from "../../lib/models";
 import type { ModelFailure } from "../../lib/types";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
 import { Sheet } from "../ui/sheet";
 import { type ConfigDraft, Searchable, Technical } from "./form";
+import { useProviderNames } from "./modelFacts";
 import { ModelPicker } from "./ModelPicker";
 import { ModelTest } from "./ModelSetup";
 
@@ -30,8 +31,9 @@ const path = (r: Role) => `models.roles.${r}`;
 function RestingNote({ model, rest }: { model: string; rest?: Rest }) {
 	const { t } = useTranslation("settings");
 	const { t: tm } = useTranslation("models");
+	const providerName = useProviderNames();
 	const { id, thinking } = parseModelSpec(model);
-	const label = thinking ? `${modelLabel(id)} (${t(`models.thinkingLevel.${thinking}`)})` : modelLabel(id);
+	const label = modelDisplayName(id, providerName) + (thinking ? ` (${t(`models.thinkingLevel.${thinking}`)})` : "");
 	return (
 		<Badge tone="warning" className="whitespace-normal">
 			{rest ? t("models.restingWhy", { model: label, reason: failureReason(tm, rest), until: new Date(rest.until).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) }) : t("models.resting", { models: label })}
@@ -42,6 +44,7 @@ function RestingNote({ model, rest }: { model: string; rest?: Rest }) {
 /** A role's models as chips joined by "then". */
 function Chain({ models, faded }: { models: string[]; faded?: boolean }) {
 	const { t } = useTranslation("settings");
+	const providerName = useProviderNames();
 	return (
 		<span className={cn("flex flex-wrap items-center gap-1.5", faded && "opacity-60")}>
 			{models.map((m, i) => {
@@ -52,7 +55,8 @@ function Chain({ models, faded }: { models: string[]; faded?: boolean }) {
 						<span title={m} className="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface-hover py-0.5 pl-0.5 pr-2.5 text-sm font-medium">
 							<ModelAvatar model={id} className="size-5" />
 							{modelLabel(id)}
-							{thinking && <span className="text-xs font-normal text-muted-foreground">{t(`models.thinkingLevel.${thinking}`)}</span>}
+							<span className="text-xs font-normal text-muted-foreground">{providerName(modelProvider(id))}</span>
+							{thinking && <span className="text-xs font-normal text-muted-foreground">· {t(`models.thinkingLevel.${thinking}`)}</span>}
 						</span>
 					</Fragment>
 				);
@@ -68,6 +72,7 @@ function Chain({ models, faded }: { models: string[]; faded?: boolean }) {
  */
 export function RoleTable({ draft, status, onEdit }: { draft: ConfigDraft; status?: ModelsStatus; onEdit: (r: Role) => void }) {
 	const { t } = useTranslation("settings");
+	const providerName = useProviderNames();
 	return (
 		<div className="surface-card divide-y divide-line rounded-lg">
 			{ROLES.map((r) => {
@@ -78,7 +83,7 @@ export function RoleTable({ draft, status, onEdit }: { draft: ConfigDraft; statu
 				const inherits = r !== "chat" && !own.length;
 				const name = t(`models.role.${r}`);
 				return (
-					<Searchable key={r} text={[name, t(`models.roleHelp.${r}`), ...own, ...uses.map(modelLabel)]} attention={r === "chat" && !uses.length}>
+					<Searchable key={r} text={[name, t(`models.roleHelp.${r}`), ...own, ...uses.map(modelLabel), ...uses.map((m) => providerName(modelProvider(m))), ...own.map((m) => providerName(modelProvider(m)))]} attention={r === "chat" && !uses.length}>
 						<div id={`field-${path(r)}`} className="grid scroll-mt-48 gap-x-6 gap-y-2 px-4 py-3.5 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)_auto] md:items-center">
 							<div className="min-w-0" style={{ paddingInlineStart: `${DEPTH[r] * 1.1}rem` }}>
 								<p className="text-sm font-semibold">
@@ -109,7 +114,7 @@ export function RoleTable({ draft, status, onEdit }: { draft: ConfigDraft; statu
 									<span className="text-sm text-warning">{t("models.chatNone")}</span>
 								)}
 								{resting.map((m) => (
-									<RestingNote key={m} model={m} rest={status?.rests.find((x) => x.model === m)} />
+									<RestingNote key={m} model={m} rest={status?.rests.find((x) => x.model === m || parseModelSpec(x.model).id === parseModelSpec(m).id)} />
 								))}
 								{draft.errors[path(r)] && <p className="text-xs text-destructive-foreground">{draft.errors[path(r)]}</p>}
 							</div>

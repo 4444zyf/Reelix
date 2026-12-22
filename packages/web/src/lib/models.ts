@@ -88,6 +88,11 @@ export function modelLabel(id: string): string {
 /** The provider part of an id (`qwen-token-plan`), or "". */
 export const modelProvider = (id: string) => (id.includes("/") ? id.slice(0, id.indexOf("/")) : "");
 
+export function modelDisplayName(id: string, providerName?: (providerId: string) => string): string {
+	const providerId = modelProvider(id);
+	return providerId ? `${modelLabel(id)} · ${providerName?.(providerId) || providerId}` : modelLabel(id);
+}
+
 /** The providers most owners have an account with come first; the rest follow by name. */
 export const POPULAR_PROVIDERS = ["anthropic", "openai", "openai-codex", "google", "google-ai-ultra", "github-copilot", "openrouter", "deepseek", "qwen-token-plan", "moonshotai", "xai", "mistral", "groq"];
 

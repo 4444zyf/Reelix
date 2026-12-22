@@ -4,12 +4,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { Reelix, addInbox, answerInbox, approvalRequest, channelRow, dismissInbox, doctor, getInbox, hasApproval, kvGet, runOperation, watchApprovals } from "@reelix/core";
-import { pcmWav } from "@reelix/plugin";
+import { type ChatIncoming, type PluginContext, pcmWav } from "@reelix/plugin";
 import { linkChannel, startPlugins } from "@reelix/plugin-testing";
 import { pluginSections, systemPrompt } from "../../../packages/server/src/agent/prompt.ts";
-import { splitText } from "../src/client.ts";
+import { type TgMessage, type TgUpdate, splitText } from "../src/client.ts";
+import telegram from "../src/index.ts";
 import { startFakeSpeech } from "../../speech-api/test/fake-speech.ts";
 import { type FakeTelegram, startFakeTelegram } from "./fake-telegram.ts";
 
@@ -177,6 +178,156 @@ test("chat: a long reply is split, not cut; cards are text; photos reach the age
 	} finally {
 		await stop();
 	}
+});
+
+async function albumUpdates(t: TestContext, { abortDownload = false } = {}) {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const controller = new AbortController();
+	const { signal } = controller;
+	let polling: Promise<void> | undefined;
+	let deliver: ((updates: TgUpdate[]) => void) | undefined;
+	const settlePoll = () => new Promise<void>((resolve) => setImmediate(resolve));
+	const stop = async () => {
+		controller.abort();
+		deliver?.([]);
+		await polling;
+	};
+	t.after(stop);
+	const received: ChatIncoming[] = [];
+	const downloaded: string[] = [];
+	const notices: { chatId: number; text: string; replyTo?: number }[] = [];
+	const errors: string[] = [];
+	const fetch: PluginContext["http"]["fetch"] = async (url, init) => {
+		const path = new URL(url).pathname;
+		const method = path.split("/").at(-1)!;
+		const response = (bytes: Uint8Array) => ({ bytes, ok: true, status: 200, url, headers: {}, cookies: [] });
+		const result = (value: unknown) => response(Buffer.from(JSON.stringify({ ok: true, result: value })));
+		if (path.startsWith("/file/")) {
+			if (abortDownload) {
+				assert.equal(init?.signal, signal);
+				await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+			}
+			return response(new Uint8Array([Number(method)]));
+		}
+		if (method === "getMe") return result({ username: "test_bot" });
+		if (method === "getUpdates") return result(await new Promise<TgUpdate[]>((resolve) => { deliver = resolve; }));
+		const body = JSON.parse(String(init?.body));
+		if (method === "getFile") {
+			downloaded.push(body.file_id);
+			return result({ file_path: body.file_id });
+		}
+		assert.equal(method, "sendMessage");
+		notices.push({ chatId: body.chat_id, text: body.text, replyTo: body.reply_parameters?.message_id });
+		return result({ message_id: 100 });
+	};
+	const register = async () => {};
+	const unexpected = () => assert.fail("unexpected plugin call");
+	const ctx: Partial<PluginContext> = {
+		signal, provide: register, hook: register, operation: register, check: register,
+		secret: { get: async () => TOKEN, set: unexpected },
+		kv: { get: async () => undefined, set: register, delete: unexpected },
+		http: { fetch, home: unexpected },
+		owner: { of: async () => String(OWNER), pair: unexpected },
+		chat: { async receive(message) { received.push(message); return { status: "sent" }; } },
+		t: (key, values) => (key === "albumTruncated" ? `Using the first ${values?.kept} of ${values?.total} photos.` : key),
+		log: (error) => { errors.push(error); },
+		async task(_name, run) { polling = run({ signal }); },
+	};
+	await telegram.activate(ctx as PluginContext, { api_url: "https://telegram.example" });
+	await settlePoll();
+	return {
+		received, downloaded, notices, errors, stop,
+		async advance(ms: number) {
+			t.mock.timers.tick(ms);
+			await settlePoll();
+		},
+		async photo(updateId: number, messageId: number, extra: Partial<TgMessage> = {}) {
+			const message: TgMessage = {
+				message_id: messageId, from: { id: OWNER }, chat: { id: OWNER, type: "private" }, date: 0,
+				media_group_id: "album",
+				photo: [{ file_id: `preview-${messageId}`, width: 1, height: 1 }, { file_id: String(messageId), width: 2, height: 2 }],
+				...extra,
+			};
+			const next = deliver;
+			assert.ok(next, "Telegram is polling for updates");
+			deliver = undefined;
+			next([{ update_id: updateId, message }]);
+			await settlePoll();
+		},
+	};
+}
+
+test("Telegram albums debounce, sort, keep the first caption, cap downloads, and ignore replayed updates", async (t) => {
+	const album = await albumUpdates(t);
+	await album.photo(1, 50, { caption: "First to arrive" });
+	await album.photo(2, 30, { caption: "Later in the album" });
+	await album.photo(3, 10, { caption: " " });
+	await album.advance(700);
+	await album.photo(4, 20, { caption: "Find this scene", text: "Prefer the caption" });
+	await album.photo(5, 40);
+	await album.advance(799);
+	await album.photo(3, 10, { caption: "Duplicate" });
+	assert.deepEqual(album.downloaded, []);
+	assert.equal(album.received.length, 0);
+	await album.advance(1);
+	assert.deepEqual(album.downloaded, ["10", "20", "30", "40"]);
+	assert.equal(album.received.length, 1);
+	assert.equal(album.received[0]!.text, "Find this scene");
+	assert.deepEqual(album.received[0]!.images?.map(({ data, mimeType }) => [data[0], mimeType]), [[10, "image/jpeg"], [20, "image/jpeg"], [30, "image/jpeg"], [40, "image/jpeg"]]);
+	assert.deepEqual(album.notices, [{ chatId: OWNER, text: "Using the first 4 of 5 photos.", replyTo: 10 }]);
+
+	await album.photo(1, 50);
+	await album.photo(4, 20);
+	await album.advance(2500);
+	assert.deepEqual(album.downloaded, ["10", "20", "30", "40"]);
+	assert.equal(album.received.length, 1);
+	assert.deepEqual(album.errors, []);
+});
+
+test("a Telegram album flushes at 2.5 seconds even when photos continue arriving", async (t) => {
+	const album = await albumUpdates(t);
+	await album.photo(1, 10, { caption: " ", text: "Text fallback" });
+	for (let id = 2; id <= 4; id++) {
+		await album.advance(700);
+		await album.photo(id, id * 10);
+	}
+	await album.advance(399);
+	assert.deepEqual(album.downloaded, []);
+	await album.advance(1);
+	assert.deepEqual(album.downloaded, ["10", "20", "30", "40"]);
+	assert.equal(album.received.length, 1);
+	assert.equal(album.received[0]!.text, "Text fallback");
+	assert.deepEqual(album.notices, []);
+	await album.advance(800);
+	assert.equal(album.received.length, 1);
+});
+
+test("Telegram ignores strangers' album photos, keeps chat albums separate, and dispatches single photos immediately", async (t) => {
+	const album = await albumUpdates(t);
+	await album.photo(1, 10, { from: { id: STRANGER }, caption: "Ignore this" });
+	await album.photo(2, 20);
+	await album.photo(3, 30, { chat: { id: -10, type: "group" } });
+	await album.photo(4, 40, { media_group_id: undefined, caption: "Standalone" });
+	assert.deepEqual(album.downloaded, ["40"]);
+	assert.equal(album.received.length, 1);
+	assert.equal(album.received[0]!.text, "Standalone");
+	await album.advance(800);
+	assert.deepEqual(album.downloaded, ["40", "20", "30"]);
+	assert.deepEqual(album.received.map((m) => m.images?.map(({ data }) => data[0])), [[40], [20], [30]]);
+});
+
+test("Telegram stops pending albums and handles an aborted download", async (t) => {
+	const album = await albumUpdates(t, { abortDownload: true });
+	await album.photo(1, 10);
+	await album.advance(800);
+	assert.deepEqual(album.downloaded, ["10"]);
+	await album.photo(2, 20, { media_group_id: "pending" });
+	await album.stop();
+	await album.advance(2500);
+	assert.deepEqual(album.downloaded, ["10"]);
+	assert.deepEqual(album.received, []);
+	assert.deepEqual(album.notices, []);
+	assert.deepEqual(album.errors, []);
 });
 
 test("a model that failed is said in the chat app: which, why, and the model that answered instead", async () => {

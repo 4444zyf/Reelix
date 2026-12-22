@@ -1,4 +1,4 @@
-import { type Call, type ChatOut, type Notice, OperationError, type Outcome, type PluginContext, SETTINGS, Type, definePlugin } from "@reelix/plugin";
+import { type Call, type ChatIncoming, type ChatOut, type Notice, OperationError, type Outcome, type PluginContext, SETTINGS, Type, definePlugin } from "@reelix/plugin";
 import { CAPTION_LIMIT, type InlineButton, TelegramError, type TelegramClient, type TgCallback, type TgMessage, type TgUpdate, splitText, telegramClient } from "./client.ts";
 
 /*
@@ -13,6 +13,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The longest voice message fetched, and its largest file (docs/voice.md §7). */
 const VOICE_MAX_SECONDS = 60;
 const VOICE_MAX_BYTES = 1024 * 1024;
+const ALBUM_DEBOUNCE_MS = 800;
+const ALBUM_MAX_WAIT_MS = 2500;
+const ALBUM_RETRY_WINDOW_MS = 30_000;
+const ALBUM_MAX_PHOTOS = 4;
 
 /** What an outside failure means for the seam: expected, so not counted against the plugin. */
 function outcomeOf(e: unknown): Outcome {
@@ -50,13 +54,91 @@ async function sendPicture(tg: TelegramClient, to: string, image: Uint8Array, te
 	return rest.length ? sendLong(tg, to, rest.join("\n"), o) : photo;
 }
 
-function createUpdates(ctx: PluginContext, tg: TelegramClient) {
-	async function onMessage(m: TgMessage): Promise<void> {
+type Album = {
+	photos: Map<number, { message: TgMessage; fileId: string }>;
+	deadline: ReturnType<typeof setTimeout>;
+	debounce?: ReturnType<typeof setTimeout>;
+};
+
+function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unknown) => void) {
+	const albums = new Map<string, Album>();
+	const recentAlbumUpdates = new Map<number, number>();
+	function clearTimers(album: Album) {
+		clearTimeout(album.deadline);
+		clearTimeout(album.debounce);
+	}
+	ctx.signal.addEventListener("abort", () => {
+		for (const album of albums.values()) clearTimers(album);
+		albums.clear();
+		recentAlbumUpdates.clear();
+	}, { once: true });
+
+	async function receive(m: TgMessage, sender: string, content: Pick<ChatIncoming, "text" | "images" | "audio">) {
+		if (ctx.signal.aborted) return;
+		const r = await ctx.chat.receive({ channel: CHANNEL, sender, ...content, answerTo: m.reply_to_message ? String(m.reply_to_message.message_id) : undefined });
+		if (ctx.signal.aborted) return;
+		if (r.status === "paired") await tg.sendMessage(m.chat.id, ctx.t("linked"));
+		else if (r.status === "answered") await tg.sendMessage(m.chat.id, ctx.t("gotIt"), { replyTo: m.message_id });
+		else if (r.status === "approve_in_web") await tg.sendMessage(m.chat.id, ctx.t("approveInWeb"), { replyTo: m.message_id });
+		return r;
+	}
+
+	const photoImage = async (fileId: string) => ({ data: await tg.downloadFile(fileId), mimeType: "image/jpeg" });
+
+	async function sendAlbum(album: Album, sender: string) {
+		const owner = await ctx.owner.of(CHANNEL);
+		if (ctx.signal.aborted || owner !== sender) return;
+		const photos = [...album.photos.values()].sort((a, b) => a.message.message_id - b.message.message_id);
+		const first = photos[0]!.message;
+		const text = photos.map(({ message: m }) => m.caption?.trim() ? m.caption : m.text).find((text) => text?.trim());
+		const images = await Promise.all(photos.slice(0, ALBUM_MAX_PHOTOS).map(({ fileId }) => photoImage(fileId)));
+		const r = await receive(first, sender, { text, images });
+		if (r && r.status !== "ignored" && photos.length > ALBUM_MAX_PHOTOS && !ctx.signal.aborted) {
+			await tg.sendMessage(first.chat.id, ctx.t("albumTruncated", { kept: ALBUM_MAX_PHOTOS, total: photos.length }), { replyTo: first.message_id });
+		}
+	}
+
+	function flushAlbum(key: string, sender: string) {
+		const album = albums.get(key);
+		if (!album) return;
+		albums.delete(key);
+		clearTimers(album);
+		const expiresAt = Date.now() + ALBUM_RETRY_WINDOW_MS;
+		for (const id of album.photos.keys()) recentAlbumUpdates.set(id, expiresAt);
+		void sendAlbum(album, sender).catch(onError);
+	}
+
+	function bufferPhoto(m: TgMessage, sender: string, groupId: string, fileId: string, updateId: number) {
+		if (ctx.signal.aborted) return;
+		const now = Date.now();
+		for (const [id, expiresAt] of recentAlbumUpdates) {
+			if (expiresAt > now) break;
+			recentAlbumUpdates.delete(id);
+		}
+		if (recentAlbumUpdates.has(updateId)) return;
+
+		const key = `${m.chat.id}:${sender}:${groupId}`;
+		let album = albums.get(key);
+		if (!album) {
+			album = { photos: new Map(), deadline: setTimeout(flushAlbum, ALBUM_MAX_WAIT_MS, key, sender) };
+			albums.set(key, album);
+		}
+		if (album.photos.has(updateId)) return;
+		album.photos.set(updateId, { message: m, fileId });
+		clearTimeout(album.debounce);
+		album.debounce = setTimeout(flushAlbum, ALBUM_DEBOUNCE_MS, key, sender);
+	}
+
+	async function onMessage(m: TgMessage, updateId: number): Promise<void> {
 		const sender = m.from ? String(m.from.id) : "";
 		const owner = await ctx.owner.of(CHANNEL);
 		// Pictures and voice messages are fetched only for the owner; a voice message only when it is short.
-		const photo = owner === sender ? m.photo?.at(-1) : undefined;
-		const images = photo ? [{ data: await tg.downloadFile(photo.file_id), mimeType: "image/jpeg" }] : undefined;
+		const photo = m.photo?.at(-1);
+		if (photo && m.media_group_id !== undefined) {
+			if (owner === sender) bufferPhoto(m, sender, m.media_group_id, photo.file_id, updateId);
+			return;
+		}
+		const images = photo && owner === sender ? [await photoImage(photo.file_id)] : undefined;
 		const voice = owner === sender ? m.voice : undefined;
 		const tooLong = () => tg.sendMessage(m.chat.id, ctx.t("voiceTooLong", { seconds: VOICE_MAX_SECONDS }), { replyTo: m.message_id });
 		if (voice && (voice.duration > VOICE_MAX_SECONDS || (voice.file_size ?? 0) > VOICE_MAX_BYTES)) return void (await tooLong());
@@ -70,10 +152,7 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient) {
 				throw e;
 			}
 		}
-		const r = await ctx.chat.receive({ channel: CHANNEL, sender, text: m.text ?? m.caption, images, audio, answerTo: m.reply_to_message ? String(m.reply_to_message.message_id) : undefined });
-		if (r.status === "paired") await tg.sendMessage(m.chat.id, ctx.t("linked"));
-		else if (r.status === "answered") await tg.sendMessage(m.chat.id, ctx.t("gotIt"), { replyTo: m.message_id });
-		else if (r.status === "approve_in_web") await tg.sendMessage(m.chat.id, ctx.t("approveInWeb"), { replyTo: m.message_id });
+		await receive(m, sender, { text: m.text ?? m.caption, images, audio });
 	}
 
 	async function onCallback(q: TgCallback): Promise<void> {
@@ -98,8 +177,9 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient) {
 	}
 
 	return async (u: TgUpdate) => {
+		if (ctx.signal.aborted) return;
 		if (u.callback_query) await onCallback(u.callback_query);
-		else if (u.message) await onMessage(u.message);
+		else if (u.message) await onMessage(u.message, u.update_id);
 	};
 }
 
@@ -235,7 +315,10 @@ export default definePlugin({
 		});
 
 		if (!tg) return;
-		const handle = createUpdates(ctx, tg);
+		const updateError = (e: unknown) => {
+			if (!ctx.signal.aborted) ctx.log(`could not handle an update: ${shown(e)}`);
+		};
+		const handle = createUpdates(ctx, tg, updateError);
 
 		// Ending after a failure is the normal way out: Reelix starts the loop again after a growing delay.
 		await ctx.task("poll", async ({ signal }) => {
@@ -246,9 +329,9 @@ export default definePlugin({
 					const updates = await tg.getUpdates(offset, POLL_SECONDS, signal);
 					status.error = undefined;
 					for (const u of updates) {
-						offset = u.update_id + 1;
+						offset = Math.max(offset, u.update_id + 1);
 						await ctx.kv.set("offset", offset);
-						await handle(u).catch((e: unknown) => ctx.log(`could not handle an update: ${shown(e)}`));
+						await handle(u).catch(updateError);
 					}
 				}
 			} catch (e) {

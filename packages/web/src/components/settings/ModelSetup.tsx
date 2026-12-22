@@ -13,7 +13,8 @@ import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
-import { modelLabel, parseModelSpec } from "../../lib/models";
+import { modelDisplayName, parseModelSpec } from "../../lib/models";
+import { useProviderNames } from "./modelFacts";
 
 const STATUS_REFRESH_MS = 3000;
 
@@ -24,6 +25,7 @@ const STATUS_REFRESH_MS = 3000;
  */
 export function ModelTest({ role = "chat", disabled, onResult, className }: { role?: string; disabled?: boolean; onResult?: (r: ModelTestResult) => void; className?: string }) {
 	const { t } = useTranslation("models");
+	const providerName = useProviderNames();
 	const qc = useQueryClient();
 	const [busy, setBusy] = useState(false);
 	const [result, setResult] = useState<ModelTestResult>();
@@ -53,7 +55,7 @@ export function ModelTest({ role = "chat", disabled, onResult, className }: { ro
 					{result.skipped.map((f, i) => (
 						<FallbackNote key={i} failure={f} to={result.model} />
 					))}
-					<p className="text-xs text-muted-foreground">{t("test.answered", { model: modelLabel(result.model), seconds })}</p>
+					<p className="text-xs text-muted-foreground">{t("test.answered", { model: modelDisplayName(result.model, providerName), seconds })}</p>
 					{result.served && <p className="text-xs text-muted-foreground">{t("test.served", { model: result.served })}</p>}
 					<p className="whitespace-pre-wrap break-words">{result.answer}</p>
 				</div>
@@ -95,6 +97,7 @@ const goToMagpie = () => goTo("service-magpie");
  */
 export function ModelSetup({ onDone }: { onDone?: () => void }) {
 	const { t } = useTranslation("models");
+	const providerName = useProviderNames();
 	const qc = useQueryClient();
 	const [open, setOpen] = useState(false);
 	// The status refreshes while the flow is open, so a sign-in on the NAS shows up by itself.
@@ -164,9 +167,9 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 						<p className="text-xs text-muted-foreground">{t("setup.needsStep1")}</p>
 					) : (
 						<div className="space-y-2">
-							{chosen && <p className="text-xs text-muted-foreground">{t("setup.current", { model: modelLabel(chosen) })}</p>}
+							{chosen && <p className="text-xs text-muted-foreground">{t("setup.current", { model: modelDisplayName(chosen, providerName) })}</p>}
 							<div className="flex flex-wrap items-center gap-2">
-								<Select value={choice} onValueChange={setChoice} aria-label={t("setup.choose")} placeholder={t("setup.choose")} options={models.map((m) => ({ value: m, label: modelLabel(m) }))} className="flex-1 basis-56" />
+								<Select value={choice} onValueChange={setChoice} aria-label={t("setup.choose")} placeholder={t("setup.choose")} options={models.map((m) => ({ value: m, label: modelDisplayName(m, providerName) }))} className="flex-1 basis-56" />
 								<Button size="sm" disabled={!choice || choice === chosen || saving} onClick={() => void save()}>
 									{saving && <Spinner />} {t("setup.save")}
 								</Button>

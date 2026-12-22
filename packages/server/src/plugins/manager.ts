@@ -56,6 +56,7 @@ import {
 import { ChatBridge, type ChatHost } from "../chat.ts";
 import { ISOLATION, pluginFolderAccess } from "../isolation.ts";
 import type { JobRunner } from "../jobs.ts";
+import { cleanupExpiredArtifacts, cleanupExpiredChatAttachments } from "../media.ts";
 import { CONTEXT_CALLS, type ModelAccess, type Registered, createContext, jobKind, readsProxy, scheduleId } from "./context.ts";
 import { type HttpTransport, realTransport } from "./http.ts";
 import { type InstallRecord, Installer, hashTree } from "./install.ts";
@@ -173,6 +174,7 @@ export class PluginManager implements PluginControl {
 	/** When a timeout last switched a plugin off: one incident takes at most one plugin (§11.6). */
 	private lastTimeoutOff = 0;
 	private proposalSweep?: NodeJS.Timeout;
+	private mediaSweep?: NodeJS.Timeout;
 	private installer?: Installer;
 	private proposals?: ProposalStore;
 	readonly routes: PluginRoutes;
@@ -205,6 +207,14 @@ export class PluginManager implements PluginControl {
 
 	start(): Promise<void> {
 		return this.serial(async () => {
+			const sweepMedia = () => {
+				for (const sweep of [cleanupExpiredChatAttachments, cleanupExpiredArtifacts]) {
+					try { sweep(this.app); } catch (e) {
+						console.warn(`Could not clean up managed media: ${this.app.redact(errorMessage(e))}`);
+					}
+				}
+			};
+			sweepMedia();
 			this.installer?.clearScratch();
 			this.discover();
 			// Addresses docker-compose.yml passes, into empty settings of the plugins shipped with Reelix or named at start.
@@ -233,6 +243,8 @@ export class PluginManager implements PluginControl {
 			// A plugin waiting on a proposal learns of its expiry (§10.3).
 			this.proposalSweep = setInterval(() => expireProposals(this.app), PROPOSAL_SWEEP_MS);
 			this.proposalSweep.unref();
+			this.mediaSweep = setInterval(sweepMedia, 3_600_000);
+			this.mediaSweep.unref();
 		});
 	}
 
@@ -243,6 +255,7 @@ export class PluginManager implements PluginControl {
 		this.app.notifications.stop();
 		this.chat.stop();
 		clearInterval(this.proposalSweep);
+		clearInterval(this.mediaSweep);
 		return this.serial(async () => {
 			// Those that need another stop before it.
 			for (const p of this.ordered().reverse()) await this.dispose(p, 0);

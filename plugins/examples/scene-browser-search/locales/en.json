@@ -1,0 +1,22 @@
+{
+	"name": "Scene Finder browser search",
+	"description": "Experimental image search for Scene Finder using Baidu or Yandex.",
+	"label": "Browser image search",
+	"disabled": "Baidu and Yandex image search are disabled.",
+	"isolatedBrowser": "Image search requires Reelix’s isolated local Chromium. External or unverified browsers are unavailable.",
+	"invalidImage": "Browser image search requires a JPEG of at most 1 MB.",
+	"unavailable": "{{engine}} image search is unavailable.",
+	"rateLimited": "{{engine}} is limiting searches. Try again later.",
+	"verificationTitle": "{{engine}} needs verification",
+	"verificationBody": "Review the screenshot and complete the website’s verification before retrying the search.",
+	"verificationInbox": "{{engine}} needs verification. See the screenshot in Inbox.",
+	"verificationRequired": "{{engine}} needs verification before search can continue.",
+	"settings": {
+		"enabled_baidu": "Enable Baidu image search",
+		"enabled_baidu_help": "Send scene images to Baidu when external search is allowed.",
+		"enabled_yandex": "Enable Yandex image search",
+		"enabled_yandex_help": "Send scene images to Yandex when external search is allowed.",
+		"baidu_url": "Baidu image search URL",
+		"yandex_url": "Yandex image search URL"
+	}
+}

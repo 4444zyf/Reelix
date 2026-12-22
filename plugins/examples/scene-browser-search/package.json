@@ -1,0 +1,33 @@
+{
+  "name": "reelix-plugin-scene-browser-search",
+  "version": "0.1.0",
+  "description": "Experimental opt-in image search for Scene Finder with Baidu and Yandex.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "reelix-plugin"
+  ],
+  "peerDependencies": {
+    "@reelix/plugin": "*"
+  },
+  "reelix": {
+    "api": 0,
+    "id": "scene-browser-search",
+    "category": "example",
+    "entry": "./src/index.ts",
+    "runtime": "in-process",
+    "settings": "./settings.schema.json",
+    "requires": {
+      "plugins": {
+        "scene-finder": "^0.1.0"
+      },
+      "seams": ["reelix:browser@1"]
+    },
+    "uses": {
+      "provides": ["scene-finder:provider@1"],
+      "browser": true,
+      "inbox": true
+    }
+  }
+}

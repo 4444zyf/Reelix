@@ -164,6 +164,7 @@ export function ReviewDialog({ review, onClose, onApproved }: { review?: PluginR
 							<Badge tone={d.agent ? "warning" : "muted"}>{t("plugins.flag.agent", { v: yes(d.agent) })}</Badge>
 							<Badge tone={d.inbox ? "warning" : "muted"}>{t("plugins.flag.inbox", { v: yes(d.inbox) })}</Badge>
 							<Badge tone={d.browser ? "warning" : "muted"}>{t("plugins.flag.browser", { v: yes(d.browser) })}</Badge>
+							<Badge tone={d.media ? "warning" : "muted"}>{t("plugins.flag.media", { v: yes(d.media) })}</Badge>
 							<Badge tone={d.model ? "warning" : "muted"}>{t("plugins.flag.model", { v: yes(d.model) })}</Badge>
 							{d.modelRoles.length > 0 && <Badge tone="warning">{t("plugins.flag.modelRoles", { roles: d.modelRoles.join(", ") })}</Badge>}
 							{d.unmetered && <Badge tone="warning">{t("plugins.flag.unmetered")}</Badge>}

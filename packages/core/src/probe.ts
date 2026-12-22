@@ -1,10 +1,24 @@
 import { execFile } from "node:child_process";
+import { addAbortListener } from "node:events";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { ReelixError } from "./util.ts";
 
 const run = promisify(execFile);
+
+export async function runMediaTool(binary: string, args: string[], { timeoutMs, signal, maxBuffer }: { timeoutMs: number; signal?: AbortSignal; maxBuffer?: number }): Promise<{ stdout: string; stderr: string }> {
+	signal?.throwIfAborted();
+	const execution = run(binary, args, { timeout: timeoutMs, killSignal: "SIGKILL", ...(maxBuffer === undefined ? {} : { maxBuffer }) });
+	// execFile applies killSignal to its timeout only. On abort, kill the child and wait for it to exit.
+	const abort = signal && addAbortListener(signal, () => { execution.child.kill("SIGKILL"); });
+	try {
+		return await execution;
+	} finally {
+		abort?.[Symbol.dispose]();
+		signal?.throwIfAborted();
+	}
+}
 
 /** Find an external binary: env override, Reelix's tools folder, then PATH. */
 export function findBinary(name: string): string | undefined {
@@ -27,10 +41,10 @@ export type Probe = {
 	subtitles: { index: number; codec: string; language?: string; title?: string; forced?: boolean; default?: boolean }[];
 };
 
-export async function probe(path: string): Promise<Probe> {
+export async function probe(path: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Probe> {
 	const ffprobe = findBinary("ffprobe");
 	if (!ffprobe) throw new ReelixError("missing_tool", "ffprobe is not installed, so videos cannot be inspected.");
-	const { stdout } = await run(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 60_000, maxBuffer: 20 * 1024 * 1024 });
+	const { stdout } = await runMediaTool(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { timeoutMs: opts.timeoutMs ?? 60_000, signal: opts.signal, maxBuffer: 20 * 1024 * 1024 });
 	const d = JSON.parse(stdout) as { format?: Record<string, any>; streams?: Record<string, any>[] };
 	const streams = d.streams ?? [];
 	const v = streams.find((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1);

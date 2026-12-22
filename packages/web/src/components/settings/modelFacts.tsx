@@ -7,6 +7,14 @@ import { cn } from "../../lib/utils";
 /** What decides a choice of model (`model.list`, docs/models-page.md). Prices are per million tokens. */
 export type ModelInfo = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; thinkingLevels?: ThinkingLevel[]; price?: { input: number; output: number } };
 
+type Provider = { id: string; name: string };
+
+/** The providers' names, from the same list Providers shows (cached there). */
+export function useProviderNames() {
+	const list = useQuery({ queryKey: ["model.providers"], queryFn: () => op<Provider[]>("model.providers"), retry: false, staleTime: 60_000 });
+	return (id: string) => list.data?.find((p) => p.id === id)?.name ?? id;
+}
+
 /** The facts of every model the owner can use, by id. */
 export function useModelFacts(): (id: string) => ModelInfo | undefined {
 	const list = useQuery({ queryKey: ["model.list"], queryFn: () => op<ModelInfo[]>("model.list"), retry: false, staleTime: 60_000 });

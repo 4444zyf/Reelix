@@ -26,9 +26,10 @@ import {
 	themeDir,
 } from "@reelix/core";
 import type { OpCtx } from "@reelix/core";
-import { type AgentHost, QUESTION_WAITING } from "./agent/host.ts";
+import { type AgentHost, QUESTION_WAITING, threadTitleFromMessage } from "./agent/host.ts";
 import { AttemptLimit, COOKIE, clearCookie, hashPassword, makeSessionCookie, validSession, verifyPassword } from "./auth.ts";
 import type { JobRunner } from "./jobs.ts";
+import { MAX_IMAGE_BYTES, cleanupExpiredChatAttachments, imageMimeType, isAllowedArtifactPath, makeThumb, readChatAttachment, saveChatAttachment } from "./media.ts";
 import type { McpAsks } from "./mcp-ask.ts";
 import { mcpRoutes } from "./mcp.ts";
 import type { PluginRoutes } from "./plugins/routes.ts";
@@ -39,7 +40,7 @@ import { currentSuggestions } from "./suggestions.ts";
 /** `asks`: outside agents' asks through `/mcp` (docs/mcp-server.md §5). */
 export type ServerDeps = { app: Reelix; host: AgentHost; jobs: JobRunner; webDir?: string; routes?: PluginRoutes; devPlugin?: string; asks?: McpAsks };
 
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
 
 /** What `Sec-Fetch-Dest` says for a document loaded into a frame. */
 const FRAME_DESTINATIONS = ["iframe", "frame", "embed", "object", "fencedframe"];
@@ -49,11 +50,13 @@ function opError(c: Context, e: unknown) {
 	const status =
 		code === "invalid_input" || code === "too_late" || code === "unknown_operation" || code === "unknown_setting" || code === "bad_source" || code === "not_pinned" || code === "refused" || code === "incompatible" || code === "not_installed"
 			? 400
-			: code === "owner_only"
+			: code === "file_too_large"
+				? 413
+				: code === "owner_only"
 				? 403
 				: code === "not_found" || code === "unknown_title" || code === "unknown_plugin"
 					? 404
-					: code === "exists" || code === "changed" || code === "nothing_to_approve"
+					: code === "exists" || code === "changed" || code === "nothing_to_approve" || code === "thread_running"
 						? 409
 						: 500;
 	return c.json({ error: errorMessage(e), code }, status);
@@ -61,13 +64,14 @@ function opError(c: Context, e: unknown) {
 
 /** A request's body, or undefined once it passes `limit` bytes. */
 async function bodyUpTo(req: Request, limit: number): Promise<Uint8Array | undefined> {
+	if (Number(req.headers.get("content-length")) > limit) return undefined;
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	const reader = req.body?.getReader();
 	for (let next = await reader?.read(); next && !next.done; next = await reader!.read()) {
 		size += next.value.length;
 		if (size > limit) {
-			await reader!.cancel();
+			void reader!.cancel().catch(() => undefined);
 			return undefined;
 		}
 		chunks.push(next.value);
@@ -202,21 +206,48 @@ export function webApp(d: ServerDeps): Hono {
 	// ---------------------------------------------------------------- threads (§4.5)
 	api.get("/api/threads", (c) => c.json(host.listThreads(c.req.query("archived") === "1")));
 	api.post("/api/threads", async (c) => {
-		const { name, attach } = await c.req.json().catch(() => ({}));
-		const t = host.createThread(String(name || "New chat").slice(0, 80), "chat");
-		return c.json({ ...t, attach });
+		const { name, attach, model_spec } = (await c.req.json().catch(() => ({}))) ?? {};
+		try {
+			if (model_spec != null && typeof model_spec !== "string") throw new ReelixError("invalid_input", "model_spec must be a string or null.");
+			const title = String(name || "New chat").slice(0, 80);
+			const t = model_spec?.trim() ? host.createThread(title, "chat", { model_spec }) : host.createThread(title, "chat");
+			return c.json({ ...t, attach });
+		} catch (e) {
+			return opError(c, e);
+		}
 	});
 	api.patch("/api/threads/:id", async (c) => {
-		const body = await c.req.json();
-		if (typeof body.name === "string") host.renameThread(c.req.param("id"), body.name.slice(0, 80));
-		if (typeof body.archived === "boolean") host.archiveThread(c.req.param("id"), body.archived);
-		return c.json(host.getThread(c.req.param("id")));
+		const id = c.req.param("id");
+		if (!host.getThread(id)) return c.json({ error: "no such thread" }, 404);
+		const body = await c.req.json().catch(() => undefined);
+		try {
+			if (!body || typeof body !== "object" || Array.isArray(body)) throw new ReelixError("invalid_input", "Expected a JSON object.");
+			if (Object.hasOwn(body, "model_spec")) {
+				if (body.model_spec !== null && typeof body.model_spec !== "string") throw new ReelixError("invalid_input", "model_spec must be a string or null.");
+				host.setThreadModel(id, body.model_spec);
+			}
+			if (typeof body.name === "string") host.renameThread(id, body.name.slice(0, 80));
+			if (typeof body.archived === "boolean") host.archiveThread(id, body.archived);
+			return c.json(host.getThread(id));
+		} catch (e) {
+			return opError(c, e);
+		}
 	});
 	api.get("/api/threads/:id", (c) => {
 		const id = c.req.param("id");
 		const t = host.getThread(id);
 		if (!t) return c.json({ error: "no such thread" }, 404);
 		return c.json({ thread: t, messages: host.history(id), seq: host.threadSeq(id), running: host.isRunning(id), pending: host.pendingQuestion(id) });
+	});
+	api.get("/api/threads/:id/attachments/:attachmentId", (c) => {
+		const id = c.req.param("id");
+		if (!host.getThread(id)) return c.text("not found", 404);
+		try {
+			const attachment = readChatAttachment(app, c.req.param("attachmentId"), id);
+			return c.body(new Uint8Array(attachment.data), 200, { "content-type": attachment.mimeType, "x-content-type-options": "nosniff", "cache-control": "private, max-age=86400" });
+		} catch {
+			return c.text("not found", 404);
+		}
 	});
 	/**
 	 * Threads whose composer holds words this server heard (`/api/voice/listen`), until a message is sent there.
@@ -225,18 +256,19 @@ export function webApp(d: ServerDeps): Hono {
 	const dictated = new Set<string>();
 	api.post("/api/threads/:id/messages", async (c) => {
 		const id = c.req.param("id");
-		const { text, images } = await c.req.json();
+		const { text, images, attachments, files } = await c.req.json();
 		if (!host.getThread(id)) return c.json({ error: "no such thread" }, 404);
 		try {
 			// Words this server heard for this thread's composer are in what comes next: it may not answer a question (docs/voice.md §6.3).
-			const r = await host.send(id, String(text ?? ""), { images: Array.isArray(images) ? images : undefined, from: "web", chatOnly: dictated.has(id) });
+			const r = await host.send(id, String(text ?? ""), { images: Array.isArray(images) ? images : undefined, attachments: Array.isArray(attachments) ? attachments : undefined, files: Array.isArray(files) ? files : undefined, from: "web", chatOnly: dictated.has(id) });
 			dictated.delete(id);
 			const t = host.getThread(id)!;
-			if (t.name === "New chat" && text) host.renameThread(id, String(text).slice(0, 48));
+			const title = threadTitleFromMessage(String(text ?? ""));
+			if (t.name === "New chat" && title) host.renameThread(id, title);
 			return c.json(r);
 		} catch (e) {
 			if (e instanceof ReelixError && (e.code === "question_waiting" || e.code === "job_conversation")) return c.json({ error: errorMessage(e), code: e.code }, 409);
-			return c.json({ error: errorMessage(e) }, 500);
+			return opError(c, e);
 		}
 	});
 	api.post("/api/threads/:id/answer", async (c) => {
@@ -449,9 +481,8 @@ export function webApp(d: ServerDeps): Hono {
 		} catch {
 			return c.text("not found", 404);
 		}
-		const roots = [app.paths.workspace, app.paths.cache].map((r) => realpathSync(r));
-		if (!roots.some((r) => real.startsWith(r + "/")) || !/\.(png|jpe?g|webp|gif)$/i.test(real)) return c.text("not allowed", 403);
-		return c.body(readFileSync(real), 200, { "content-type": MIME[extname(real).toLowerCase()] ?? "application/octet-stream" });
+		if (!isAllowedArtifactPath(app, real)) return c.text("not allowed", 403);
+		return c.body(readFileSync(real), 200, { "content-type": MIME[extname(real).toLowerCase()]!, "x-content-type-options": "nosniff" });
 	});
 	/** Drop a file into chat (subtitle, archive, image): saved under the workspace. */
 	api.post("/api/upload", async (c) => {
@@ -459,6 +490,17 @@ export function webApp(d: ServerDeps): Hono {
 		const f = form.get("file");
 		if (!(f instanceof File)) return c.json({ error: "no file" }, 400);
 		if (f.size > 200 * 1024 * 1024) return c.json({ error: "file too large" }, 413);
+		const mimeType = imageMimeType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+		if (mimeType || f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name)) {
+			if (f.size > MAX_IMAGE_BYTES) return c.json({ error: "image too large" }, 413);
+			if (!mimeType) return c.json({ error: "invalid image" }, 400);
+			try {
+				const { path, attachmentId, sha256 } = saveChatAttachment(app, new Uint8Array(await f.arrayBuffer()));
+				return c.json({ path, name: f.name, size: f.size, type: mimeType, attachmentId, sha256 });
+			} catch (e) {
+				return opError(c, e);
+			}
+		}
 		const dir = join(app.paths.workspace, "uploads", new Date().toISOString().slice(0, 10));
 		mkdirSync(dir, { recursive: true });
 		const name = `${randomBytes(3).toString("hex")}-${basename(f.name).replace(/[^\w.\-一-鿿 ]/g, "_")}`;
@@ -480,13 +522,40 @@ export function webApp(d: ServerDeps): Hono {
 	});
 	api.post("/api/plugin-screens/:plugin/run", async (c) => {
 		const plugin = c.req.param("plugin");
-		const { operation, input } = await c.req.json().catch(() => ({}));
 		try {
+			const body = await bodyUpTo(c.req.raw, 2 * 1024 * 1024);
+			if (!body) return c.json({ error: "request body too large" }, 413);
+			let args;
+			try { args = JSON.parse(new TextDecoder().decode(body)); } catch {
+				return c.json({ error: "invalid JSON" }, 400);
+			}
+			const { operation, input } = args ?? {};
 			const op = typeof operation === "string" && /^[a-z][a-z0-9_]*$/.test(operation) ? app.operations.get(`${plugin}.${operation}`) : undefined;
 			if (!op || op.plugin !== plugin) throw new ReelixError("unknown_operation", `${plugin} has no operation ${JSON.stringify(operation)}; a screen runs only its own plugin's operations.`);
 			if (!app.plugins?.list().some((p) => p.id === plugin && p.state === "active" && p.screen)) throw new ReelixError("not_found", `${plugin} is not running, or has no screen.`);
-			const r = await runOperation(app, op.name, input ?? {}, { actor: `plugin:${plugin}`, requestId: newId("screen_") });
+			const r = await runOperation(app, op.name, input ?? {}, { actor: `plugin:${plugin}`, requestId: newId("screen_"), signal: c.req.raw.signal });
 			return c.json({ output: r.output, text: r.text });
+		} catch (e) {
+			return opError(c, e);
+		}
+	});
+	api.post("/api/plugin-screens/:plugin/upload", async (c) => {
+		const plugin = c.req.param("plugin");
+		if (!app.plugins?.list().some((p) => p.id === plugin && p.state === "active" && p.screen)) return c.json({ error: "plugin screen not found" }, 404);
+		try {
+			const body = await bodyUpTo(c.req.raw, MAX_IMAGE_BYTES + 64 * 1024);
+			if (!body) return c.json({ error: "request body too large" }, 413);
+			const form = await new Response(Buffer.from(body), { headers: { "content-type": c.req.header("content-type") ?? "" } }).formData().catch(() => undefined);
+			const file = form?.get("file");
+			if (!(file instanceof File)) return c.json({ error: "no image file" }, 400);
+			if (file.size > MAX_IMAGE_BYTES) return c.json({ error: "image too large" }, 413);
+			const bytes = Buffer.from(await file.arrayBuffer());
+			const mimeType = imageMimeType(bytes);
+			if (!mimeType) return c.json({ error: "invalid image" }, 400);
+			const thumbnail = await makeThumb({ bytes, mimeType }, c.req.raw.signal);
+			cleanupExpiredChatAttachments(app);
+			const { attachmentId, sha256 } = saveChatAttachment(app, bytes);
+			return c.json({ attachmentId, sha256, mimeType, thumbDataUrl: `data:image/jpeg;base64,${thumbnail.bytes.toString("base64")}`, width: thumbnail.width, height: thumbnail.height });
 		} catch (e) {
 			return opError(c, e);
 		}

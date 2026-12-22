@@ -1,14 +1,16 @@
-import { AlertTriangle, Bot, Image as ImageIcon, Info, Send as SendIcon, Volume2 } from "lucide-react";
+import { AlertTriangle, Bot, FileText, Image as ImageIcon, Info, Send as SendIcon, Volume2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatItem } from "../../lib/chat";
 import { replyCards } from "../../lib/reply-cards";
 import { speak, spokenPart } from "../../lib/speak";
-import { cn } from "../../lib/utils";
+import { cn, formatBytes } from "../../lib/utils";
 import { ChatCard } from "../cards/ChatCard";
 import { Markdown } from "../common/Markdown";
 import { FailureNote, FallbackNote } from "../common/ModelFailure";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { ToolLines } from "./ToolLine";
 
 /** Reads the first paragraph of an answer with the device's voice; a second tap stops it (docs/voice.md §6.2). */
@@ -33,32 +35,95 @@ function SpeakButton({ text }: { text: string }) {
 	);
 }
 
+function isSafeUserImageUrl(url: string): boolean {
+	return url.startsWith("/api/threads/") || /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(url);
+}
+
+function UserMessageBubble({ item }: { item: Extract<ChatItem, { role: "user" }> }) {
+	const { t } = useTranslation("chat");
+	const [broken, setBroken] = useState(() => new Set<string>());
+	const [zoom, setZoom] = useState<string>();
+	const thumbnail = useRef<HTMLButtonElement>(null);
+	const validAttachments = (item.attachments ?? []).filter(({ url }) => isSafeUserImageUrl(url) && !broken.has(url));
+	const multiple = validAttachments.length > 1;
+	const missingCount = Math.max(0, (item.images ?? 0) - validAttachments.length);
+	const imageAlt = t("message.imageAlt");
+	return (
+		<div className="flex justify-end">
+			<div className={cn("user-msg min-w-0 max-w-[85%] space-y-1.5", item.local && "opacity-70")}>
+				{item.from && item.from !== "web" && <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("message.from", { source: item.from })}</p>}
+				{item.text && <p className="user-text whitespace-pre-wrap break-words">{item.text}</p>}
+				{validAttachments.length > 0 && (
+					<div className={multiple ? "grid grid-cols-2 gap-1.5" : undefined}>
+						{validAttachments.map((att, i) => (
+							<button
+								key={att.id ?? i}
+								type="button"
+								aria-haspopup="dialog"
+								className="block min-w-0 max-w-full cursor-zoom-in justify-self-start rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+								onClick={(e) => {
+									thumbnail.current = e.currentTarget;
+									setZoom(att.url);
+								}}
+							>
+								<img
+									src={att.url}
+									alt={imageAlt}
+									className={cn("max-w-full rounded-lg border border-border/40", multiple ? "h-28 w-28 object-cover sm:h-32 sm:w-32" : "max-h-56 object-contain")}
+									onError={() => setBroken((urls) => new Set(urls).add(att.url))}
+								/>
+							</button>
+						))}
+					</div>
+				)}
+				{item.files && item.files.length > 0 && (
+					<div className="flex min-w-0 flex-wrap gap-1.5">
+						{item.files.map((file, i) => (
+							<div key={i} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/40 bg-background/60 px-2 py-1 font-sans text-xs not-italic">
+								<FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+								<span className="min-w-0 truncate" title={file.name}>{file.name}</span>
+								{file.size !== undefined && <span className="shrink-0 whitespace-nowrap text-muted-foreground">{formatBytes(file.size)}</span>}
+							</div>
+						))}
+					</div>
+				)}
+				{(missingCount > 0 || item.queued) && (
+					<p className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+						{missingCount > 0 && (
+							<span className="inline-flex items-center gap-1">
+								<ImageIcon className="h-3 w-3 shrink-0" /> {t("message.images", { count: missingCount })}
+							</span>
+						)}
+						{item.queued && (
+							<span className="inline-flex items-center gap-1">
+								<SendIcon className="h-3 w-3 shrink-0" /> {t("message.queued")}
+							</span>
+						)}
+					</p>
+				)}
+			</div>
+			<Dialog open={!!zoom} onOpenChange={(open) => { if (!open) setZoom(undefined); }}>
+				<DialogContent
+					aria-describedby={undefined}
+					className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-5xl justify-items-center overflow-y-auto rounded-xl px-3 pb-3 pt-10"
+					onCloseAutoFocus={(e) => {
+						e.preventDefault();
+						thumbnail.current?.focus();
+					}}
+				>
+					<DialogTitle className="sr-only">{imageAlt}</DialogTitle>
+					{zoom && <img src={zoom} alt={imageAlt} className="max-h-[85dvh] max-w-full rounded-lg object-contain" />}
+				</DialogContent>
+			</Dialog>
+		</div>
+	);
+}
+
 export function MessageView({ item, threadId, live, readOnly }: { item: ChatItem; threadId: string; live: boolean; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	switch (item.role) {
 		case "user":
-			return (
-				<div className="flex justify-end">
-					<div className={cn("user-msg max-w-[85%]", item.local && "opacity-70")}>
-						{item.from && item.from !== "web" && <p className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{t("message.from", { source: item.from })}</p>}
-						<p className="user-text whitespace-pre-wrap break-words">{item.text}</p>
-						{(item.images || item.queued) && (
-							<p className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-								{item.images ? (
-									<span className="inline-flex items-center gap-1">
-										<ImageIcon className="h-3 w-3" /> {t("message.images", { count: item.images })}
-									</span>
-								) : null}
-								{item.queued && (
-									<span className="inline-flex items-center gap-1">
-										<SendIcon className="h-3 w-3" /> {t("message.queued")}
-									</span>
-								)}
-							</p>
-						)}
-					</div>
-				</div>
-			);
+			return <UserMessageBubble item={item} />;
 		case "answer":
 			return (
 				<div className="flex justify-end">

@@ -1,25 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronsUp, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { op } from "../../lib/api";
-import { THINKING_LEVELS, type ThinkingLevel, formatModelSpec, modelLabel, modelProvider, parseModelSpec } from "../../lib/models";
-import { cn } from "../../lib/utils";
+import { THINKING_LEVELS, type ThinkingLevel, formatModelSpec, modelDisplayName, modelLabel, modelProvider, parseModelSpec } from "../../lib/models";
 import { Badge } from "../common/Badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { ModelAvatar } from "../common/ModelAvatar";
 import { LIST_BUTTON, Technical, matchesQuery } from "./form";
-import { FILTERS, type Filter, ModelFacts, useModelFacts } from "./modelFacts";
-
-type Provider = { id: string; name: string };
-
-/** The providers' names, from the same list Providers shows (cached there). */
-export function useProviderNames() {
-	const list = useQuery({ queryKey: ["model.providers"], queryFn: () => op<Provider[]>("model.providers"), retry: false, staleTime: 60_000 });
-	return (id: string) => list.data?.find((p) => p.id === id)?.name ?? id;
-}
+import { FILTERS, type Filter, ModelFacts, useModelFacts, useProviderNames } from "./modelFacts";
 
 /** Where else a model is used: "Background jobs · 1st", one badge per role. */
 function UsedFor({ labels }: { labels: string[] }) {
@@ -71,7 +60,7 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 				<ol className="divide-y divide-border rounded-md border border-border">
 					{value.map((m, i) => {
 						const { id, thinking } = parseModelSpec(m);
-						const name = modelLabel(id);
+						const displayName = modelDisplayName(id, providerName);
 						const info = facts(id);
 						const missing = !models.includes(id);
 						const supported = info?.thinkingLevels;
@@ -83,8 +72,10 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 								<span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}.</span>
 								<ModelAvatar model={id} className="ml-2" />
 								<span className="min-w-0 flex-1 space-y-0.5 py-2 pl-1.5" title={m}>
-									<span className="block break-words text-sm font-medium">{name}</span>
-									<span className={cn("block text-xs", missing ? "text-warning" : "text-muted-foreground")}>{missing ? unknownNote : providerName(modelProvider(id))}</span>
+									<span className="block break-words text-sm font-medium">{modelLabel(id)}</span>
+									<span className="block text-xs text-muted-foreground">
+										{providerName(modelProvider(id))}{missing && <> · <span className="text-warning">{unknownNote}</span></>}
+									</span>
 									{!missing && <ModelFacts info={info} className="block" />}
 									{showThinking && (
 										<div className="flex flex-wrap items-center gap-2 pt-1">
@@ -93,7 +84,7 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 											</label>
 											<Select
 												id={`thinking-${i}`}
-												aria-label={t("models.reasoningFor", { name })}
+												aria-label={t("models.reasoningFor", { name: displayName })}
 												value={thinking ?? ""}
 												onValueChange={(v) => setThinking(i, (v || undefined) as ThinkingLevel | undefined)}
 												className="h-8 w-auto min-w-28 text-xs"
@@ -105,17 +96,17 @@ export function ModelPicker({ models, value, onChange, unknownNote, role, usedBy
 									<Technical>{m}</Technical>
 								</span>
 								{value.length > 2 && (
-									<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} title={t("models.makeFirst", { name })} aria-label={t("models.makeFirst", { name })} disabled={i === 0} onClick={() => move(i, 0)}>
+									<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} title={t("models.makeFirst", { name: displayName })} aria-label={t("models.makeFirst", { name: displayName })} disabled={i === 0} onClick={() => move(i, 0)}>
 										<ChevronsUp />
 									</Button>
 								)}
-								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveUp", { name })} disabled={i === 0} onClick={() => move(i, i - 1)}>
+								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveUp", { name: displayName })} disabled={i === 0} onClick={() => move(i, i - 1)}>
 									<ArrowUp />
 								</Button>
-								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveDown", { name })} disabled={i === value.length - 1} onClick={() => move(i, i + 1)}>
+								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("form.moveDown", { name: displayName })} disabled={i === value.length - 1} onClick={() => move(i, i + 1)}>
 									<ArrowDown />
 								</Button>
-								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("models.remove", { name })} onClick={() => onChange(value.filter((_, idx) => idx !== i))}>
+								<Button type="button" variant="ghost" size="icon" className={LIST_BUTTON} aria-label={t("models.remove", { name: displayName })} onClick={() => onChange(value.filter((_, idx) => idx !== i))}>
 									<X />
 								</Button>
 							</li>

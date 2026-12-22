@@ -148,8 +148,10 @@ export async function refreshAllTitles(app: Reelix): Promise<{ refreshed: number
 	return { refreshed, failed };
 }
 
-export async function fetchTitle(app: Reelix, kind: TmdbKind, tmdbId: number): Promise<Title> {
-	const d = await app.tmdb().details(kind, tmdbId);
+export async function fetchTitle(app: Reelix, kind: TmdbKind, tmdbId: number, signal?: AbortSignal): Promise<Title> {
+	signal?.throwIfAborted();
+	const d = await app.tmdb().details(kind, tmdbId, signal);
+	signal?.throwIfAborted();
 	return upsertFromTmdb(app, d);
 }
 
@@ -211,34 +213,38 @@ export function toCandidate(x: TmdbSearchItem): Candidate {
  * Resolve a name, link or ID to an identity (§5.1). IDs settle it; an exact name match with the
  * year agreeing is accepted by code; anything else returns candidates for the model to weigh.
  */
-export async function findTitle(app: Reelix, input: string, opts: { kind?: TmdbKind; year?: number } = {}): Promise<FindResult> {
+export async function findTitle(app: Reelix, input: string, opts: { kind?: TmdbKind; year?: number; signal?: AbortSignal } = {}): Promise<FindResult> {
+	const { signal } = opts;
+	signal?.throwIfAborted();
 	const s = input.trim();
 	let m: RegExpExecArray | null;
 
 	if ((m = /themoviedb\.org\/(movie|tv)\/(\d+)/.exec(s)) || (m = /^(?:tmdb[:/])?(movie|tv)[:/](\d+)$/.exec(s))) {
-		return { input: s, resolved: await fetchTitle(app, m[1] as TmdbKind, Number(m[2])), how: "TMDB ID", candidates: [] };
+		return { input: s, resolved: await fetchTitle(app, m[1] as TmdbKind, Number(m[2]), signal), how: "TMDB ID", candidates: [] };
 	}
 	if ((m = /(tt\d{6,})/.exec(s))) {
-		const f = await app.tmdb().find(m[1]!, "imdb_id");
+		const f = await app.tmdb().find(m[1]!, "imdb_id", signal);
 		if (!f) return { input: s, candidates: [], note: `TMDB has nothing for IMDb ${m[1]}` };
-		return { input: s, resolved: await fetchTitle(app, f.kind, f.id), how: "IMDb ID", candidates: [] };
+		return { input: s, resolved: await fetchTitle(app, f.kind, f.id, signal), how: "IMDb ID", candidates: [] };
 	}
 	// A link of one of the metadata sources (docs/plugins.md §7.6): TMDB stays the identity, the source adds to it.
 	if (looksLikeLink(s)) {
-		const { provider: p, hit, notes } = await readLink(app, s);
+		const { provider: p, hit, notes } = await readLink(app, s, signal);
 		if (p && hit) {
 			let r: FindResult | undefined;
 			if (hit.ids.imdb) {
-				const f = await app.tmdb().find(hit.ids.imdb, "imdb_id");
-				if (f) r = { input: s, resolved: await fetchTitle(app, f.kind, f.id), how: `${p.label} → IMDb ID`, candidates: [] };
+				signal?.throwIfAborted();
+				const f = await app.tmdb().find(hit.ids.imdb, "imdb_id", signal);
+				if (f) r = { input: s, resolved: await fetchTitle(app, f.kind, f.id, signal), how: `${p.label} → IMDb ID`, candidates: [] };
 			}
 			if (!r) {
-				r = await findTitle(app, hit.name, { kind: hit.series ? "tv" : undefined, year: hit.year });
+				r = await findTitle(app, hit.name, { kind: hit.series ? "tv" : undefined, year: hit.year, signal });
 				for (const n of hit.names ?? []) {
 					if (r.resolved || r.candidates.length) break;
-					r = await findTitle(app, n, { year: hit.year });
+					r = await findTitle(app, n, { year: hit.year, signal });
 				}
 			}
+			signal?.throwIfAborted();
 			if (r.resolved) mergeHit(app, r.resolved.id, p, hit);
 			const unsettled = !r.resolved && !hit.ids.imdb ? " It gave no IMDb ID to settle it." : "";
 			return { ...r, input: s, resolved: r.resolved && getTitle(app, r.resolved.id), note: `${hitText(p, hit)}${unsettled}${r.note ? ` ${r.note}` : ""}` };
@@ -263,14 +269,10 @@ export async function findTitle(app: Reelix, input: string, opts: { kind?: TmdbK
 	const variants = titleVariants(query);
 	const seen = new Map<string, Candidate>();
 	for (const v of variants) {
-		try {
-			for (const x of await app.tmdb().search(v, kind)) {
-				const c = toCandidate(x);
-				if (!seen.has(c.id)) seen.set(c.id, c);
-			}
-		} catch (e) {
-			if (e instanceof ReelixError && e.code === "network") throw e; // never store a network failure as "not found"
-			throw e;
+		signal?.throwIfAborted();
+		for (const x of await app.tmdb().search(v, kind, undefined, signal)) {
+			const c = toCandidate(x);
+			if (!seen.has(c.id)) seen.set(c.id, c);
 		}
 	}
 	let candidates = [...seen.values()];
@@ -282,7 +284,7 @@ export async function findTitle(app: Reelix, input: string, opts: { kind?: TmdbK
 	const wanted = new Set(variants.map(normName));
 	const exact = candidates.filter((c) => (wanted.has(normName(c.name)) || (c.original_name && wanted.has(normName(c.original_name)))) && (!year || c.year === year || (c.year && Math.abs(c.year - year) <= 0)));
 	if (exact.length === 1 && year) {
-		return { input: s, parsed, resolved: await fetchTitle(app, exact[0]!.kind, exact[0]!.tmdb_id), how: "exact name and year", candidates };
+		return { input: s, parsed, resolved: await fetchTitle(app, exact[0]!.kind, exact[0]!.tmdb_id, signal), how: "exact name and year", candidates };
 	}
 	// For the agent only: the web page words its own line from the number of candidates.
 	const note = candidates.length > 1 ? "Several candidates: weigh the evidence (years, type, overview) and pick one with title_find id=…" : candidates.length ? "One candidate, not confirmed by an exact name and year: check its year, type and overview, then pick it with title_find id=…" : "TMDB found nothing. Try another name (English/original), or create a local-only title.";

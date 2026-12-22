@@ -1,0 +1,27 @@
+{
+	"type": "object",
+	"required": [
+		"enabled_baidu",
+		"enabled_yandex",
+		"baidu_url",
+		"yandex_url"
+	],
+	"properties": {
+		"enabled_baidu": {
+			"type": "boolean",
+			"default": false
+		},
+		"enabled_yandex": {
+			"type": "boolean",
+			"default": false
+		},
+		"baidu_url": {
+			"type": "string",
+			"default": "https://graph.baidu.com"
+		},
+		"yandex_url": {
+			"type": "string",
+			"default": "https://yandex.com/images"
+		}
+	}
+}

@@ -1,0 +1,147 @@
+{
+	"type": "object",
+	"required": [
+		"external_search",
+		"enable_trace_moe",
+		"enable_animetrace",
+		"enable_saucenao",
+		"enable_google_vision",
+		"enable_serpapi_lens",
+		"enable_find_scene",
+		"model_preference",
+		"online_subtitle_lookup",
+		"online_subtitle_max_packs",
+		"memory_auto_propose",
+		"evolution_min_repeats",
+		"history_limit",
+		"cache_hours",
+		"trace_moe_url",
+		"trace_moe_media_url",
+		"animetrace_url",
+		"saucenao_url",
+		"google_vision_url",
+		"serpapi_url",
+		"find_scene_url",
+		"anime_mapping_url"
+	],
+	"properties": {
+		"external_search": {
+			"type": "boolean",
+			"default": true
+		},
+		"enable_trace_moe": {
+			"type": "boolean",
+			"default": true
+		},
+		"enable_animetrace": {
+			"type": "boolean",
+			"default": true
+		},
+		"enable_saucenao": {
+			"type": "boolean",
+			"default": false
+		},
+		"enable_google_vision": {
+			"type": "boolean",
+			"default": false
+		},
+		"enable_serpapi_lens": {
+			"type": "boolean",
+			"default": false
+		},
+		"enable_find_scene": {
+			"type": "boolean",
+			"default": false
+		},
+		"model_preference": {
+			"anyOf": [
+				{
+					"type": "string",
+					"const": "chat"
+				},
+				{
+					"type": "string",
+					"const": "background"
+				}
+			],
+			"default": "chat"
+		},
+		"online_subtitle_lookup": {
+			"type": "boolean",
+			"default": true
+		},
+		"online_subtitle_max_packs": {
+			"type": "integer",
+			"default": 2,
+			"minimum": 1,
+			"maximum": 3
+		},
+		"memory_auto_propose": {
+			"type": "boolean",
+			"default": true
+		},
+		"evolution_min_repeats": {
+			"type": "integer",
+			"default": 2,
+			"minimum": 2,
+			"maximum": 10
+		},
+		"history_limit": {
+			"type": "integer",
+			"default": 50,
+			"minimum": 0,
+			"maximum": 200
+		},
+		"cache_hours": {
+			"type": "integer",
+			"default": 24,
+			"minimum": 0,
+			"maximum": 168
+		},
+		"trace_moe_url": {
+			"type": "string",
+			"default": "https://api.trace.moe",
+			"x-reelix-advanced": true
+		},
+		"trace_moe_media_url": {
+			"type": "string",
+			"default": "https://media.trace.moe",
+			"x-reelix-advanced": true
+		},
+		"animetrace_url": {
+			"type": "string",
+			"default": "https://api.animetrace.com",
+			"x-reelix-advanced": true
+		},
+		"saucenao_url": {
+			"type": "string",
+			"default": "https://saucenao.com",
+			"x-reelix-advanced": true
+		},
+		"google_vision_url": {
+			"type": "string",
+			"default": "https://vision.googleapis.com",
+			"x-reelix-advanced": true
+		},
+		"serpapi_url": {
+			"type": "string",
+			"default": "https://serpapi.com",
+			"x-reelix-advanced": true
+		},
+		"find_scene_url": {
+			"type": "string",
+			"default": "https://api.find-scene.com",
+			"x-reelix-advanced": true
+		},
+		"anime_mapping_url": {
+			"type": "string",
+			"default": "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json",
+			"x-reelix-advanced": true
+		}
+	},
+	"x-reelix-buttons": [
+		"test",
+		"status",
+		"cache_clear"
+	]
+}

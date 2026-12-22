@@ -529,13 +529,14 @@ export function pcmWav(samples: Int16Array, sampleRate = 16_000): Uint8Array {
 /** An element of a page: a `ref` from the page's snapshot, its visible text, a CSS selector, or a point on the page. */
 export type BrowserTarget = { ref?: string; text?: string; selector?: string; x?: number; y?: number };
 
-/** One thing to do in a page. A `fill` with `origin` is refused unless the page is on that origin (scheme, host and port). */
+/** One thing to do in a page. An `upload` or a `fill` with `origin` is allowed only on that origin (scheme, host and port). */
 export type BrowserAction =
 	| { do: "goto"; url: string }
 	| { do: "snapshot" }
 	| { do: "download"; target: BrowserTarget }
 	| { do: "click"; target: BrowserTarget }
 	| { do: "fill"; target: BrowserTarget; value: string; origin?: string }
+	| { do: "upload"; target: BrowserTarget; bytes: Uint8Array; filename: string; mimeType: string; origin: string }
 	| { do: "press"; key: string }
 	| { do: "wait"; seconds?: number; text?: string }
 	| { do: "screenshot"; target?: BrowserTarget }

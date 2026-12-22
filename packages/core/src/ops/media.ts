@@ -148,10 +148,10 @@ defineOperation({
 		if (i.id) {
 			const m = /^(movie|tv)[:/](\d+)$/.exec(i.id.trim());
 			if (!m) return { resolved: requireTitle(ctx.app, i.id), how: "known title", candidates: [] };
-			return { input: i.id, resolved: await fetchTitle(ctx.app, m[1] as "movie" | "tv", Number(m[2])), how: "chosen ID", candidates: [] };
+			return { input: i.id, resolved: await fetchTitle(ctx.app, m[1] as "movie" | "tv", Number(m[2]), ctx.signal), how: "chosen ID", candidates: [] };
 		}
 		if (!i.query) throw new ReelixError("invalid_input", "Give a query or an id.");
-		return findTitle(ctx.app, i.query, { kind: i.kind, year: i.year });
+		return findTitle(ctx.app, i.query, { kind: i.kind, year: i.year, signal: ctx.signal });
 	},
 	toText(o: any) {
 		if (o.resolved) {
@@ -231,7 +231,7 @@ defineOperation({
 	input: Type.Object({ id: Type.String(), season: Type.Integer({ minimum: 0 }) }),
 	positional: ["id", "season"],
 	async run(ctx, i) {
-		return titleSeason(ctx.app, requireTitle(ctx.app, i.id), i.season);
+		return titleSeason(ctx.app, requireTitle(ctx.app, i.id), i.season, { signal: ctx.signal });
 	},
 	toText: (o: SeasonInfo) => seasonText(o),
 	titleOf: (i) => i.id,

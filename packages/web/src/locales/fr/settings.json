@@ -463,6 +463,7 @@
 			"agent": "Tours de l'assistant en arrière-plan : {{v}}",
 			"inbox": "Boîte de réception et propositions : {{v}}",
 			"browser": "Des pages dans le navigateur, dans ses propres profils : {{v}}",
+			"media": "Traitement d'images et pièces jointes : {{v}}",
 			"model": "Votre modèle : {{v}}",
 			"pi": "Extension pi brute (avancé) : {{v}}",
 			"native": "Dépendances compilées : {{v}}",

@@ -37,12 +37,18 @@
 		"orType": "Или введите ответ ниже."
 	},
 	"composer": {
+		"modelRestingFallback": "Временно используется {{fallback}}",
+		"modelResting": "Пауза после ошибки",
+		"model": "Модель чата",
+		"thinking": "Глубина размышлений",
+		"tooManyFiles": "Можно прикрепить не более {{limit}} файлов.",
+		"tooManyImages": "Можно прикрепить не более {{limit}} изображений.",
 		"pastedImage": "вставленное изображение",
 		"imageTooLarge": "Изображение слишком большое",
 		"imageTooLargeDetail": "{{name}}: {{size}} (лимит {{limit}})",
-		"droppedFile": "Я загрузил файл в {{path}} ({{name}}, {{size}}).",
 		"uploadFailed": "Не удалось загрузить: {{name}}",
-		"dropHint": "Отпустите, чтобы загрузить и сообщить агенту",
+		"dropHint": "Перетащите файлы, чтобы прикрепить их",
+		"removeFile": "Убрать файл",
 		"removeImage": "Убрать изображение",
 		"uploading": "Загрузка…",
 		"attach": "Прикрепить файлы",
@@ -54,6 +60,7 @@
 		"send": "Отправить"
 	},
 	"message": {
+		"imageAlt": "Прикреплённое изображение",
 		"from": "через {{source}}",
 		"images_one": "{{count}} изображение",
 		"images_few": "{{count}} изображения",
@@ -74,6 +81,7 @@
 		"worked": "Работа заняла {{time}} · {{steps}}"
 	},
 	"notices": {
+		"modelChangeFailed": "Не удалось сменить модель",
 		"stopped": "Остановлено.",
 		"failed": "Что-то пошло не так.",
 		"messageNotSent": "Сообщение не отправлено",

@@ -45,6 +45,7 @@ export type Manifest = Omit<PluginManifest, "uses" | "requires" | "settings" | "
 		agent: boolean;
 		inbox: boolean;
 		browser: boolean;
+		media: boolean;
 		skills: boolean;
 		model: boolean;
 		/** Model roles besides `background` it asks for, and whether it asks for no daily budget (docs/plugins.md §10.2). */
@@ -297,6 +298,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>, bu
 	if (reservedWords.has(r.id)) throw new Error(`the id "${r.id}" is taken: Reelix's own operations start with that word`);
 	if (r.api !== PLUGIN_API) throw new Error(`this plugin is written for plugin API ${JSON.stringify(r.api)}; this Reelix has API ${PLUGIN_API}`);
 	const uses = typeof r.uses === "object" && r.uses !== null ? r.uses : {};
+	if (uses.media !== undefined && typeof uses.media !== "boolean") throw new Error("reelix.uses.media must be a boolean");
 	const requires = typeof r.requires === "object" && r.requires !== null ? r.requires : {};
 	const skills = skillNames(dir);
 	let entry: string | undefined;
@@ -359,6 +361,7 @@ export function readManifest(dir: string, reservedWords: ReadonlySet<string>, bu
 			agent: uses.agent === true,
 			inbox: uses.inbox === true,
 			browser: uses.browser === true,
+			media: uses.media === true,
 			skills: entry === undefined || uses.skills === true,
 			...modelUse(uses.model),
 			pi: uses.pi === true,
@@ -393,6 +396,7 @@ export function declarations(dir: string, m: Manifest): PluginDeclarations {
 		agent: m.uses.agent,
 		inbox: m.uses.inbox,
 		browser: m.uses.browser,
+		media: m.uses.media,
 		model: m.uses.model,
 		modelRoles: m.uses.modelRoles,
 		unmetered: m.uses.unmetered,

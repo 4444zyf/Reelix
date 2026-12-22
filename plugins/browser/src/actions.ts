@@ -118,6 +118,16 @@ export async function act(page: Page, a: BrowserAction): Promise<BrowserResult> 
 		case "fill":
 			await fill(page, a.target, a.value, a.origin);
 			return done();
+		case "upload": {
+			const origin = safeOrigin(page);
+			if (origin === "null" || !onOrigin(page, a.origin)) throw new Error(`Refused: the page is on ${origin}, and this image may only be uploaded on ${a.origin}.`);
+			if (!(a.bytes instanceof Uint8Array) || !a.bytes.byteLength || a.bytes.byteLength > 8 * 1024 * 1024) throw new Error("Upload requires a non-empty Uint8Array of at most 8 MB.");
+			if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(a.mimeType)) throw new Error("Upload requires a JPEG, PNG, WebP, or GIF image.");
+			const sanitized = a.filename.replace(/[/\\'"\p{Cc}]/gu, "").replace(/^\.+/, "").trim();
+			const name = !sanitized ? "upload.jpg" : sanitized;
+			await locate(page, a.target).setInputFiles({ name, mimeType: a.mimeType, buffer: Buffer.from(a.bytes) }, { timeout: 15_000 });
+			return done();
+		}
 		case "press":
 			await page.keyboard.press(a.key);
 			await page.waitForLoadState("domcontentloaded").catch(() => {});

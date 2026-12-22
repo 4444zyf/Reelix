@@ -4,7 +4,14 @@
 		"noDefault": "Set a shared proxy first or choose another connection."
 	},
 	"chat": {
-		"photo": "(photo)",
+		"media": {
+			"switched": "Using a vision model for this message.",
+			"pending": "Image saved in this conversation. The question is still open.",
+			"confirm": "Would you like Reelix to search for this scene? You can also configure a vision model in Settings → Models.",
+			"unavailable": "Scene search is unavailable here. Enable Scene Finder or configure a vision model in Settings → Models, then ask again.",
+			"expired": "An original image has expired or is missing. Please upload it again.",
+			"batchLimit": "You can send at most 4 images per message."
+		},
 		"secretInWeb": "Passwords and keys are entered in the web app's secret field: please answer this in the web app.",
 		"error": "Error: {{message}}",
 		"model": {
