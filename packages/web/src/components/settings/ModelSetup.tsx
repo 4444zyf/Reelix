@@ -13,7 +13,7 @@ import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
-import { modelLabel } from "../../lib/models";
+import { modelLabel, parseModelSpec } from "../../lib/models";
 
 const STATUS_REFRESH_MS = 3000;
 
@@ -110,12 +110,12 @@ export function ModelSetup({ onDone }: { onDone?: () => void }) {
 	if (!open) return null;
 
 	const connected = models.length > 0;
-	const chosen = own.find((m) => models.includes(m));
+	const chosen = own.find((m) => models.includes(parseModelSpec(m).id));
 	const save = async () => {
 		if (!choice) return;
 		setSaving(true);
 		try {
-			await op("config.set", { path: "models.roles.chat", value: [choice, ...own.filter((m) => m !== choice)] });
+			await op("config.set", { path: "models.roles.chat", value: [choice, ...own.filter((m) => parseModelSpec(m).id !== choice)] });
 			toast({ title: t("setup.saved") });
 			setPassed(false);
 			await qc.invalidateQueries({ queryKey: ["status"] });

@@ -19,7 +19,7 @@ import { StandingApprovals } from "../components/settings/StandingApprovals";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
 import { ProxyAddressBar, ProxyItemChip, ProxyLegend, isProxyAddress } from "../components/settings/ProxyChoice";
 import { ModelSetup } from "../components/settings/ModelSetup";
-import { POPULAR_PROVIDERS, Providers } from "../components/settings/Providers";
+import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
 import { type ConfigDraft, Disclosure, GO_TO, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, Technical, getPath, goTo, matchesQuery, useConfigDraft, useSettingsView } from "../components/settings/form";
 import { Button } from "../components/ui/button";
@@ -32,8 +32,8 @@ import { ApiError, endpoints, op, runOp } from "../lib/api";
 import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
 import { intlLocale } from "../lib/i18n";
+import { POPULAR_PROVIDERS, modelLabel, parseModelSpec, providerSearchTerms, providerTooltip } from "../lib/models";
 import { cn, formatNumber, timeAgo, weekdayName, weekdays } from "../lib/utils";
-import { modelLabel } from "../lib/models";
 import { serviceChoice, withServiceChoice, withoutEmpty } from "../lib/proxy-choice";
 import { readsAloud, setReadsAloud } from "../lib/speak";
 
@@ -109,7 +109,14 @@ function StatusSection({ warning }: { warning?: string }) {
 	const roles = status?.model.roles;
 	const available = status?.models ?? [];
 	// A model the settings name that no connected provider offers is said to be so: this never contradicts "No model connected".
-	const named = (models: string[] | undefined) => models?.map((m) => (available.includes(m) ? modelLabel(m) : t("status.modelOff", { model: modelLabel(m) }))).join(" › ");
+	const named = (models: string[] | undefined) =>
+		models
+			?.map((m) => {
+				const { id, thinking } = parseModelSpec(m);
+				const label = thinking ? `${modelLabel(id)} (${t(`models.thinkingLevel.${thinking}`)})` : modelLabel(id);
+				return available.includes(id) ? label : t("status.modelOff", { model: label });
+			})
+			.join(" › ");
 	const spend = status?.spend;
 	return (
 		<Section id="status" icon={<Gauge />} title={t("status.title")} keywords={[t("attention.title")]}>
@@ -181,7 +188,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 	const translators = useQuery({ queryKey: ["translators", config.translator], queryFn: () => op<ProviderChoice>("subtitle.translators") });
 	const listeners = useQuery({ queryKey: ["speech", config.speech], queryFn: () => op<ProviderChoice>("voice.providers") });
 	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string }[]>("model.providers"), retry: false });
-	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "models.thinking", "translator", "speech"]);
+	const draft = useConfigDraft(config, [...ROLES.map((r) => `models.roles.${r}`), "translator", "speech"]);
 	const [editing, setEditing] = useState<Role>();
 	const [testing, setTesting] = useState(false);
 	const available = status?.models ?? [];
@@ -199,7 +206,7 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 			<Searchable text={[t("attention.noModel")]} attention={!!status && !available.length}>
 				<ModelSetup />
 			</Searchable>
-			<Searchable text={[t("models.connected"), t("models.providers"), ...(providers.data ?? []).map((p) => p.name), "magpie"]}>
+			<Searchable text={[t("models.connected"), t("models.providers"), ...(providers.data ?? []).flatMap((p) => [p.name, p.id, ...providerSearchTerms(p.id)]), "magpie"]}>
 				<div className="space-y-3">
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 						<h3 className="mr-auto text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("models.connected")}</h3>
@@ -220,14 +227,6 @@ function ModelsSection({ config }: { config: Record<string, unknown> }) {
 					<RoleTable draft={draft} status={status?.model} onEdit={setEditing} />
 				</div>
 				<h3 className="pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("models.fineTuning")}</h3>
-				<Row width="medium" label={t("models.reasoning")} htmlFor="models.thinking" help={t("models.reasoningHelp")} technical="models.thinking" error={draft.errors["models.thinking"]}>
-					<Select
-						id="models.thinking"
-						value={(draft.get("models.thinking") as string | undefined) ?? ""}
-						onValueChange={(v) => draft.set("models.thinking", v || undefined)}
-						options={[{ value: "", label: t("field.notSet") }, ...(["off", "minimal", "low", "medium", "high"] as const).map((v) => ({ value: v, label: t(`models.thinkingLevel.${v}`) }))]}
-					/>
-				</Row>
 				<Row width="medium" label={t("models.translator")} htmlFor="translator" help={t("models.translatorHelpShort")} technical="translator" error={draft.errors.translator}>
 					{translators.data ? (
 						<Select id="translator" value={(draft.get("translator") as string | undefined) ?? translators.data.active} onValueChange={(v) => draft.set("translator", v)} options={translators.data.providers.map((p) => ({ value: p.id, label: p.label }))} />
@@ -376,7 +375,7 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const pageQuery = useSettingsView().query.trim();
 	const services = useQuery({ queryKey: ["proxy.services"], queryFn: () => op<ProxyService[]>("proxy.services") });
-	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean }[]>("model.providers"), retry: false });
+	const providers = useQuery({ queryKey: ["model.providers"], queryFn: () => op<{ id: string; name: string; configured: boolean; methods?: { type: "api_key" | "oauth"; name: string }[] }[]>("model.providers"), retry: false });
 	// Saved in this order: the shared proxy's list before the addresses (lib/proxy-choice.ts says why).
 	const stored = (config.proxy ?? {}) as { per_service?: Record<string, string>; models?: Record<string, string> };
 	const draft = useConfigDraft({ ...config, proxy: { ...stored, per_service: withoutEmpty(stored.per_service), models: withoutEmpty(stored.models) } }, ["proxy.default", "proxy.use_for", "proxy.per_service", "proxy.models"], {}, {
@@ -397,7 +396,7 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 	const isOwn = (v?: string): v is string => v !== undefined && v !== "default";
 
 	// A row's choice: undefined is direct, "default" the proxy above, anything else its own address.
-	type Entry = { id: string; label: string; group: string; configured?: boolean; value?: string; set: (v?: string) => void };
+	type Entry = { id: string; label: string; tooltip?: string; group: string; configured?: boolean; value?: string; set: (v?: string) => void };
 	const service = (s: ProxyService): Entry => ({
 		id: s.id,
 		label: s.label,
@@ -409,9 +408,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 			draft.set("proxy.per_service", next.perService);
 		},
 	});
-	const provider = (m: { id: string; name: string; configured: boolean }): Entry => ({
+	const provider = (m: { id: string; name: string; configured: boolean; methods?: { type: "api_key" | "oauth"; name: string }[] }): Entry => ({
 		id: m.id,
 		label: m.name,
+		tooltip: providerTooltip(m),
 		group: "models",
 		configured: m.configured,
 		value: models[m.id],
@@ -459,6 +459,7 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 				<ProxyItemChip
 					key={e.id}
 					name={e.label}
+					tooltip={e.tooltip}
 					value={e.value}
 					hasDefault={hasDefault}
 					icon={isModels ? <ProviderAvatar provider={e.id} className="size-4" /> : undefined}
@@ -516,6 +517,7 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 						...PROXY_GROUPS.map((g) => t(`proxy.group.${g}`)),
 						...entries.map((e) => e.label),
 						...entries.map((e) => e.id),
+						...entries.flatMap((e) => providerSearchTerms(e.id)),
 					]}
 				>
 					<div id="field-proxy.use_for" className="scroll-mt-48 border-t border-line pt-5">
@@ -568,10 +570,10 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 									}
 								}
 								// A search of the whole page opens the fold on what it found, whatever was typed into the fold's own field.
-								const matchesFolded = !!pageQuery && folded.some((e) => matchesQuery(pageQuery, e.label, e.id));
+								const matchesFolded = !!pageQuery && folded.some((e) => matchesQuery(pageQuery, e.label, e.id, ...providerSearchTerms(e.id)));
 								const showFolded = providersOpen || matchesFolded;
 								const q = matchesFolded ? pageQuery : providerFilter.trim();
-								const filteredFolded = q ? folded.filter((e) => matchesQuery(q, e.label, e.id)) : folded;
+								const filteredFolded = q ? folded.filter((e) => matchesQuery(q, e.label, e.id, ...providerSearchTerms(e.id))) : folded;
 								const foldedProxiedCount = folded.filter((e) => e.value !== undefined).length;
 								const hasMissingDefault = inGroup.some((e) => e.value === "default") && !hasDefault;
 

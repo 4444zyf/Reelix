@@ -45,9 +45,33 @@ function word(w: string): string {
 	return /^[a-z]/.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w;
 }
 
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+const THINKING_SET = new Set<string>(THINKING_LEVELS);
+
+/** Split a role entry (`provider/model` or `provider/model:level`) into its base model id and optional reasoning effort. */
+export function parseModelSpec(spec: string): { id: string; thinking?: ThinkingLevel } {
+	const colon = spec.lastIndexOf(":");
+	if (colon > 0) {
+		const suffix = spec.slice(colon + 1);
+		if (THINKING_SET.has(suffix)) {
+			const base = spec.slice(0, colon);
+			if (base.includes("/")) return { id: base, thinking: suffix as ThinkingLevel };
+		}
+	}
+	return { id: spec };
+}
+
+/** Combine a base model id (`provider/model`) and optional reasoning effort into a role entry (`provider/model[:level]`). */
+export function formatModelSpec(id: string, thinking?: ThinkingLevel): string {
+	const base = parseModelSpec(id).id;
+	return thinking ? `${base}:${thinking}` : base;
+}
+
 /** A model id as people read it: `qwen-token-plan/qwen4-max` → "Qwen4 Max", `claude-opus-5-5` → "Claude Opus 5.5". */
 export function modelLabel(id: string): string {
-	let name = id.slice(id.lastIndexOf("/") + 1);
+	const base = parseModelSpec(id).id;
+	let name = base.slice(base.lastIndexOf("/") + 1);
 	// A version written with a hyphen at the end: claude-opus-5-5, claude-sonnet-4-5.
 	name = name.replace(/([a-z])-(\d)-(\d)$/i, "$1-$2.$3");
 	const words = name.split(/[-_:\s]+/).filter(Boolean);
@@ -63,3 +87,29 @@ export function modelLabel(id: string): string {
 
 /** The provider part of an id (`qwen-token-plan`), or "". */
 export const modelProvider = (id: string) => (id.includes("/") ? id.slice(0, id.indexOf("/")) : "");
+
+/** The providers most owners have an account with come first; the rest follow by name. */
+export const POPULAR_PROVIDERS = ["anthropic", "openai", "openai-codex", "google", "google-ai-ultra", "github-copilot", "openrouter", "deepseek", "qwen-token-plan", "moonshotai", "xai", "mistral", "groq"];
+
+const PROVIDER_ALIASES: Record<string, string[]> = {
+	anthropic: ["claude"],
+	openai: ["chatgpt"],
+	"openai-codex": ["chatgpt", "codex"],
+	google: ["gemini"],
+	"google-ai-ultra": ["gemini", "gemini ultra"],
+	"google-vertex": ["gemini", "vertex"],
+	xai: ["grok", "supergrok"],
+};
+
+/** Familiar product names people search for when a provider is listed under its company or plan name. */
+export const providerSearchTerms = (id: string): string[] => PROVIDER_ALIASES[id] ?? [];
+
+/** Full provider identity for hover tooltips: full name, distinct subscription/plan label if any, and provider id. */
+export function providerTooltip(p: { id: string; name: string; methods?: { type: "api_key" | "oauth"; name: string }[] }): string {
+	const oauth = p.methods?.find((m) => m.type === "oauth")?.name;
+	let label = p.name;
+	if (oauth && oauth.toLowerCase() !== p.name.toLowerCase()) {
+		label = oauth.toLowerCase().startsWith(p.name.toLowerCase()) ? oauth : `${p.name} — ${oauth}`;
+	}
+	return p.id && p.id.toLowerCase() !== p.name.toLowerCase() ? `${label} (${p.id})` : label;
+}

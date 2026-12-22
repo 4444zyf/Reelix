@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { test } from "node:test";
-import { parseConfig, roleModels } from "../src/config.ts";
+import { formatModelSpec, parseConfig, parseModelSpec, roleModels } from "../src/config.ts";
 import { applyPlan, autoPlan } from "../src/organiser.ts";
 import { assTime, parseSubtitle } from "../src/subtitles/cues.ts";
 import { videosOf } from "../src/subtitles/pipeline.ts";
@@ -68,6 +68,30 @@ test("model roles: the old two settings become lists, and roles inherit", () => 
 	assert.deepEqual(roleModels(d, "background"), ["a/chat"]);
 	assert.deepEqual(roleModels(d, "review"), ["m/cheap", "m/other"]);
 	assert.deepEqual(roleModels(parseConfig({}), "chat"), []);
+});
+
+test("model specs: parseModelSpec/formatModelSpec handle colons and models.thinking migrates onto chat and background", () => {
+	assert.deepEqual(parseModelSpec("ollama/llama3.2:latest"), { id: "ollama/llama3.2:latest" });
+	assert.deepEqual(parseModelSpec("ollama/llama3.2:latest:medium"), { id: "ollama/llama3.2:latest", thinking: "medium" });
+	assert.deepEqual(parseModelSpec("openrouter/deepseek/r1:free:high"), { id: "openrouter/deepseek/r1:free", thinking: "high" });
+	assert.deepEqual(parseModelSpec("google-ai-ultra/gemini-4-hydrogen:xhigh"), { id: "google-ai-ultra/gemini-4-hydrogen", thinking: "xhigh" });
+	assert.equal(formatModelSpec("ollama/llama3.2:latest:low", "high"), "ollama/llama3.2:latest:high");
+	assert.equal(formatModelSpec("ollama/llama3.2:latest:low", undefined), "ollama/llama3.2:latest");
+
+	const migrated = parseConfig({
+		models: {
+			thinking: "medium",
+			roles: { chat: ["a/one", "a/two:high"], background: ["b/bg"], translate: ["c/tr"] },
+		},
+	});
+	assert.deepEqual(migrated.models.roles.chat, ["a/one:medium", "a/two:high"]);
+	assert.deepEqual(migrated.models.roles.background, ["b/bg:medium"]);
+	assert.deepEqual(migrated.models.roles.translate, ["c/tr"]);
+	assert.equal("thinking" in migrated.models, false);
+
+	const low = parseConfig({ models: { thinking: "low", roles: { chat: ["a/one"] } } });
+	assert.deepEqual(low.models.roles.chat, ["a/one"]);
+	assert.equal("thinking" in low.models, false);
 });
 
 /** A model that "translates" by tagging each line, in the JSON shape the prompts ask for. */

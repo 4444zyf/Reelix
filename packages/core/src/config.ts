@@ -152,7 +152,7 @@ export const ConfigSchema = Type.Object({
 		{
 			roles: Type.Object(
 				{
-					chat: Type.Array(Type.String(), { default: [], description: "provider/model-id as pi knows it, in order of preference" }),
+					chat: Type.Array(Type.String(), { default: [], description: "provider/model-id[:thinking] as pi knows it, in order of preference" }),
 					background: Type.Array(Type.String(), { default: [] }),
 					glossary: Type.Array(Type.String(), { default: [] }),
 					translate: Type.Array(Type.String(), { default: [] }),
@@ -160,7 +160,6 @@ export const ConfigSchema = Type.Object({
 				},
 				{ default: {} },
 			),
-			thinking: Type.String({ default: "low" }),
 		},
 		{ default: {} },
 	),
@@ -261,6 +260,29 @@ export type ModelRole = (typeof MODEL_ROLES)[number];
 /** A role with no models of its own uses its parent's. */
 export const ROLE_PARENT: Record<ModelRole, ModelRole | undefined> = { chat: undefined, background: "chat", glossary: "background", translate: "background", review: "translate" };
 
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+const THINKING_SET = new Set<string>(THINKING_LEVELS);
+
+/** Split a role entry (`provider/model` or `provider/model:level`) into its base model id and optional reasoning effort. */
+export function parseModelSpec(spec: string): { id: string; thinking?: ThinkingLevel } {
+	const colon = spec.lastIndexOf(":");
+	if (colon > 0) {
+		const suffix = spec.slice(colon + 1);
+		if (THINKING_SET.has(suffix)) {
+			const base = spec.slice(0, colon);
+			if (base.includes("/")) return { id: base, thinking: suffix as ThinkingLevel };
+		}
+	}
+	return { id: spec };
+}
+
+/** Combine a base model id (`provider/model`) and optional reasoning effort into a role entry (`provider/model[:level]`). */
+export function formatModelSpec(id: string, thinking?: ThinkingLevel): string {
+	const base = parseModelSpec(id).id;
+	return thinking ? `${base}:${thinking}` : base;
+}
+
 /** The ordered model list a role uses, after inheritance. Empty: pi's default model. */
 export function roleModels(c: Config, role: ModelRole): string[] {
 	for (let r: ModelRole | undefined = role; r; r = ROLE_PARENT[r]) if (c.models.roles[r].length) return c.models.roles[r];
@@ -283,6 +305,17 @@ function migrateConfig(raw: any): any {
 		delete m.background;
 		// A switch nothing read; whether the model reads images is the model's own (pi's model list).
 		delete m.main_reads_images;
+		// Global models.thinking moved onto each model entry (`provider/model:level`).
+		if (typeof m.thinking === "string" && THINKING_SET.has(m.thinking) && m.thinking !== "low") {
+			for (const role of ["chat", "background"] as const) {
+				if (Array.isArray(m.roles[role])) {
+					m.roles[role] = m.roles[role].map((s: unknown) =>
+						typeof s === "string" && !parseModelSpec(s).thinking ? formatModelSpec(s, m.thinking as ThinkingLevel) : s,
+					);
+				}
+			}
+		}
+		delete m.thinking;
 	}
 	// A media type had one library folder, a path; it is now a list of folders (docs/library-folders.md).
 	if (raw?.library && typeof raw.library === "object") {

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, KeyRound, LogIn, LogOut, MoreHorizontal, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { endpoints, op } from "../../lib/api";
+import { POPULAR_PROVIDERS, providerSearchTerms, providerTooltip } from "../../lib/models";
 import { Badge } from "../common/Badge";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ErrorState, Spinner } from "../common/States";
@@ -28,8 +29,6 @@ type Question = { id: string; type: "text" | "secret" | "select" | "manual_code"
 type Login = { id: string; provider: string; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string };
 
 const POLL_MS = 1000;
-/** The providers most owners have an account with come first; the rest follow by name. */
-export const POPULAR_PROVIDERS = ["anthropic", "openai", "openai-codex", "google", "github-copilot", "openrouter", "deepseek", "qwen-token-plan", "moonshotai", "xai", "mistral", "groq"];
 /** One address that reaches many makers' models: listed under "Gateway or local", not with the makers. */
 const GATEWAYS = new Set(["openrouter", "vercel-ai-gateway", "cloudflare-ai-gateway", "opencode", "opencode-go", "radius"]);
 type Kind = "account" | "key" | "gateway";
@@ -64,7 +63,7 @@ export function Providers({ notes = {} }: { notes?: Record<string, ReactNode> })
 						<div className="flex items-start gap-3">
 							<ProviderAvatar provider={p.id} className="size-8" />
 							<div className="min-w-0 flex-1">
-								<p className="break-words font-medium">{p.name}</p>
+								<p className="break-words font-medium" title={providerTooltip(p)}>{p.name}</p>
 								<p className="text-xs text-muted-foreground">
 									{t(`providers.via.${p.via ?? "machine"}`)} · {t("providers.models", { count: p.models })}
 								</p>
@@ -151,7 +150,7 @@ function Catalogue({ open, providers, proxy, onClose }: { open: boolean; proxy?:
 	const q = find.trim();
 	// Searching looks through every kind; otherwise a provider is listed with the ways in of the chosen kind.
 	const shown = sorted.flatMap((p) => {
-		const methods = q ? (matchesQuery(q, p.name, p.id) ? p.methods : []) : p.methods.filter((m) => kindOf(p, m) === kind);
+		const methods = q ? (matchesQuery(q, p.name, p.id, ...p.methods.map((m) => m.name), ...providerSearchTerms(p.id)) ? p.methods : []) : p.methods.filter((m) => kindOf(p, m) === kind);
 		return methods.length ? [{ p, methods }] : [];
 	});
 	const close = () => {
@@ -196,8 +195,9 @@ function Catalogue({ open, providers, proxy, onClose }: { open: boolean; proxy?:
 							<li key={p.id} className="surface-card flex flex-col gap-2 rounded-md p-3">
 								<div className="flex items-center gap-2">
 									<ProviderAvatar provider={p.id} />
-									<span className="min-w-0 flex-1 break-words text-sm font-medium">{p.name}</span>
+									<span className="min-w-0 flex-1 break-words text-sm font-medium" title={providerTooltip(p)}>{p.name}</span>
 								</div>
+								{methods.length === 1 && methods[0]!.type === "oauth" && methods[0]!.name !== p.name && <p className="text-xs text-muted-foreground">{methods[0]!.name}</p>}
 								<div className="mt-auto flex flex-wrap gap-1">
 									{methods.map((m) => (
 										// The visible words are short; the name says whose sign-in it is (several tiles show the same button).
@@ -274,11 +274,15 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 		return () => clearInterval(timer);
 	}, [login?.id, running]);
 	useEffect(() => {
-		if (login?.status === "done") onDone();
+		if (login?.status === "done") {
+			setError(undefined);
+			onDone();
+		}
 	}, [login?.status]);
 	const answer = async (v: string) => {
 		if (!login?.question) return;
 		setBusy(true);
+		setError(undefined);
 		try {
 			setLogin(await op<Login>("model.login_answer", { id: login.id, question: login.question.id, value: v }));
 			setValue("");
@@ -289,6 +293,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 		}
 	};
 	const q = login?.question;
+	const ready = q ? (q.type === "secret" ? !!value : !!value.trim()) : false;
 	return (
 		<div role="group" aria-label={t("providers.loginTitle", { name: provider.name })} className="space-y-3 rounded-md bg-well p-3">
 			<p className="text-xs text-muted-foreground">{method.name}</p>
@@ -326,10 +331,13 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 					) : e.type === "info" ? (
 						<p key={i} className="text-muted-foreground">
 							{e.message}{" "}
-							{e.links?.map((l) => (
-								<a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">
-									{l.label ?? l.url}
-								</a>
+							{e.links?.map((l, j) => (
+								<Fragment key={l.url}>
+									{j > 0 && " "}
+									<a href={l.url} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">
+										{l.label ?? l.url}
+									</a>
+								</Fragment>
 							))}
 						</p>
 					) : i === login.events.length - 1 && running ? (
@@ -343,7 +351,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 						className="space-y-2"
 						onSubmit={(e) => {
 							e.preventDefault();
-							if (value) void answer(value);
+							if (ready) void answer(q.type === "secret" ? value : value.trim());
 						}}
 					>
 						<label htmlFor="login-answer" className="block font-medium">
@@ -363,7 +371,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 						) : (
 							<div className="flex gap-2">
 								<Input id="login-answer" autoFocus type={q.type === "secret" ? "password" : "text"} autoComplete={q.type === "secret" ? "new-password" : "off"} placeholder={q.placeholder} value={value} onChange={(e) => setValue(e.target.value)} />
-								<Button type="submit" disabled={!value || busy} className="shrink-0">
+								<Button type="submit" disabled={!ready || busy} className="shrink-0">
 									{busy && <Spinner />}
 									{t("providers.continue")}
 								</Button>
@@ -378,7 +386,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 					</p>
 				)}
 				{login?.status === "done" && <p className="text-success">{t("providers.done", { name: provider.name })}</p>}
-				{(login?.status === "failed" || error) && <p className="break-words text-destructive-foreground">{t("providers.failed", { error: login?.error ?? error })}</p>}
+				{login?.status !== "done" && (login?.status === "failed" || error) && <p className="break-words text-destructive-foreground">{t("providers.failed", { error: login?.error ?? error })}</p>}
 			</div>
 			<div className="flex justify-end gap-2">
 				<Button size="sm" variant={login?.status === "done" ? "default" : "ghost"} onClick={onClose}>

@@ -20,7 +20,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type AgentToolCall, type BrowserGrant, outsideLine } from "@reelix/plugin";
-import { type Reelix, ReelixError, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
+import { type Reelix, ReelixError, type ThinkingLevel, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, parseModelSpec, recordSpend, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { type ModelFailure, ModelRouter } from "../models.ts";
 import { modelPaths, proxyModelRefresh, proxyModelRequests } from "../model-proxy.ts";
@@ -183,11 +183,15 @@ export class AgentHost {
 		opts.extensions?.onChange(() => {
 			for (const rt of this.threads.values()) rt.stale = true;
 		});
-		// The owner switched the assistant's own step lines on or off: tools gain or lose the field at each session's next run.
+		// The owner switched the assistant's own step lines on or off, or changed a role's model/thinking level: apply at each session's next run.
 		let describes = app.config.chat.describe_steps;
+		let roles = JSON.stringify(app.config.models.roles);
 		app.events.on("event", (e: { type?: string }) => {
-			if (e.type !== "config" || app.config.chat.describe_steps === describes) return;
+			if (e.type !== "config") return;
+			const nextRoles = JSON.stringify(app.config.models.roles);
+			if (app.config.chat.describe_steps === describes && nextRoles === roles) return;
 			describes = app.config.chat.describe_steps;
+			roles = nextRoles;
 			for (const rt of this.threads.values()) rt.stale = true;
 		});
 	}
@@ -225,7 +229,7 @@ export class AgentHost {
 	}
 
 	/** The role's first model that pi knows and that has not just failed (docs/models.md). */
-	modelFor(kind: SessionKind): { spec: string; model: any } | undefined {
+	modelFor(kind: SessionKind): { spec: string; model: any; thinking?: ThinkingLevel } | undefined {
 		if (!this.runtime) return undefined;
 		return this.router.pick(kind === "job" || kind === "mcp" ? "background" : "chat");
 	}
@@ -393,7 +397,7 @@ export class AgentHost {
 			agentDir: this.app.paths.pi,
 			modelRuntime: this.runtime,
 			model: picked?.model,
-			thinkingLevel: (this.app.config.models.thinking as any) ?? "low",
+			thinkingLevel: picked?.thinking ?? "low",
 			resourceLoader,
 			sessionManager,
 			settingsManager,
@@ -535,7 +539,7 @@ export class AgentHost {
 	 * opened again for the next run (the model failed), and reads them back.
 	 */
 	private saveRefusedTurn(rt: ThreadRuntime, text: string, error: string): void {
-		const [provider, ...rest] = rt.modelSpec!.split("/");
+		const [provider, ...rest] = parseModelSpec(rt.modelSpec!).id.split("/");
 		const model = this.router.resolve(rt.modelSpec!);
 		const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 		try {

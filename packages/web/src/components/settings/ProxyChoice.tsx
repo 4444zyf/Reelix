@@ -116,6 +116,7 @@ export function ProxyLegend({ hasDefault }: { hasDefault: boolean }) {
  */
 export function ProxyItemChip({
 	name,
+	tooltip,
 	value,
 	hasDefault,
 	icon,
@@ -126,6 +127,7 @@ export function ProxyItemChip({
 	onEditOwn,
 }: {
 	name: string;
+	tooltip?: string;
 	value?: string;
 	hasDefault: boolean;
 	icon?: ReactNode;
@@ -152,6 +154,7 @@ export function ProxyItemChip({
 
 	return (
 		<div
+			title={tooltip ?? name}
 			className={cn(
 				"inline-flex max-w-full items-stretch rounded-control border text-sm transition-colors",
 				mode === "direct" && "border-border bg-surface text-muted-foreground",
@@ -187,7 +190,7 @@ export function ProxyItemChip({
 						<Route aria-hidden className="size-3.5 shrink-0 text-info" />
 					)}
 					{icon}
-					<span className={cn("truncate", mode !== "direct" && "font-medium")} title={name}>
+					<span className={cn("truncate", mode !== "direct" && "font-medium")}>
 						{name}
 					</span>
 				</span>

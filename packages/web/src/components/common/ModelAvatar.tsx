@@ -26,7 +26,7 @@ import mimo from "@lobehub/icons-static-svg/icons/xiaomimimo.svg?raw";
 import yi from "@lobehub/icons-static-svg/icons/yi-color.svg?raw";
 import zhipu from "@lobehub/icons-static-svg/icons/zhipu-color.svg?raw";
 import { Bot } from "lucide-react";
-import { modelProvider } from "../../lib/models";
+import { modelProvider, parseModelSpec } from "../../lib/models";
 import { cn } from "../../lib/utils";
 
 /*
@@ -66,6 +66,8 @@ const BY_PROVIDER: Record<string, Mark> = {
 	openai: openai,
 	"openai-codex": openai,
 	google: google,
+	"google-ai-ultra": gemini,
+	meta: meta,
 	deepseek: deepseek,
 	xai: xai,
 	mistral: mistral,
@@ -80,8 +82,9 @@ const BY_PROVIDER: Record<string, Mark> = {
 };
 
 function markOf(model: string): Mark | undefined {
-	const name = model.slice(model.lastIndexOf("/") + 1).toLowerCase();
-	const provider = modelProvider(model);
+	const { id } = parseModelSpec(model);
+	const name = id.slice(id.lastIndexOf("/") + 1).toLowerCase();
+	const provider = modelProvider(id);
 	return BY_MODEL.find(([re]) => re.test(name))?.[1] ?? BY_PROVIDER[provider] ?? BY_PROVIDER[provider.split("-")[0]!];
 }
 

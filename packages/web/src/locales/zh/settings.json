@@ -161,11 +161,14 @@
 	"models": {
 		"title": "模型",
 		"thinkingLevel": {
+			"default": "默认",
 			"off": "关闭",
 			"minimal": "最少",
 			"low": "低",
 			"medium": "中",
-			"high": "高"
+			"high": "高",
+			"xhigh": "超高",
+			"max": "最高"
 		},
 		"role": {
 			"chat": "对话",
@@ -201,7 +204,7 @@
 		"descriptionShort": "哪个模型做哪类工作。每个列表按顺序尝试：一个无法回答时用下一个。",
 		"notAvailable": "现在不可用",
 		"reasoning": "推理强度",
-		"reasoningHelp": "推理模型回答前思考多久。越高越慢，也越贵。",
+		"reasoningFor": "{{name}} 的推理强度",
 		"translatorHelpShort": "负责写出字幕翻译的每一行。搜索和下载字幕不需要它。",
 		"testRole": "测试一个角色",
 		"testRoleHelp": "通过你选的角色问一个简短问题：回答、回答的模型和用时。",

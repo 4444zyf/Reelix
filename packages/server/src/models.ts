@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, TranslationPaused, errorMessage, modelProxy, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
+import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, type ThinkingLevel, TranslationPaused, errorMessage, modelProxy, parseModelSpec, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
 
 /** The part of pi's model runtime the router uses (tests pass a fake). */
 export type RuntimeLike = {
@@ -40,7 +40,7 @@ const ACTION: Record<FailureClass, FailureAction> = { signed_out: "reconnect", t
 
 // What providers and gateways say, by class. A quota per minute is a rate limit, not a budget.
 const PER_SHORT_TIME = /per[ _-]?(?:minute|second|min|sec)\b|\b[rt]pm\b|\b[rt]ps\b/i;
-const BUDGET = /insufficient[_ ]quota|exceeded your current quota|quota[_ ]exceeded|out of budget|budget|spending limit|usage limit|billing|credit balance|insufficient (?:balance|credits?|funds)|payment required|\b402\b|limit (?:has been )?reached/i;
+const BUDGET = /insufficient[_ ]quota|exceeded your current quota|quota[_ ]exceeded|out of budget|budget|spending limit|usage limit|billing|credit balance|insufficient (?:balance|credits?|funds)|payment required|\b402\b|limit (?:has been )?reached|allowance (?:has been )?reached|reached (?:your (?:monthly|daily|weekly)|today's)[^.]{0,40}?(?:allowance|limit)/i;
 const RATE = /rate[_ .-]?limit|too many requests|\b429\b|throttl|overloaded|resource[_ ]?exhausted|server_busy|at capacity/i;
 const IMAGES = /(?:does not|doesn't|do not|cannot|can't) (?:support|accept|read|process) (?:images?|vision)|images? (?:input )?(?:is |are )?not supported|image[_ ]?(?:input|url|content)[^.]*(?:not supported|unsupported)|image(?:_url| input)s? (?:is|are) only supported|vision is not supported/i;
 const CONTEXT = /context[_ ](?:length|window)|maximum context|context size|prompt (?:is )?too long|too many tokens|token limit exceeded|input (?:is )?too long|request_too_large|range of input length|longer than the model'?s context|\b413\b/i;
@@ -73,12 +73,12 @@ function untilFrom(text: string, now: number): string | undefined {
 		const t = Date.parse(at[1]!);
 		if (!Number.isNaN(t)) return new Date(t).toISOString();
 	}
-	const rel = /(?:try again|retry|retry-after|resets?|wait)\D{0,20}?((?:\d+(?:\.\d+)?\s*(?:ms|hours?|h|minutes?|mins?|m|seconds?|secs?|s)\b\s*)+)/i.exec(text);
+	const rel = /(?:try again|retry|retry-after|resets?|wait)\D{0,20}?((?:\d+(?:\.\d+)?\s*(?:ms|days?|d|hours?|h|minutes?|mins?|m|seconds?|secs?|s)\b\s*)+)/i.exec(text);
 	if (!rel) return undefined;
 	let ms = 0;
-	for (const [, n, unit] of rel[1]!.matchAll(/(\d+(?:\.\d+)?)\s*(ms|hours?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi)) {
+	for (const [, n, unit] of rel[1]!.matchAll(/(\d+(?:\.\d+)?)\s*(ms|days?|d|hours?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi)) {
 		const u = unit!.toLowerCase();
-		ms += Number(n) * (u === "ms" ? 1 : u.startsWith("h") ? 3_600_000 : u.startsWith("m") ? 60_000 : 1000);
+		ms += Number(n) * (u === "ms" ? 1 : u.startsWith("d") ? 86_400_000 : u.startsWith("h") ? 3_600_000 : u.startsWith("m") ? 60_000 : 1000);
 	}
 	return ms > 0 ? new Date(now + ms).toISOString() : undefined;
 }
@@ -124,7 +124,8 @@ export class ModelRouter {
 	}
 
 	resolve(spec: string): any {
-		const [provider, ...rest] = spec.split("/");
+		const { id } = parseModelSpec(spec);
+		const [provider, ...rest] = id.split("/");
 		return this.runtime()?.getModel(provider!, rest.join("/"));
 	}
 
@@ -158,10 +159,10 @@ export class ModelRouter {
 	 * The model a new agent conversation uses: the first one in the role's list that pi knows and
 	 * that has not just failed. Undefined when the role has no list (pi's default model).
 	 */
-	pick(role: ModelRole): { spec: string; model: any } | undefined {
+	pick(role: ModelRole): { spec: string; model: any; thinking?: ThinkingLevel } | undefined {
 		const specs = this.specs(role);
 		if (!specs.length) return undefined;
-		const known = specs.map((spec) => ({ spec, model: this.resolve(spec) })).filter((x) => x.model);
+		const known = specs.map((spec) => ({ spec, model: this.resolve(spec), thinking: parseModelSpec(spec).thinking })).filter((x) => x.model);
 		if (!known.length) throw new Error(`None of the models set for "${role}" is known to pi: ${specs.join(", ")}. Check Settings → Models.`);
 		return known.find((x) => !this.isResting(x.spec)) ?? known[0];
 	}
@@ -176,11 +177,11 @@ export class ModelRouter {
 		const signal = o.signal;
 		const rt = this.runtime();
 		if (!rt) throw new ModelsUnavailable("The model runtime is not available.", []);
-		let candidates = this.specs(role).map((spec) => ({ spec, model: this.resolve(spec) }));
+		let candidates = this.specs(role).map((spec) => ({ spec, model: this.resolve(spec), thinking: parseModelSpec(spec).thinking }));
 		if (!candidates.length) {
 			const d = rt.getAvailableSnapshot?.()[0];
 			if (!d) throw new ModelsUnavailable(`No model is set for "${role}" and pi has no default. Set one under Settings → Models.`, [{ class: "signed_out", action: "reconnect", message: "no model provider is signed in" }]);
-			candidates = [{ spec: `${d.provider}/${d.id}`, model: d }];
+			candidates = [{ spec: `${d.provider}/${d.id}`, model: d, thinking: undefined }];
 		}
 		const errors: string[] = [];
 		const failures: ModelFailure[] = [];
@@ -201,7 +202,7 @@ export class ModelRouter {
 			a.count++;
 			this.active.set(c.spec, a);
 			try {
-				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] }, { signal: both });
+				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] }, { signal: both, ...(c.thinking && c.thinking !== "off" ? { reasoning: c.thinking } : {}) });
 				if (timer.aborted && !signal?.aborted) throw new Error(`no answer within ${limitS} s (a reasoning model may need its thinking switched off for this role)`);
 				const text = (m?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("");
 				if (m?.stopReason === "error" || m?.stopReason === "aborted" || !text.trim()) throw new Error(m?.errorMessage || `no answer (${m?.stopReason ?? "empty"})`);

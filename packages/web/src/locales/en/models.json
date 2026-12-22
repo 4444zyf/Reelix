@@ -73,7 +73,7 @@
 		"saveContinue": "Save and continue",
 		"loginTitle": "Connect {{name}}",
 		"openSignIn": "Open the sign-in page",
-		"afterSignIn": "Sign in there; if it shows a code, paste it below.",
+		"afterSignIn": "Sign in there; if it does not finish on its own, paste the code or final URL below.",
 		"deviceCode": "Enter this code on the page below:",
 		"continue": "Continue",
 		"keyStays": "The key goes straight to this NAS; the assistant never sees it.",
@@ -104,7 +104,7 @@
 			"gateway": "Gateway or local"
 		},
 		"kindHelp": {
-			"account": "A plan you already pay for. You sign in in your browser and paste the code back.",
+			"account": "A plan you already pay for. Sign in in your browser, and paste the code or final URL back if needed.",
 			"key": "Pay as you go. Paste a key from the provider's website; it stays on this NAS.",
 			"gateway": "One address that reaches many models, or a model server you run yourself."
 		},

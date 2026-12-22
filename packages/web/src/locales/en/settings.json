@@ -180,11 +180,14 @@
 	"models": {
 		"title": "Models",
 		"thinkingLevel": {
+			"default": "Default",
 			"off": "Off",
 			"minimal": "Minimal",
 			"low": "Low",
 			"medium": "Medium",
-			"high": "High"
+			"high": "High",
+			"xhigh": "Extra high",
+			"max": "Max"
 		},
 		"role": {
 			"chat": "Chat",
@@ -221,7 +224,7 @@
 		"descriptionShort": "Which model does which work. Each list is tried in order: when one cannot answer, the next is used.",
 		"notAvailable": "not available now",
 		"reasoning": "Reasoning effort",
-		"reasoningHelp": "How long a reasoning model thinks before it answers. Higher is slower and costs more.",
+		"reasoningFor": "Reasoning effort for {{name}}",
 		"translatorHelpShort": "Writes the lines of a subtitle translation. Searching and downloading subtitles work without it.",
 		"testRole": "Test a role",
 		"testRoleHelp": "One short question through the role you choose: the answer, the model that gave it, and how long it took.",

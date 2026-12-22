@@ -74,7 +74,7 @@
 		"saveContinue": "Enregistrer et continuer",
 		"loginTitle": "Connecter {{name}}",
 		"openSignIn": "Ouvrir la page de connexion",
-		"afterSignIn": "Connectez-vous là-bas ; si elle affiche un code, collez-le ci-dessous.",
+		"afterSignIn": "Connectez-vous là-bas ; si cela ne se termine pas tout seul, collez le code ou l'adresse finale ci-dessous.",
 		"deviceCode": "Saisissez ce code sur la page ci-dessous :",
 		"continue": "Continuer",
 		"keyStays": "La clé va directement sur ce NAS ; l'assistant ne la voit jamais.",
@@ -106,7 +106,7 @@
 			"gateway": "Passerelle ou local"
 		},
 		"kindHelp": {
-			"account": "Un abonnement que vous payez déjà. Vous vous connectez dans votre navigateur et recollez le code ici.",
+			"account": "Un abonnement que vous payez déjà. Connectez-vous dans votre navigateur, puis collez le code ou l'adresse finale si nécessaire.",
 			"key": "Paiement à l’usage. Collez une clé du site du fournisseur ; elle reste sur ce NAS.",
 			"gateway": "Une adresse qui donne accès à de nombreux modèles, ou un serveur de modèles que vous faites tourner."
 		},
