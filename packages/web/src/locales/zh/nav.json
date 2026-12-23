@@ -45,45 +45,9 @@
 	"breadcrumb": "导航路径",
 	"backTo": "返回{{page}}",
 	"pluginSettings": "{{name}} 的设置",
-	"sceneFinder": {
+	"screenOpen": {
 		"titleUnavailable": "找不到这部作品",
 		"draftAppended": "已追加到未发送的聊天草稿",
-		"play": "播放",
-		"upload": {
-			"title": "上传图片",
-			"description": "最多选择四张 JPEG、PNG、WebP 或 GIF 图片，每张不超过 8 MB。",
-			"dropPaste": "将图片拖到此处，或从剪贴板粘贴。",
-			"choose": "选择图片",
-			"submit": "上传",
-			"tooMany": "最多选择四张图片。",
-			"invalidFile": "{{name}} 必须是受支持的图片，大小须在 1 字节到 8 MB 之间。",
-			"remove": "移除 {{name}}",
-			"failed": "无法上传图片。"
-		},
-		"playbook": {
-			"evidence": "证据",
-			"evidenceDeleted": "已删除",
-			"noEvidence": "未引用证据。",
-			"title": "场景查找策略手册",
-			"proposals": "待审提案",
-			"current": "当前手册",
-			"history": "快照历史",
-			"proposal": "提案",
-			"approve": "批准",
-			"editApprove": "编辑并批准",
-			"cancelEdit": "放弃编辑",
-			"reject": "拒绝",
-			"noProposals": "没有待审提案。",
-			"save": "保存手册",
-			"version": "版本 {{version}}",
-			"rollback": "回滚",
-			"noHistory": "暂无已保存的快照。",
-			"content": "Markdown",
-			"counter": "{{chars}} 字符 · {{bytes}} / {{byteLimit}} 字节 · {{rules}} / {{ruleLimit}} 条规则",
-			"before": "当前文本",
-			"after": "提议文本",
-			"proposalDiff": "提案改动",
-			"staleProposal": "手册已更新。请选择“编辑并批准”，将提案改动应用到当前文本。"
-		}
+		"play": "播放"
 	}
 }

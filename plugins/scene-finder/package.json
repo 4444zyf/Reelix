@@ -20,12 +20,6 @@
 		"category": "assistant",
 		"entry": "./src/index.ts",
 		"runtime": "in-process",
-		"screen": {
-			"entry": "./screen/index.html",
-			"title": "Scene finder",
-			"icon": "sparkles",
-			"kit": 1
-		},
 		"settings": "./settings.schema.json",
 		"optional": false,
 		"describe": "external search {external_search}; trace.moe {enable_trace_moe} (key {secret:trace_moe_key}); AnimeTrace {enable_animetrace}",

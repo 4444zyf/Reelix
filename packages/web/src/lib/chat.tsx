@@ -321,8 +321,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const [newModelSpec, setNewModelSpec] = useState<string | undefined>(undefined);
 	const newModelSpecRef = useRef(newModelSpec);
-	const [updatingModel, setUpdatingModel] = useState(false);
-	const updatingModelRef = useRef(false);
+	const [pendingModelSpecs, setPendingModelSpecs] = useState<Record<string, string | null>>({});
+	const desiredModelSpec = useRef(new Map<string, string | null>());
+	const modelPatchLoops = useRef(new Map<string, Promise<void>>());
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
 	const [buckets, setBuckets] = useState(() => new Map<string, AttachmentBucket>());
 	const currentBuckets = useRef(buckets);
@@ -361,7 +362,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, [activeId, load]);
 
 	const thread = activeId ? store[activeId] : undefined;
-	const modelSpec = activeId ? thread?.row?.model_spec ?? undefined : newModelSpec;
+	const modelSpec = activeId
+		? (Object.hasOwn(pendingModelSpecs, activeId)
+			? (pendingModelSpecs[activeId] ?? undefined)
+			: (thread?.row?.model_spec ?? undefined))
+		: newModelSpec;
+	const updatingModel = Boolean(activeId && Object.hasOwn(pendingModelSpecs, activeId));
 	const opens = useRef(0);
 
 	useEventStream({
@@ -446,7 +452,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const takeAttachments = useCallback((originKey: string): DraftAttachments | undefined => {
-		if (originKey !== (activeRef.current ?? "new") || sendingRef.current || updatingModelRef.current) return;
+		if (originKey !== (activeRef.current ?? "new") || sendingRef.current || modelPatchLoops.current.has(originKey)) return;
 		const { images, files, uploading } = currentBuckets.current.get(originKey) ?? EMPTY_ATTACHMENTS;
 		if (uploading) return;
 		const attachments = { images, files };
@@ -534,25 +540,53 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const setModelSpec = useCallback(async (spec: string | null) => {
-		if (updatingModelRef.current) return;
-		if (!activeId) {
-			newModelSpecRef.current = spec || undefined;
+		const id = activeRef.current;
+		const normalized = spec || null;
+		if (!id) {
+			newModelSpecRef.current = normalized ?? undefined;
 			setNewModelSpec(newModelSpecRef.current);
 			return;
 		}
-		updatingModelRef.current = true;
-		setUpdatingModel(true);
-		try {
-			const updated = await endpoints.patchThread(activeId, { model_spec: spec });
-			dispatch({ type: "patch", id: activeId, patch: { row: updated } });
-			void qc.invalidateQueries({ queryKey: ["threads"] });
-		} catch (e) {
-			toast({ title: i18n.t("chat:notices.modelChangeFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
-		} finally {
-			updatingModelRef.current = false;
-			setUpdatingModel(false);
-		}
-	}, [activeId, qc]);
+		desiredModelSpec.current.set(id, normalized);
+		setPendingModelSpecs((prev) => (Object.hasOwn(prev, id) && prev[id] === normalized ? prev : { ...prev, [id]: normalized }));
+		const existing = modelPatchLoops.current.get(id);
+		if (existing) return existing;
+		let loop!: Promise<void>;
+		loop = (async () => {
+			let changed = false;
+			try {
+				while (desiredModelSpec.current.has(id)) {
+					const nextSpec = desiredModelSpec.current.get(id)!;
+					try {
+						const updated = await endpoints.patchThread(id, { model_spec: nextSpec });
+						dispatch({ type: "patch", id, patch: { row: updated } });
+						changed = true;
+						if (desiredModelSpec.current.get(id) === nextSpec) {
+							desiredModelSpec.current.delete(id);
+							break;
+						}
+					} catch (e) {
+						if (desiredModelSpec.current.get(id) === nextSpec) {
+							toast({ title: i18n.t("chat:notices.modelChangeFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+							desiredModelSpec.current.delete(id);
+							break;
+						}
+					}
+				}
+			} finally {
+				if (modelPatchLoops.current.get(id) === loop) modelPatchLoops.current.delete(id);
+				setPendingModelSpecs((prev) => {
+					if (!Object.hasOwn(prev, id)) return prev;
+					const next = { ...prev };
+					delete next[id];
+					return next;
+				});
+				if (changed) void qc.invalidateQueries({ queryKey: ["threads"] });
+			}
+		})();
+		modelPatchLoops.current.set(id, loop);
+		return loop;
+	}, [qc]);
 
 	const ensureThread = useCallback(async (): Promise<string> => {
 		const cur = activeRef.current;
@@ -574,7 +608,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 			const keyBefore = activeRef.current ?? "new";
 			let targetId: string | undefined;
 			const body = text.trim();
-			if (sendingRef.current || updatingModelRef.current || (!body && !images.length && !files.length)) return { ok: false };
+			if (sendingRef.current || modelPatchLoops.current.has(keyBefore) || (!body && !images.length && !files.length)) return { ok: false };
 			const pending = storeRef.current[keyBefore]?.pending;
 			// Words from the microphone never answer a question, even after a look (docs/voice.md §6.3).
 			if (pending && dictated.current.has(keyBefore)) {

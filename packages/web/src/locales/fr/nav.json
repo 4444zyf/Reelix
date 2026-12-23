@@ -45,45 +45,9 @@
 	"breadcrumb": "Fil d’Ariane",
 	"backTo": "Retour à {{page}}",
 	"pluginSettings": "Réglages de {{name}}",
-	"sceneFinder": {
+	"screenOpen": {
 		"titleUnavailable": "Titre indisponible",
 		"draftAppended": "Ajouté à votre brouillon de discussion",
-		"play": "Lire",
-		"upload": {
-			"title": "Importer une image",
-			"description": "Choisissez jusqu’à quatre images JPEG, PNG, WebP ou GIF de 8 Mo chacune au maximum.",
-			"dropPaste": "Déposez des images ici ou collez-les depuis le presse-papiers.",
-			"choose": "Choisir des images",
-			"submit": "Importer",
-			"tooMany": "Choisissez jusqu’à quatre images.",
-			"invalidFile": "Le fichier {{name}} doit être une image prise en charge, de 1 octet à 8 Mo.",
-			"remove": "Retirer {{name}}",
-			"failed": "Impossible d’importer l’image."
-		},
-		"playbook": {
-			"evidence": "Éléments de preuve",
-			"evidenceDeleted": "Supprimé",
-			"noEvidence": "Aucun élément de preuve cité.",
-			"title": "Guide de recherche de scènes",
-			"proposals": "Propositions en attente",
-			"current": "Guide actuel",
-			"history": "Historique des versions",
-			"proposal": "Proposition",
-			"approve": "Approuver",
-			"editApprove": "Modifier et approuver",
-			"cancelEdit": "Annuler les modifications",
-			"reject": "Rejeter",
-			"noProposals": "Aucune proposition en attente.",
-			"save": "Enregistrer le guide",
-			"version": "Version {{version}}",
-			"rollback": "Restaurer",
-			"noHistory": "Aucune version enregistrée.",
-			"content": "Markdown",
-			"counter": "{{chars}} caractères · {{bytes}} / {{byteLimit}} octets · {{rules}} / {{ruleLimit}} règles",
-			"before": "Texte actuel",
-			"after": "Texte proposé",
-			"proposalDiff": "Modifications proposées",
-			"staleProposal": "Le guide a changé. Utilisez Modifier et approuver pour appliquer ces changements au texte actuel."
-		}
+		"play": "Lire"
 	}
 }

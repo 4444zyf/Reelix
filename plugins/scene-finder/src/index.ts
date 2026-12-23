@@ -271,9 +271,6 @@ export default definePlugin({
 		await recoverStore(rootDir);
 		const memory = new SceneMemoryManager(rootDir);
 		const searchCoordinator = new SearchCoordinator();
-		const notifyChanged = () => {
-			void ctx.screen.changed().catch(() => undefined);
-		};
 
 		await ctx.hook("agent.prompt@1", ({ session }) => {
 			if (session.kind === "job") return undefined;
@@ -481,7 +478,6 @@ export default definePlugin({
 					for (const orphanRunId of out.evictedOrphanRunIds) {
 						await ctx.media.deleteArtifacts({ runId: orphanRunId }).catch(() => undefined);
 					}
-					notifyChanged();
 					return { action: "record", ...out };
 				}
 
@@ -506,7 +502,6 @@ export default definePlugin({
 							signal: call.signal,
 						},
 					);
-					notifyChanged();
 					return { action: "feedback", ...out };
 				}
 
@@ -526,7 +521,6 @@ export default definePlugin({
 						},
 						call.signal,
 					);
-					notifyChanged();
 					return { action: "propose_rule", ...out };
 				}
 
@@ -691,7 +685,6 @@ export default definePlugin({
 					},
 					call.signal,
 				);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { summary?: string }) => o.summary ?? ctx.t("summary.done"),
@@ -718,14 +711,14 @@ export default definePlugin({
 					}),
 				),
 			toText: (o: { items: { id: string; effectiveBest?: { title: string }; best?: { title: string }; feedback: string }[]; total: number }) => {
-				const unmatched = ctx.t("screen.identify.unmatched");
+				const unmatched = ctx.t("ops.unmatched");
 				return [
 					ctx.t("ops.history_header", { total: o.total }),
 					...o.items.map((r) =>
 						ctx.t("ops.history_item", {
 							id: r.id,
 							title: r.effectiveBest?.title ?? (r.feedback === "wrong" ? unmatched : (r.best?.title ?? unmatched)),
-							feedback: ctx.t(`screen.feedback.${r.feedback}`),
+							feedback: ctx.t(`ops.feedback_${r.feedback}`),
 						}),
 					),
 				].join("\n");
@@ -771,11 +764,11 @@ export default definePlugin({
 				};
 			},
 			toText: (o: { id: string; effectiveBest?: { title: string }; best?: { title: string }; feedback: string; ephemeral: boolean }) => {
-				const unmatched = ctx.t("screen.identify.unmatched");
+				const unmatched = ctx.t("ops.unmatched");
 				return ctx.t("ops.history_get", {
 					id: o.id,
 					title: o.effectiveBest?.title ?? (o.feedback === "wrong" ? unmatched : (o.best?.title ?? unmatched)),
-					feedback: ctx.t(`screen.feedback.${o.feedback}`),
+					feedback: ctx.t(`ops.feedback_${o.feedback}`),
 					ephemeral: o.ephemeral ? ctx.t("ops.tag_ephemeral") : "",
 				});
 			},
@@ -791,7 +784,6 @@ export default definePlugin({
 				if (out.orphanRunId) {
 					await ctx.media.deleteArtifacts({ runId: out.orphanRunId });
 				}
-				notifyChanged();
 				return { deleted: out.deleted, evidenceMarked: out.evidenceMarked };
 			},
 			toText: (o: { deleted: boolean; evidenceMarked: number }) =>
@@ -859,13 +851,11 @@ export default definePlugin({
 						throw new OperationError("invalid_input", "pin requires id and pinned.");
 					}
 					const out = await memory.setPinned(input.id, input.pinned, settings.history_limit, call.signal);
-					notifyChanged();
 					return out;
 				}
 				if (input.kind === "preset") {
 					if (!input.preset) throw new OperationError("invalid_input", "preset requires preset object.");
 					const out = await memory.upsertMemory({ kind: "preset", preset: toPreset(input.preset) }, call.signal);
-					notifyChanged();
 					return out;
 				}
 				if (!input.actualTitle) throw new OperationError("invalid_input", "correction requires actualTitle.");
@@ -884,7 +874,6 @@ export default definePlugin({
 					},
 					call.signal,
 				);
-				notifyChanged();
 				return out;
 			},
 			toText: () => ctx.t("ops.memory_saved"),
@@ -900,7 +889,6 @@ export default definePlugin({
 			}),
 			async run({ kind, id }, call) {
 				const out = await memory.deleteMemory(kind, id, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { deleted: boolean }) => (o.deleted ? ctx.t("ops.memory_deleted") : ctx.t("ops.not_found")),
@@ -944,7 +932,6 @@ export default definePlugin({
 			preview: ({ proposalId }) => previewProposalApply(rootDir, proposalId),
 			async run(input, call) {
 				const out = await applyProposal(rootDir, input, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { version: number; repeated: boolean; proposal: { id: string; title: string } }) =>
@@ -966,7 +953,6 @@ export default definePlugin({
 			}),
 			async run(input, call) {
 				const out = await applyProposal(rootDir, input, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { version: number; proposal: { id: string } }) =>
@@ -983,7 +969,6 @@ export default definePlugin({
 			}),
 			async run({ proposalId, reason }, call) {
 				const out = await rejectProposal(rootDir, proposalId, reason, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { proposal: { id: string } }) => ctx.t("ops.playbook_rejected", { id: o.proposal.id }),
@@ -999,7 +984,6 @@ export default definePlugin({
 			}),
 			async run({ content, baseVersion }, call) {
 				const out = await editPlaybook(rootDir, content, baseVersion, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { version: number; rulesCount: number; bytes: number }) =>
@@ -1016,7 +1000,6 @@ export default definePlugin({
 			}),
 			async run({ version, baseVersion }, call) {
 				const out = await rollbackPlaybook(rootDir, version, baseVersion, call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { version: number; rulesCount: number }) =>
@@ -1034,7 +1017,6 @@ export default definePlugin({
 				const out = await clearCache(rootDir, call.signal);
 				const artifacts = await ctx.media.deleteArtifacts();
 				memory.clearArtifactReferences();
-				notifyChanged();
 				return { clearedEntries: out.clearedEntries, deletedArtifacts: artifacts.deleted };
 			},
 			toText: (o: { clearedEntries: number; deletedArtifacts?: number }) =>
@@ -1048,7 +1030,6 @@ export default definePlugin({
 			input: Type.Object({}),
 			async run(_input, call) {
 				const out = await memory.resetStats(call.signal);
-				notifyChanged();
 				return out;
 			},
 			toText: (o: { clearedBuckets: number }) => ctx.t("ops.stats_reset", { buckets: o.clearedBuckets }),
