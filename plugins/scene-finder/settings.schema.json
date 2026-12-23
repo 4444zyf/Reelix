@@ -64,7 +64,8 @@
 					"const": "background"
 				}
 			],
-			"default": "chat"
+			"default": "chat",
+			"x-reelix-advanced": true
 		},
 		"online_subtitle_lookup": {
 			"type": "boolean",

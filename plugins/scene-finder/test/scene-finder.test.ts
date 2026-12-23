@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { LANGUAGES, doctor, runOperation } from "@reelix/core";
 import { OperationError } from "@reelix/plugin";
 import { checkPluginFolder, settingsCopy, startPlugins } from "@reelix/plugin-testing";
@@ -14,7 +13,6 @@ import { createApproval } from "../../../packages/core/src/approvals.ts";
 import { insertTitle, tempApp } from "../../../packages/core/test/helpers.ts";
 import { readArtifact, saveChatAttachment } from "../../../packages/server/src/media.ts";
 import { readManifest } from "../../../packages/server/src/plugins/manifest.ts";
-import { screenDocument } from "../../../packages/server/src/plugins/screen.ts";
 import { syncAnimeMappings } from "../src/anime-map.ts";
 import { alignCandidateWithReelix, enforceProvenance, fuseCandidates, matchSubtitlesForCandidate } from "../src/grounding.ts";
 import { runIdentify } from "../src/identify.ts";
@@ -509,69 +507,27 @@ test("offline AniList->TMDB mapping sync respects external_search and seam schem
 	}
 });
 
-test("standalone screen manifest, CSP compilation, safety checks, size budget, and locale keys", () => {
+test("manifest omits standalone screen and all four locale files stay in sync", () => {
 	const manifest = readManifest(PLUGIN_DIR, new Set(), true);
-	assert.deepEqual(manifest.screen, {
-		entry: "screen/index.html",
-		title: "Scene finder",
-		icon: "sparkles",
-		kit: 1,
-	});
-	assert.equal(manifest.screen?.place, undefined);
+	assert.equal(manifest.screen, undefined);
+	assert.equal(existsSync(join(PLUGIN_DIR, "screen")), false);
 
-	const en = JSON.parse(readFileSync(join(PLUGIN_DIR, "locales/en.json"), "utf8")) as {
-		screen: Record<string, unknown>;
-	};
-	const flatten = (o: Record<string, unknown>, prefix = ""): Record<string, string> => {
-		const out: Record<string, string> = {};
+	const flatten = (o: Record<string, unknown>, prefix = ""): string[] => {
+		const out: string[] = [];
 		for (const [k, v] of Object.entries(o)) {
 			const next = prefix ? `${prefix}.${k}` : k;
-			if (typeof v === "string") out[next] = v;
-			else if (v && typeof v === "object") Object.assign(out, flatten(v as Record<string, unknown>, next));
+			if (typeof v === "string") out.push(next);
+			else if (v && typeof v === "object") out.push(...flatten(v as Record<string, unknown>, next));
 		}
-		return out;
+		return out.sort();
 	};
-	const screenMessages = flatten(en.screen);
-	const html = screenDocument(PLUGIN_DIR, manifest.screen!, "en", { en: screenMessages });
-	assert.ok(Buffer.byteLength(html) < 1024 * 1024, `compiled screen exceeded 1 MB: ${Buffer.byteLength(html)}`);
-
-	const rawBytes =
-		Buffer.byteLength(readFileSync(join(PLUGIN_DIR, "screen/index.html"))) +
-		Buffer.byteLength(readFileSync(join(PLUGIN_DIR, "screen/screen.css"))) +
-		Buffer.byteLength(readFileSync(join(PLUGIN_DIR, "screen/screen.js")));
-	assert.ok(rawBytes < 64 * 1024, `raw screen assets should stay under 64 KB, got ${rawBytes}`);
-
-	const js = readFileSync(join(PLUGIN_DIR, "screen/screen.js"), "utf8");
-	assert.doesNotMatch(js, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/);
-	assert.doesNotMatch(js, /\bplaybook_(?:approve|reject|edit|rollback)\b/);
-	assert.doesNotMatch(js, /target\s*[:=]\s*["']_blank["']/);
-	assert.doesNotMatch(js, /h\(\s*["']form["']/);
-	assert.doesNotMatch(js, /\.length\s*&&/);
-
-	for (const id of [
-		"sf-upload-btn",
-		"sf-identify-btn",
-		"sf-notes",
-		"sf-canvas",
-		"sf-mirror",
-		"sf-rerun-btn",
-		"sf-confirm-btn",
-		"sf-correct-btn",
-		"sf-wrong-btn",
-		"sf-chat-btn",
-		"sf-title-btn",
-		"sf-play-btn",
-		"sf-tab-identify",
-		"sf-tab-memory",
-		"sf-manage-playbook-btn",
-		"sf-privacy-banner",
-	]) {
-		assert.ok(js.includes(`"${id}"`), `missing data-testid ${id}`);
-	}
-
-	for (const match of js.matchAll(/\bt\("([a-z0-9_.]+)"/g)) {
-		const key = match[1]!;
-		assert.ok(Object.hasOwn(screenMessages, key), `missing screen locale key: ${key}`);
+	const en = JSON.parse(readFileSync(join(PLUGIN_DIR, "locales/en.json"), "utf8")) as Record<string, unknown>;
+	assert.equal(Object.hasOwn(en, "screen"), false);
+	const enKeys = flatten(en);
+	for (const lang of ["zh", "fr", "ru"]) {
+		const data = JSON.parse(readFileSync(join(PLUGIN_DIR, `locales/${lang}.json`), "utf8")) as Record<string, unknown>;
+		assert.equal(Object.hasOwn(data, "screen"), false, `${lang}.json should not define screen keys`);
+		assert.deepEqual(flatten(data), enKeys, `${lang}.json keys drifted from en.json`);
 	}
 });
 
@@ -1685,7 +1641,7 @@ test("P1-3: input-bound completion cache, cache_clear invalidation, isolated sea
 	}
 });
 
-test("P1-4: recall/history toText, listHistory, and screen.js reflect effectiveBest and separate rejected matches", async () => {
+test("P1-4: recall/history toText and listHistory reflect effectiveBest and separate rejected matches", async () => {
 	const w = await createWorld({ settings: { external_search: true } });
 	try {
 		const idCorr = (
@@ -1755,105 +1711,6 @@ test("P1-4: recall/history toText, listHistory, and screen.js reflect effectiveB
 		assert.match(listed.text, /Corrected Masterpiece/);
 		assert.match(listed.text, /Unmatched/);
 		assert.doesNotMatch(listed.text, /Your Name\./);
-
-		// Execute screen.js in a minimal VM harness to test effectiveBest() and rootView() history card rendering.
-		class MockNode {
-			tagName: string;
-			props: Record<string, unknown> = {};
-			children: (MockNode | string)[] = [];
-			className = "";
-			textContent = "";
-			constructor(tagName: string) {
-				this.tagName = tagName;
-			}
-			setAttribute(k: string, v: string) {
-				this.props[k] = v;
-			}
-			addEventListener() {}
-			append(...nodes: (MockNode | string)[]) {
-				this.children.push(...nodes);
-			}
-			replaceChildren(...nodes: (MockNode | string)[]) {
-				this.children = nodes;
-			}
-		}
-		const enScreen = JSON.parse(readFileSync(join(PLUGIN_DIR, "locales/en.json"), "utf8")).screen as Record<string, unknown>;
-		const lookup = (key: string, vars: Record<string, unknown> = {}) => {
-			let cur: unknown = enScreen;
-			for (const part of key.replace(/^screen\./, "").split(".")) {
-				cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[part] : undefined;
-			}
-			return typeof cur === "string"
-				? cur.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""))
-				: key;
-		};
-		const pageEl = new MockNode("main");
-		const sandbox = {
-			Node: MockNode,
-			document: {
-				getElementById: () => pageEl,
-				createElement: (tag: string) => new MockNode(tag),
-				createTextNode: (text: string) => text,
-				body: new MockNode("body"),
-			},
-			reelix: {
-				path: "",
-				t: lookup,
-				format: { ago: () => "1m ago", number: (n: number) => String(n), bytes: (n: number) => `${n} B` },
-				run: async (op: string) => {
-					if (op === "status") return { output: { external_search: true } };
-					if (op === "history") {
-						return {
-							output: {
-								total: 2,
-								pinnedCount: 0,
-								maxPinned: 10,
-								items: [
-									{
-										id: "h_corr",
-										mediaType: "anime",
-										feedback: "corrected",
-										createdAt: "2026-12-22T00:00:00.000Z",
-										best: { title: "Stale Raw Title", confidence: "guess", season: 9, episode: 9 },
-										correctedTo: { title: "Corrected Fallback", season: 2, episode: 5 },
-									},
-									{
-										id: "h_wrong",
-										mediaType: "anime",
-										feedback: "wrong",
-										createdAt: "2026-12-22T00:00:00.000Z",
-										best: { title: "Rejected Stale Title", confidence: "confirmed", season: 3, episode: 4 },
-									},
-								],
-							},
-						};
-					}
-					return { output: {} };
-				},
-				go: () => {},
-				open: () => {},
-				setup: () => {},
-				actions: () => {},
-				onPath: () => {},
-				onChanged: () => {},
-				onContext: () => {},
-				onUploaded: () => {},
-			},
-		};
-		const screenSource = readFileSync(join(PLUGIN_DIR, "screen/screen.js"), "utf8");
-		runInNewContext(screenSource, sandbox);
-		await new Promise((r) => setTimeout(r, 20));
-		const textOf = (n: MockNode | string): string =>
-			typeof n === "string" ? n : n.children.map(textOf).join(" ");
-		const rendered = textOf(pageEl);
-		assert.match(rendered, /Corrected Fallback/);
-		assert.match(rendered, /S2E5/);
-		assert.match(rendered, /Confirmed/);
-		assert.match(rendered, /Unmatched/);
-		assert.doesNotMatch(rendered, /Stale Raw Title/);
-		assert.doesNotMatch(rendered, /Rejected Stale Title/);
-		assert.doesNotMatch(rendered, /S9E9/);
-		assert.doesNotMatch(rendered, /S3E4/);
 	} finally {
 		await w.close();
 	}

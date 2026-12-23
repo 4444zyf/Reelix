@@ -10,7 +10,7 @@ export const CONFIG_SCHEMA = Type.Object(
 		enable_google_vision: Type.Boolean({ default: false }),
 		enable_serpapi_lens: Type.Boolean({ default: false }),
 		enable_find_scene: Type.Boolean({ default: false }),
-		model_preference: Type.Union([Type.Literal("chat"), Type.Literal("background")], { default: "chat" }),
+		model_preference: Type.Union([Type.Literal("chat"), Type.Literal("background")], { default: "chat", [SETTINGS.advanced]: true }),
 		online_subtitle_lookup: Type.Boolean({ default: true }),
 		online_subtitle_max_packs: Type.Integer({ default: 2, minimum: 1, maximum: 3 }),
 		memory_auto_propose: Type.Boolean({ default: true }),

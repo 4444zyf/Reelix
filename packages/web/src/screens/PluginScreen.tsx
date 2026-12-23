@@ -6,7 +6,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Empty, ErrorState, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
 import { PlayCard } from "../components/media/PlayButton";
-import { SceneFinderSetup } from "../components/scene-finder/SceneFinderSetup";
 import { TrackerSites } from "../components/trackers/TrackerSites";
 import { Button } from "../components/ui/button";
 import { Sheet } from "../components/ui/sheet";
@@ -79,7 +78,7 @@ export type AroundFrame = { before?: ReactNode; after?: ReactNode; above?: React
  */
 export type OwnSetup = (props: { path: string; asked?: SetupAsked; changed: () => void; notifyUploaded: (attachment: UploadedAttachment) => void; children: (around: AroundFrame) => ReactNode }) => ReactNode;
 /** The built-in plugins whose set-up is on their page; every other plugin's is its card in Settings. */
-const OWN_SETUP: Record<string, OwnSetup> = { sites: TrackerSites, "scene-finder": SceneFinderSetup };
+const OWN_SETUP: Record<string, OwnSetup> = { sites: TrackerSites };
 
 /** "/hdsky.me/" and "hdsky.me" are the same page; "" is the screen's first page. */
 const tidy = (p: string) => p.replace(/^\/+|\/+$/g, "");
@@ -138,13 +137,13 @@ function PluginPage({ id, rest }: { id: string; rest: string }) {
 					const found = await endpoints.titleShow(target.id);
 					if (found.title?.id !== target.id) throw new Error();
 				} catch {
-					if (active() && lastOpen.current === now) toast({ title: t("sceneFinder.titleUnavailable") });
+					if (active() && lastOpen.current === now) toast({ title: t("screenOpen.titleUnavailable") });
 					return;
 				}
 				if (active() && lastOpen.current === now) navigate("/library/" + encodeURIComponent(target.id));
 				break;
 			case "chat":
-				if (chat.draft) toast({ title: t("sceneFinder.draftAppended") });
+				if (chat.draft) toast({ title: t("screenOpen.draftAppended") });
 				chat.setDraft((draft) => draft ? `${draft}\n\n${target.draft}` : target.draft);
 				navigate("/chat");
 				break;
@@ -387,7 +386,7 @@ function PlaySheet({ request: { titleId, season, episode }, close }: { request: 
 		retry: false,
 	});
 	return (
-		<Sheet open onOpenChange={(open) => !open && close()} title={t("sceneFinder.play")} className="max-w-lg">
+		<Sheet open onOpenChange={(open) => !open && close()} title={t("screenOpen.play")} className="max-w-lg">
 			{target.isPending ? <Spinner /> : target.isError ? (
 				<ErrorState error={target.error} onRetry={() => target.refetch()} />
 			) : (
