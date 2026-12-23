@@ -1,16 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import { FileText, FileUp, Paperclip, Send, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { endpoints } from "../../lib/api";
 import { useChat } from "../../lib/chat";
-import { THINKING_LEVELS, type ThinkingLevel, formatModelSpec, modelDisplayName, parseModelSpec } from "../../lib/models";
 import { cn, formatBytes } from "../../lib/utils";
-import { ModelAvatar } from "../common/ModelAvatar";
 import { Spinner } from "../common/States";
-import { useModelFacts, useProviderNames } from "../settings/modelFacts";
 import { Button } from "../ui/button";
-import { Select } from "../ui/select";
+import { ChatModelPicker, useChatModelState } from "./ChatModelPicker";
 import { MicButton, RecordingBar, useMic } from "./Mic";
 
 /** Shared by the composer and the drop zone around the conversation. */
@@ -67,76 +62,10 @@ export function DropZone({ attachments, children, className }: { attachments: At
 	);
 }
 
-function ChatModelBar() {
-	const { t } = useTranslation("chat");
-	const { t: tSettings } = useTranslation("settings");
-	const { activeId, thread, modelSpec, setModelSpec, sending, updatingModel } = useChat();
-	const { data: status } = useQuery({ queryKey: ["status"], queryFn: endpoints.status, staleTime: 30_000 });
-	const providerName = useProviderNames();
-	const facts = useModelFacts();
-	const raw = status?.model.roles.chat?.own?.length ? status.model.roles.chat.own : (status?.model.roles.chat?.uses ?? []);
-	const candidates = new Map<string, { id: string; defaultThinking?: ThinkingLevel }>();
-	for (const spec of raw) {
-		const { id, thinking } = parseModelSpec(spec);
-		if (status?.models.includes(id) && !candidates.has(id)) candidates.set(id, { id, defaultThinking: thinking });
-	}
-	const first = candidates.values().next().value;
-	if (!first) return null;
-
-	const saved = modelSpec ? parseModelSpec(modelSpec) : undefined;
-	const { id: selectedId, thinking: selectedThinking } = saved && candidates.has(saved.id) ? saved : { id: first.id, thinking: first.defaultThinking };
-	const restingIds = new Set([...(status?.model.roles.chat?.resting ?? []), ...(status?.model.rests.map((r) => r.model) ?? [])].map((m) => parseModelSpec(m).id));
-	const isResting = restingIds.has(selectedId);
-	const fallback = isResting ? Array.from(candidates.values()).find((c) => !restingIds.has(c.id)) : undefined;
-	const info = facts(selectedId);
-	const supported = info?.thinkingLevels;
-	const showThinking = (supported && supported.length > 1) || !!selectedThinking;
-	const baseLevels = supported && supported.length > 1 ? supported : selectedThinking ? (info && !info.reasoning ? [selectedThinking] : [...THINKING_LEVELS]) : [];
-	const levels = selectedThinking && !baseLevels.includes(selectedThinking) ? [...baseLevels, selectedThinking] : baseLevels;
-	const disabled = thread?.running || sending || updatingModel || (!!activeId && thread?.row?.kind !== "chat");
-	const changeModel = (id: string) => {
-		const next = candidates.get(id);
-		if (!next) return;
-		const nextSupported = facts(id)?.thinkingLevels;
-		const thinking = next.defaultThinking;
-		void setModelSpec(formatModelSpec(id, thinking && (!nextSupported || nextSupported.includes(thinking)) ? thinking : undefined));
-	};
-
-	return (
-		<div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-1.5">
-			<div className="flex min-w-0 max-w-full items-center gap-1.5">
-				<ModelAvatar model={selectedId} className="size-4 shrink-0" />
-				<Select
-					value={selectedId}
-					onValueChange={changeModel}
-					options={Array.from(candidates.values(), (c) => ({ value: c.id, label: modelDisplayName(c.id, providerName) }))}
-					aria-label={t("composer.model")}
-					className="h-7 w-auto min-w-0 max-w-[min(100%,18rem)] text-xs [&>select]:h-full [&>select]:truncate [&>select]:text-xs"
-					disabled={disabled}
-				/>
-			</div>
-			{showThinking && (
-				<Select
-					value={selectedThinking ?? ""}
-					onValueChange={(v) => void setModelSpec(formatModelSpec(selectedId, (v || undefined) as ThinkingLevel | undefined))}
-					options={[{ value: "", label: tSettings("models.thinkingLevel.default") }, ...levels.map((l) => ({ value: l, label: tSettings(`models.thinkingLevel.${l}`) }))]}
-					aria-label={t("composer.thinking")}
-					className="h-7 w-auto min-w-24 max-w-full text-xs [&>select]:h-full [&>select]:truncate [&>select]:text-xs"
-					disabled={disabled}
-				/>
-			)}
-			{isResting && (
-				<span className="min-w-0 max-w-full wrap-anywhere text-[11px] text-warning">
-					{fallback && fallback.id !== selectedId ? t("composer.modelRestingFallback", { fallback: modelDisplayName(fallback.id, providerName) }) : t("composer.modelResting")}
-				</span>
-			)}
-		</div>
-	);
-}
-
 export function Composer({ attachments, compact }: { attachments: Attachments; compact?: boolean }) {
 	const { t } = useTranslation("chat");
 	const { draftKey, draft, setDraft, takeAttachments, releaseAttachments, restoreAttachments, dictate, send, sending, thread, abort, updatingModel } = useChat();
+	const modelPicker = useChatModelState();
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [stopping, setStopping] = useState(false);
@@ -200,7 +129,7 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 	};
 
 	return (
-		<div className="raised rounded-[min(var(--radius-control),1.75rem)] p-2 pl-3 focus-within:ring-2 focus-within:ring-ring">
+		<div className="raised min-w-0 rounded-[min(var(--radius-control),1.75rem)] p-2 pl-3 focus-within:ring-2 focus-within:ring-ring">
 			{(images.length > 0 || files.length > 0 || uploading > 0) && (
 				<div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 px-1">
 					{images.map((img, i) => (
@@ -228,7 +157,22 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 					)}
 				</div>
 			)}
-			<div className="flex items-end gap-1">
+			{mic.active ? (
+				<RecordingBar mic={mic} />
+			) : (
+				<textarea
+					ref={ref}
+					rows={1}
+					value={draft}
+					onChange={(e) => setDraft(e.target.value)}
+					onKeyDown={onKey}
+					onPaste={onPaste}
+					aria-label={t("composer.label")}
+					placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
+					className="block max-h-60 min-h-9 w-full min-w-0 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
+				/>
+			)}
+			<div className="mt-1 flex min-w-0 items-center gap-1.5">
 				<Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" title={t("composer.attach")} aria-label={t("composer.attach")} onClick={() => fileRef.current?.click()}>
 					<Paperclip />
 				</Button>
@@ -243,47 +187,35 @@ export function Composer({ attachments, compact }: { attachments: Attachments; c
 						attachments.addFiles(files);
 					}}
 				/>
-				{mic.active ? (
-					<RecordingBar mic={mic} />
-				) : (
-					<textarea
-						ref={ref}
-						rows={1}
-						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
-						onKeyDown={onKey}
-						onPaste={onPaste}
-						aria-label={t("composer.label")}
-						placeholder={running ? t("composer.placeholderRunning") : thread?.pending && thread.pending.kind !== "secret" ? t("composer.placeholderAnswer") : t("composer.placeholder")}
-						className="max-h-60 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground md:text-[0.9375rem]"
-					/>
-				)}
-				{running && (
-					<Button
-						type="button"
-						variant="secondary"
-						size="icon"
-						className="h-9 w-9 shrink-0"
-						title={t("composer.stop")}
-						aria-label={t("composer.stop")}
-						disabled={stopping}
-						onClick={() => {
-							setStopping(true);
-							void abort();
-						}}
-					>
-						{stopping ? <Spinner /> : <Square className="fill-current" />}
-					</Button>
-				)}
-				{showMic ? (
-					<MicButton mic={mic} className="h-9 w-9 rounded-control" blocked={thread?.pending ? t("voice.answerFirst") : undefined} />
-				) : (
-					<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || updatingModel || uploading > 0 || !hasMessage} onClick={() => void submit()}>
-						{sending ? <Spinner /> : <Send />}
-					</Button>
-				)}
+				<div className="ml-auto flex min-w-0 items-center gap-1.5">
+					{modelPicker && <ChatModelPicker key={modelPicker.activeId} state={modelPicker} />}
+					{running && (
+						<Button
+							type="button"
+							variant="secondary"
+							size="icon"
+							className="h-9 w-9 shrink-0"
+							title={t("composer.stop")}
+							aria-label={t("composer.stop")}
+							disabled={stopping}
+							onClick={() => {
+								setStopping(true);
+								void abort();
+							}}
+						>
+							{stopping ? <Spinner /> : <Square className="fill-current" />}
+						</Button>
+					)}
+					{showMic ? (
+						<MicButton mic={mic} className="h-9 w-9 rounded-control" blocked={thread?.pending ? t("voice.answerFirst") : undefined} />
+					) : (
+						<Button type="button" size="icon" className="h-9 w-9 shrink-0 rounded-control" title={t("composer.send")} aria-label={t("composer.send")} disabled={sending || updatingModel || uploading > 0 || !hasMessage} onClick={() => void submit()}>
+							{sending ? <Spinner /> : <Send />}
+						</Button>
+					)}
+				</div>
 			</div>
-			<ChatModelBar />
+			{modelPicker?.restingNote && <div className="px-1 pt-1 text-[11px] text-warning wrap-anywhere">{modelPicker.restingNote}</div>}
 		</div>
 	);
 }

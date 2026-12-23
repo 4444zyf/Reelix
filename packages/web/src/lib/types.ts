@@ -1,5 +1,7 @@
 /** Shapes of the Reelix HTTP API (docs/api.md). Kept loose where the server is loose. */
 
+import type { ThinkingLevel } from "./models";
+
 export type Session = { authenticated: boolean; needsPassword: boolean; language?: string | null };
 
 export type Season = { season_number: number; episode_count: number; air_date?: string | null; name?: string; poster_path?: string; overview?: string };
@@ -209,7 +211,7 @@ export type Status = {
 	spend: { usd: number; tokens: number; capUsd: number; capTokens: number; reached: boolean };
 	inbox: number;
 	models: string[];
-	model: { roles: Record<string, { own: string[]; uses: string[]; resting: string[] }>; rests: (ModelFailure & { model: string; until: string })[]; magpie: { url?: string; ok: boolean; models: string[]; error?: string; admin?: boolean; limits?: { period: string; cost?: number; costLimit?: number; reset?: string; spent?: boolean }[] } };
+	model: { roles: Record<string, { own: string[]; uses: string[]; resting: string[] }>; rests: (ModelFailure & { model: string; until: string })[]; magpie: { url?: string; ok: boolean; models: string[]; error?: string; admin?: boolean; limits?: { period: string; cost?: number; costLimit?: number; reset?: string; spent?: boolean }[] }; thinkingLevels?: Record<string, ThinkingLevel[]> };
 	configWarning?: string;
 	jobs: { queued: number; running: number; parked: number };
 	version?: string;

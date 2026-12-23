@@ -3,13 +3,14 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { TranslationPaused, runOperation } from "@reelix/core";
 import { tempApp } from "../../core/test/helpers.ts";
 import { AgentHost, REPO_ROOT } from "../src/agent/host.ts";
 import { makeSessionCookie } from "../src/auth.ts";
 import { webApp } from "../src/http.ts";
 import { JobRunner } from "../src/jobs.ts";
-import { ModelRouter, ModelsUnavailable, classifyFailure, modelTestOperation } from "../src/models.ts";
+import { ModelRouter, ModelsUnavailable, clampSupportedThinkingLevel, classifyFailure, modelTestOperation, supportedThinkingLevels } from "../src/models.ts";
 
 /**
  * Why a model failed, and what Reelix does next (docs/models.md, "Why a call failed"): the classes,
@@ -91,7 +92,8 @@ test("chat threads save a configured model and reopen with the selected model an
 });
 
 test("thread model overrides reject models outside chat, unavailable models, and unsupported reasoning", async (t) => {
-	const { host } = await chatModelHost(t);
+	const { app, host } = await chatModelHost(t);
+	app.setConfig("models.roles", roles({ chat: ["test/plain", "test/reason:medium", "test/missing", "google/gemini-2.5-pro", "zai/glm-5.3"], background: ["test/outside"] }));
 	const chat = host.createThread("Chat");
 	const job = host.createThread("Job", "job");
 	const cases = [
@@ -101,6 +103,8 @@ test("thread model overrides reject models outside chat, unavailable models, and
 		["test/reason:max", "That reasoning effort is not supported by this model."],
 		["test/plain:high", "That reasoning effort is not supported by this model."],
 		["test/plain:off", "That reasoning effort is not supported by this model."],
+		["google/gemini-2.5-pro:off", "That reasoning effort is not supported by this model."],
+		["zai/glm-5.3:off", "That reasoning effort is not supported by this model."],
 	] as const;
 	for (const [model_spec, message] of cases) {
 		assert.throws(() => host.createThread("Invalid", "chat", { model_spec }), { code: "invalid_input", message });
@@ -110,6 +114,52 @@ test("thread model overrides reject models outside chat, unavailable models, and
 	assert.throws(() => host.setThreadModel(job.id, "test/plain"), { code: "invalid_input" });
 	assert.throws(() => host.setThreadModel("missing", null), { code: "not_found" });
 	assert.equal(host.getThread(chat.id)?.model_spec, null);
+});
+
+test("model status reports exact thinking levels for resolved chat models", async (t) => {
+	const { app, host } = await chatModelHost(t);
+	const gpt = "openai/gpt-5.4";
+	const gemini = "google/gemini-2.5-pro";
+	app.setConfig("models.roles", roles({
+		chat: [`${gpt}:off`, `${gemini}:off`, `${gpt}:high`, "test/plain", "test/missing"],
+		background: ["test/outside"],
+	}));
+	const { thinkingLevels } = host.router.describe();
+	assert.deepEqual(thinkingLevels, {
+		[gpt]: supportedThinkingLevels(host.router.resolve(gpt)),
+		[gemini]: supportedThinkingLevels(host.router.resolve(gemini)),
+		"test/plain": [],
+	});
+	assert.ok(thinkingLevels[gpt]?.includes("off"));
+	assert.ok(thinkingLevels[gemini]?.length);
+	assert.equal(thinkingLevels[gemini].includes("off"), false);
+});
+
+test("AgentHost clamps configured thinking effort when opening a chat or switching to a vision model", async (t) => {
+	const { app, host } = await chatModelHost(t);
+	app.setConfig("models.roles", roles({ chat: ["google/gemini-2.5-pro:off"] }));
+	const defaultChat = await host.load(host.createThread("Default").id);
+	assert.equal(defaultChat.session.thinkingLevel, "minimal");
+
+	const image = { mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP8y4AdsOAQH6QSANErARssm0F5AAAAAElFTkSuQmCC" };
+	for (const [spec, expected] of [["openai/gpt-4.1:high", "off"], ["google/gemini-2.5-pro:off", "minimal"]] as const) {
+		app.setConfig("models.roles", roles({ chat: ["test/reason"], background: [spec] }));
+		const chat = host.createThread("Vision");
+		const { session } = await host.load(chat.id);
+		const seen: unknown[] = [];
+		t.mock.method(session, "prompt", async () => {
+			seen.push([session.model?.id, session.thinkingLevel]);
+		});
+		const ended = new Promise<void>((resolve) => {
+			const { unsubscribe } = host.subscribe(chat.id, 0, (event) => {
+				if (event.type === "run_end") { unsubscribe(); resolve(); }
+			});
+		});
+		assert.ok((await host.send(chat.id, "Look at this screenshot", { images: [image] })).runId);
+		await ended;
+		assert.deepEqual(seen, [[spec.split("/")[1]!.split(":")[0], expected]]);
+		assert.equal(session.thinkingLevel, "low");
+	}
 });
 
 test("thread model overrides fall back in chat role order while resting or after removal", async (t) => {
@@ -276,7 +326,7 @@ test("model router: per-model reasoning effort suffixes resolve to the base mode
 	const { app } = tempApp();
 	const optionsSeen: (string | undefined)[] = [];
 	const rt = {
-		getModel: (provider: string, id: string) => (provider === "a" && id === "think" ? { provider, id } : undefined),
+		getModel: (provider: string, id: string) => (provider === "a" && id === "think" ? { provider, id, reasoning: true } : undefined),
 		async completeSimple(_m: any, _ctx: unknown, options?: { reasoning?: string }) {
 			optionsSeen.push(options?.reasoning);
 			return { stopReason: "stop", content: [{ type: "text", text: "ok" }], usage: { totalTokens: 1, cost: { total: 0 } } };
@@ -285,7 +335,7 @@ test("model router: per-model reasoning effort suffixes resolve to the base mode
 	const router = new ModelRouter(app, () => rt);
 	try {
 		app.setConfig("models.roles", roles({ chat: ["a/think:high"], translate: ["a/think:medium"] }));
-		assert.deepEqual(router.pick("chat"), { spec: "a/think:high", model: { provider: "a", id: "think" }, thinking: "high" });
+		assert.deepEqual(router.pick("chat"), { spec: "a/think:high", model: { provider: "a", id: "think", reasoning: true }, thinking: "high" });
 		await router.complete("translate", "s", "u", { scope: "translation" });
 		app.setConfig("models.roles", roles({ translate: ["a/think"] }));
 		await router.complete("translate", "s", "u", { scope: "translation" });
@@ -294,6 +344,137 @@ test("model router: per-model reasoning effort suffixes resolve to the base mode
 		assert.deepEqual(optionsSeen, ["medium", undefined, undefined]);
 	} finally {
 		app.close();
+	}
+});
+
+const offModels = [
+	"openai/gpt-5.4", "xai/grok-4.3", "mistral/mistral-medium-latest",
+	"anthropic/claude-opus-4-7", "deepseek/deepseek-flash", "qwen-token-plan/qwen4-max", "google/gemini-2.5-flash",
+] as const;
+const requiredThinking = [
+	["zai/glm-5.3", "low"], ["qwen-token-plan/glm-5.4", "low"], ["google/gemini-2.5-pro", "minimal"], ["openai/gpt-6.2-sol", "low"],
+	["anthropic/claude-opus-5-5", "low"], ["google/gemini-4-neon", "low"], ["qwen-token-plan/glm-5.2", "high"],
+] as const;
+
+async function catalogRuntime(t: TestContext) {
+	const { app, root } = tempApp();
+	t.after(() => { app.close(); rmSync(root, { recursive: true, force: true }); });
+	const runtime = await ModelRuntime.create({ authPath: join(app.paths.pi, "auth.json"), refreshOnCreate: false });
+	return { app, runtime };
+}
+
+function catalogModel(runtime: ModelRuntime, spec: string) {
+	const [provider, id] = spec.split("/");
+	const model = runtime.getModel(provider!, id!);
+	assert.ok(model, spec);
+	return model;
+}
+
+test("model thinking capabilities distinguish native off from models that require reasoning", async (t) => {
+	const { runtime } = await catalogRuntime(t);
+	for (const spec of offModels) {
+		const model = catalogModel(runtime, spec);
+		assert.equal(supportedThinkingLevels(model)[0], "off", spec);
+		assert.equal(clampSupportedThinkingLevel(model, "off"), "off", spec);
+	}
+	for (const [spec, lowest] of requiredThinking) {
+		const model = catalogModel(runtime, spec);
+		const levels = supportedThinkingLevels(model);
+		assert.equal(levels.includes("off"), false, spec);
+		assert.equal(levels[0], lowest, spec);
+		assert.equal(clampSupportedThinkingLevel(model, "off"), lowest, spec);
+	}
+	const glm = catalogModel(runtime, "zai/glm-5.3");
+	assert.equal(clampSupportedThinkingLevel(glm, "medium"), "high");
+	assert.equal(clampSupportedThinkingLevel(catalogModel(runtime, "mistral/mistral-medium-latest"), "max"), "high");
+	const plain = catalogModel(runtime, "openai/gpt-4.1");
+	assert.deepEqual(supportedThinkingLevels(plain), []);
+	assert.equal(clampSupportedThinkingLevel(plain, "high"), "off");
+});
+
+async function captureThinkingPayload(runtime: ModelRuntime, model: Parameters<ModelRuntime["streamSimple"]>[0], context: Parameters<ModelRuntime["streamSimple"]>[1], options?: Parameters<ModelRuntime["streamSimple"]>[2]) {
+	const controller = new AbortController();
+	let payload: any;
+	const result = await runtime.streamSimple(model, context, {
+		...options,
+		apiKey: "test-key",
+		signal: options?.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
+		onPayload(body) {
+			payload = body;
+			controller.abort();
+			throw new Error("Captured payload before network");
+		},
+	}).result();
+	assert.ok(payload, `${model.id}: ${result.errorMessage}`);
+	return payload;
+}
+
+test("Gemini 2.5 Pro keeps a nonzero thinking budget on both Google APIs with any off mapping", async (t) => {
+	const { runtime } = await catalogRuntime(t);
+	const pro = catalogModel(runtime, "google/gemini-2.5-pro");
+	const vertex = catalogModel(runtime, "google-vertex/gemini-3-flash-preview");
+	const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] };
+	for (const base of [pro, { ...pro, api: vertex.api, provider: vertex.provider, baseUrl: vertex.baseUrl }]) {
+		for (const off of [undefined, "off", "minimal"] as const) {
+			const model = off === undefined ? base : { ...base, thinkingLevelMap: { off } };
+			const label = `${model.api}, off mapping ${off}`;
+			assert.equal(supportedThinkingLevels(model).includes("off"), false, label);
+			const reasoning = clampSupportedThinkingLevel(model, "off");
+			assert.equal(reasoning, "minimal", label);
+			const payload = await captureThinkingPayload(runtime, model, context, { reasoning });
+			assert.equal(payload.config.thinkingConfig.thinkingBudget, 128, label);
+		}
+	}
+});
+
+test("real adapters emit their native thinking-off request fields", async (t) => {
+	const { runtime } = await catalogRuntime(t);
+	const payloads = new Map<string, any>();
+	for (const spec of offModels) {
+		const model = catalogModel(runtime, spec);
+		assert.equal(clampSupportedThinkingLevel(model, "off"), "off");
+		payloads.set(spec, await captureThinkingPayload(runtime, model, { messages: [{ role: "user", content: "Hello", timestamp: 0 }] }));
+	}
+	assert.equal(payloads.get("openai/gpt-5.4").reasoning.effort, "none");
+	assert.equal(payloads.get("xai/grok-4.3").reasoning.effort, "none");
+	// onPayload sees Mistral's SDK shape, whose serializer writes reasoning_effort.
+	assert.equal(payloads.get("mistral/mistral-medium-latest").reasoningEffort, "none");
+	assert.equal(Object.hasOwn(payloads.get("mistral/mistral-medium-latest"), "reasoning_effort"), false);
+	assert.deepEqual(payloads.get("anthropic/claude-opus-4-7").thinking, { type: "disabled" });
+	assert.deepEqual(payloads.get("deepseek/deepseek-flash").thinking, { type: "disabled" });
+	const qwen = payloads.get("qwen-token-plan/qwen4-max");
+	assert.equal(qwen.enable_thinking, false);
+	assert.equal(Object.hasOwn(qwen, "reasoning_effort"), false);
+	assert.equal(payloads.get("google/gemini-2.5-flash").config.thinkingConfig.thinkingBudget, 0);
+});
+
+test("one-shot calls use enabled thinking at the lowest supported level for omitted and explicit off", async (t) => {
+	const { app, runtime } = await catalogRuntime(t);
+	const cases = [
+		{ spec: "zai/glm-5.3", level: "low", fields: (p: any) => [p.thinking?.type, p.reasoning_effort], expected: ["enabled", "low"] },
+		{ spec: "qwen-token-plan/glm-5.4", level: "low", fields: (p: any) => [p.enable_thinking, p.reasoning_effort], expected: [true, "low"] },
+		{ spec: "google/gemini-2.5-pro", level: "minimal", fields: (p: any) => p.config.thinkingConfig, expected: { includeThoughts: true, thinkingBudget: 128 } },
+		{ spec: "openai/gpt-6.2-sol", level: "low", fields: (p: any) => p.reasoning?.effort, expected: "low" },
+	];
+	let request: { reasoning?: string; payload: any } | undefined;
+	t.mock.method(runtime, "completeSimple", async (...[model, context, options]: Parameters<ModelRuntime["completeSimple"]>) => {
+		request = { reasoning: options?.reasoning, payload: await captureThinkingPayload(runtime, model, context, options) };
+		return { stopReason: "stop", content: [{ type: "text", text: "ok" }], usage: { totalTokens: 1, cost: { total: 0 } } };
+	});
+	const router = new ModelRouter(app, () => runtime);
+	for (const { spec, level, fields, expected } of cases) {
+		for (const entry of [spec, `${spec}:off`]) {
+			request = undefined;
+			app.setConfig("models.roles", roles({ translate: [entry] }));
+			assert.equal((await router.complete("translate", "s", "u", { scope: "translation" })).model, entry);
+			assert.ok(request, entry);
+			const { reasoning, payload } = request as { reasoning?: string; payload: any };
+			assert.equal(reasoning, level, entry);
+			assert.deepEqual(fields(payload), expected, entry);
+			assert.notEqual(payload.thinking?.type, "disabled", entry);
+			assert.notEqual(payload.enable_thinking, false, entry);
+			assert.notEqual(payload.config?.thinkingConfig?.thinkingBudget, 0, entry);
+		}
 	}
 });
 

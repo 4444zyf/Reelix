@@ -108,6 +108,7 @@ test("the models page lists each signed-in provider's models with their facts, a
 			{ id: "fast", provider: "acme", contextWindow: 128_000, input: ["text"], cost: { input: 0.1, output: 0.4 } },
 			{ id: "smart", name: "Big Smart", provider: "big", contextWindow: 200_000, input: ["text", "image"], reasoning: true, cost: { input: 3, output: 15 } },
 			{ id: "ultra", name: "Ultra", provider: "big", reasoning: true, thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: null } },
+			{ id: "pro", provider: "big", reasoning: true, thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null } },
 			{ id: "free", provider: "local", cost: { input: 0, output: 0 } },
 			{ id: "hidden", provider: "off" },
 		],
@@ -122,6 +123,19 @@ test("the models page lists each signed-in provider's models with their facts, a
 		{ id: "acme/fast", provider: "acme", name: "fast", context: 128_000, images: false, reasoning: false, price: { input: 0.1, output: 0.4 } },
 		{ id: "big/smart", provider: "big", name: "Big Smart", context: 200_000, images: true, reasoning: true, thinkingLevels: ["off", "minimal", "low", "medium", "high"], price: { input: 3, output: 15 } },
 		{ id: "big/ultra", provider: "big", name: "Ultra", images: false, reasoning: true, thinkingLevels: ["low", "medium", "high", "xhigh"] },
+		{ id: "big/pro", provider: "big", name: "pro", images: false, reasoning: true, thinkingLevels: ["high"] },
 		{ id: "local/free", provider: "local", name: "free", images: false, reasoning: false },
 	], "a signed-out provider's models are left out, and a price of nothing is no price");
+});
+
+test("the models page only offers thinking off on Gemini 2.5 models that support it", () => {
+	const { rt } = fakeRuntime();
+	rt.getModels = () => ["gemini-2.5-pro", "gemini-2.5-flash"].map((id) => ({
+		id, provider: "google", api: "google-generative-ai", reasoning: true,
+	}));
+	const logins = new ProviderLogins(() => rt, rt.login);
+	assert.deepEqual(logins.models().map(({ id, thinkingLevels }) => [id, thinkingLevels]), [
+		["google/gemini-2.5-pro", ["minimal", "low", "medium", "high"]],
+		["google/gemini-2.5-flash", ["off", "minimal", "low", "medium", "high"]],
+	]);
 });

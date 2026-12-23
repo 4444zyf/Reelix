@@ -2,7 +2,6 @@ import { resolvePromptSecret } from "@reelix/core/tracker-settings.ts";
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	type BashOperations,
@@ -25,7 +24,7 @@ import { type AgentToolCall, type AttachmentRef, type BrowserGrant, outsideLine 
 import { type Reelix, ReelixError, type ThinkingLevel, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, formatModelSpec, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, parseModelSpec, recordSpend, runOperation, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { MAX_IMAGE_BYTES, hasChatAttachment, imageMimeType, readChatAttachment, resolveUploadedFile, saveChatAttachment } from "../media.ts";
-import { type ModelFailure, ModelRouter } from "../models.ts";
+import { type ModelFailure, ModelRouter, clampSupportedThinkingLevel, supportedThinkingLevels } from "../models.ts";
 import { modelPaths, proxyModelRefresh, proxyModelRequests } from "../model-proxy.ts";
 import { type PiExtensions, sessionExtensions } from "../plugins/pi.ts";
 import { SocketTokens } from "../socket-tokens.ts";
@@ -449,7 +448,7 @@ export class AgentHost {
 		const model = this.router.resolve(id);
 		if (!model) throw new ReelixError("invalid_input", "That model is not available right now.");
 		if (thinking !== undefined) {
-			const supported = model.reasoning ? getSupportedThinkingLevels(model) : [];
+			const supported = supportedThinkingLevels(model);
 			if (!supported.includes(thinking)) throw new ReelixError("invalid_input", "That reasoning effort is not supported by this model.");
 		}
 		return formatModelSpec(id, thinking);
@@ -461,7 +460,7 @@ export class AgentHost {
 			if (this.router.specs("chat").some((spec) => parseModelSpec(spec).id === id)) {
 				const model = this.router.resolve(id);
 				if (model) {
-					const supported = model.reasoning ? getSupportedThinkingLevels(model) : [];
+					const supported = supportedThinkingLevels(model);
 					const validThinking = thinking !== undefined && supported.includes(thinking) ? thinking : undefined;
 					const spec = formatModelSpec(id, validThinking);
 					if (!this.router.isResting(spec)) return { spec, model, thinking: validThinking };
@@ -660,7 +659,7 @@ export class AgentHost {
 			agentDir: this.app.paths.pi,
 			modelRuntime: this.runtime,
 			model: picked?.model,
-			thinkingLevel: picked?.thinking ?? "low",
+			thinkingLevel: picked?.model ? clampSupportedThinkingLevel(picked.model, picked.thinking ?? "low") : (picked?.thinking ?? "low"),
 			resourceLoader,
 			sessionManager,
 			settingsManager,
@@ -886,7 +885,7 @@ export class AgentHost {
 			rt.modelSpec = spec;
 		};
 		state.model = vision.model;
-		state.thinkingLevel = vision.thinking ?? "low";
+		state.thinkingLevel = clampSupportedThinkingLevel(vision.model, vision.thinking ?? "low");
 		rt.modelSpec = vision.spec;
 		this.mediaNotice(rt, notice);
 	}
