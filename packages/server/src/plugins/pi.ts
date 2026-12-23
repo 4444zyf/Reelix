@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionInfo, PiExtension } from "@reelix/plugin";
+import { withProviderCompatibleSchema } from "../agent/tools.ts";
 
 /** One plugin's raw pi extension (docs/plugins.md §10.4), as the kernel registered it. */
 export type PluginExtension = {
@@ -65,13 +66,21 @@ export function sessionExtensions(list: PluginExtension[], session: AgentSession
 							if (!name.startsWith(piToolPrefix(e.plugin)) || name.length === piToolPrefix(e.plugin).length) throw new Error(`tool "${name}" refused: the tools of ${e.plugin}'s pi extension are named ${piToolPrefix(e.plugin)}<name>`);
 							if (taken.has(name)) throw new Error(`tool "${name}" refused: a Reelix tool or another plugin's has that name`);
 							taken.add(name);
-							const guardedTool = {
+							const guardedTool = withProviderCompatibleSchema({
 								...tool,
+								...(tool.prepareArguments
+									? {
+											prepareArguments: (args: unknown) => {
+												if (!e.isOpen()) throw stopped();
+												return tool.prepareArguments!(args);
+											},
+										}
+									: {}),
 								execute: (...args: Parameters<typeof tool.execute>) => {
 									if (!e.isOpen()) throw stopped();
 									return e.track(async () => tool.execute(...args));
 								},
-							};
+							});
 							target.registerTool(describe ? describe(guardedTool) : guardedTool);
 						};
 					}

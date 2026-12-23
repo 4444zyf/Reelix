@@ -1,6 +1,7 @@
-import { type AuthEvent, type AuthInteraction, type AuthPrompt, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import type { AuthEvent, AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
 import { type Operation, type Reelix, ReelixError, type ThinkingLevel, configChange, errorMessage, newId, tr } from "@reelix/core";
 import { Type } from "typebox";
+import { supportedThinkingLevels } from "./models.ts";
 
 /**
  * Signing in to a model provider from the web page (docs/models.md, "Connecting a provider"): pi's own login,
@@ -22,7 +23,7 @@ export type LoginRuntime = {
 type Via = "account" | "key" | "machine";
 export type ProviderView = { id: string; name: string; configured: boolean; source?: string; via?: Via; models: number; methods: { type: "api_key" | "oauth"; name: string }[] };
 
-type ModelRecord = { id: string; name?: string; provider: string; contextWindow?: number; input?: readonly string[]; reasoning?: boolean; thinkingLevelMap?: Record<string, unknown>; cost?: { input?: number; output?: number } };
+type ModelRecord = { id: string; name?: string; provider: string; api?: string; contextWindow?: number; input?: readonly string[]; reasoning?: boolean; thinkingLevelMap?: Record<string, unknown>; cost?: { input?: number; output?: number } };
 /** A model the owner can use, with what decides a choice (docs/models-page.md). Prices are per million tokens; absent when the provider gives none. */
 export type ModelView = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; thinkingLevels?: ThinkingLevel[]; price?: { input: number; output: number } };
 
@@ -73,7 +74,7 @@ export class ProviderLogins {
 			.filter((m) => rt.hasConfiguredAuth?.(m.provider) ?? true)
 			.map((m) => {
 				const price = m.cost && ((m.cost.input ?? 0) > 0 || (m.cost.output ?? 0) > 0) ? { input: m.cost.input ?? 0, output: m.cost.output ?? 0 } : undefined;
-				const levels = m.reasoning ? (getSupportedThinkingLevels(m as any) as ThinkingLevel[]) : [];
+				const levels = supportedThinkingLevels(m);
 				return {
 					id: `${m.provider}/${m.id}`,
 					provider: m.provider,
@@ -81,7 +82,7 @@ export class ProviderLogins {
 					...(m.contextWindow ? { context: m.contextWindow } : {}),
 					images: !!m.input?.includes("image"),
 					reasoning: !!m.reasoning,
-					...(levels.length > 1 ? { thinkingLevels: levels } : {}),
+					...(levels.length > 0 ? { thinkingLevels: levels } : {}),
 					...(price ? { price } : {}),
 				};
 			});

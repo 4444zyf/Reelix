@@ -1,4 +1,5 @@
 import { OperationError, type PluginCheck, Type, definePlugin } from "@reelix/plugin";
+import type { Static } from "typebox";
 import { animeMappingStatus, syncAnimeMappings } from "./anime-map.ts";
 import { cacheStats, clearCache } from "./cache.ts";
 import { loadBoundedArtifactDataUrl, runIdentify } from "./identify.ts";
@@ -18,7 +19,15 @@ import { resolveAnimeTraceModel } from "./providers/animetrace.ts";
 import { checkTraceMoe } from "./providers/trace-moe.ts";
 import { SearchCoordinator } from "./search.ts";
 import { recoverStore } from "./store.ts";
-import { CONFIG_SCHEMA, type EngineId, type HistoryRecord, type ProviderSecrets, type SceneFinderConfig, type SceneMatchJudgment } from "./types.ts";
+import {
+	CONFIG_SCHEMA,
+	type CapturePresetInput,
+	type HistoryRecord,
+	type NormPoint,
+	type ProviderSecrets,
+	type SceneFinderConfig,
+	type SceneMatchJudgment,
+} from "./types.ts";
 
 const PROMPT_CUE =
 	"When the user sends a movie, TV or anime screenshot/photo asking what title, episode or timestamp it is, load the scene-finder skill and call scene-finder_memory(action=\"recall\") first for live playbook rules and prior corrections. Skip non-media screenshots.";
@@ -47,7 +56,7 @@ const AspectHintSchema = Type.Union([
 ]);
 
 const NormPointSchema = Type.Object({ x: Type.Number(), y: Type.Number() });
-const ScreenQuadSchema = Type.Tuple([NormPointSchema, NormPointSchema, NormPointSchema, NormPointSchema]);
+const ScreenQuadSchema = Type.Array(NormPointSchema, { minItems: 4, maxItems: 4 });
 const CropBoxSchema = Type.Object({ x: Type.Number(), y: Type.Number(), w: Type.Number(), h: Type.Number() });
 
 const ConfidenceSchema = Type.Union([Type.Literal("confirmed"), Type.Literal("likely"), Type.Literal("guess")]);
@@ -78,7 +87,7 @@ const JudgmentSchema = Type.Object({
 	reelixId: Type.Optional(Type.String()),
 	anilistId: Type.Optional(Type.Integer({ minimum: 0 })),
 	anilistEpisode: Type.Optional(Type.Integer({ minimum: 0 })),
-	episodeRange: Type.Optional(Type.Tuple([Type.Integer({ minimum: 0 }), Type.Integer({ minimum: 0 })])),
+	episodeRange: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 2, maxItems: 2 })),
 	season: Type.Optional(Type.Integer({ minimum: 0 })),
 	episode: Type.Optional(Type.Integer({ minimum: 0 })),
 	timestampS: Type.Optional(Type.Number({ minimum: 0 })),
@@ -100,6 +109,86 @@ const CapturePresetSchema = Type.Object({
 	screenQuad: Type.Optional(ScreenQuadSchema),
 	cropBox: Type.Optional(CropBoxSchema),
 });
+
+type JudgmentInput = Static<typeof JudgmentSchema>;
+type CapturePresetSchemaInput = Static<typeof CapturePresetSchema>;
+
+function toScreenQuad(points: readonly NormPoint[]): [NormPoint, NormPoint, NormPoint, NormPoint] {
+	if (!Array.isArray(points) || points.length !== 4) {
+		throw new OperationError("invalid_input", "screenQuad must contain exactly 4 points.");
+	}
+	const [p0, p1, p2, p3] = points;
+	if (
+		!p0 ||
+		typeof p0 !== "object" ||
+		!p1 ||
+		typeof p1 !== "object" ||
+		!p2 ||
+		typeof p2 !== "object" ||
+		!p3 ||
+		typeof p3 !== "object"
+	) {
+		throw new OperationError("invalid_input", "screenQuad must contain 4 points with finite numeric x and y coordinates.");
+	}
+	for (const [i, point] of [p0, p1, p2, p3].entries()) {
+		if (
+			typeof point.x !== "number" ||
+			!Number.isFinite(point.x) ||
+			typeof point.y !== "number" ||
+			!Number.isFinite(point.y)
+		) {
+			throw new OperationError(
+				"invalid_input",
+				`screenQuad[${i}] must have finite numeric x and y coordinates.`,
+			);
+		}
+	}
+	return [
+		{ x: p0.x, y: p0.y },
+		{ x: p1.x, y: p1.y },
+		{ x: p2.x, y: p2.y },
+		{ x: p3.x, y: p3.y },
+	];
+}
+
+function toEpisodeRange(range: readonly number[]): [number, number] {
+	if (!Array.isArray(range) || range.length !== 2) {
+		throw new OperationError("invalid_input", "episodeRange must contain exactly 2 non-negative safe integers.");
+	}
+	const [start, end] = range;
+	if (
+		typeof start !== "number" ||
+		!Number.isSafeInteger(start) ||
+		start < 0 ||
+		typeof end !== "number" ||
+		!Number.isSafeInteger(end) ||
+		end < 0
+	) {
+		throw new OperationError("invalid_input", "episodeRange elements must be non-negative safe integers.");
+	}
+	return [start, end];
+}
+
+function toCutBorders(value: number): 1 | 2 {
+	if (value === 1 || value === 2) return value;
+	throw new OperationError("invalid_input", "cutBorders must be 1 or 2.");
+}
+
+function toJudgment(input: JudgmentInput): SceneMatchJudgment {
+	const { episodeRange, ...rest } = input;
+	return {
+		...rest,
+		...(episodeRange !== undefined ? { episodeRange: toEpisodeRange(episodeRange) } : {}),
+	};
+}
+
+function toPreset(input: CapturePresetSchemaInput): CapturePresetInput {
+	const { screenQuad, ...rest } = input;
+	return {
+		...rest,
+		...(screenQuad !== undefined ? { screenQuad: toScreenQuad(screenQuad) } : {}),
+	};
+}
 
 async function readSecrets(ctx: { secret: { get(name: string): Promise<string | undefined> } }): Promise<ProviderSecrets> {
 	const [traceMoeKey, saucenaoKey, googleVisionKey, serpapiKey, findSceneKey] = await Promise.all([
@@ -216,11 +305,20 @@ export default definePlugin({
 				denoise: Type.Optional(Type.Boolean()),
 			}),
 			run: async (input, call) => {
+				const { screenQuad, ...rest } = input;
 				const {
 					stagedSourceAttachments: _stagedSourceAttachments,
 					stagedThumbBytes: _stagedThumbBytes,
 					...publicResult
-				} = await runPrepare(ctx, memory, input, { signal: call.signal });
+				} = await runPrepare(
+					ctx,
+					memory,
+					{
+						...rest,
+						...(screenQuad !== undefined ? { screenQuad: toScreenQuad(screenQuad) } : {}),
+					},
+					{ signal: call.signal },
+				);
 				return publicResult;
 			},
 			toText: (o: { runId: string; prepareCount: number; remainingPrepares: number; items: { artifactId: string; width: number; height: number; applied: string[]; warning?: string }[] }) => {
@@ -253,18 +351,19 @@ export default definePlugin({
 				subtitles: Type.Optional(Type.Array(Type.String(), { maxItems: 8 })),
 				cues: Type.Optional(Type.Array(Type.String(), { maxItems: 8 })),
 				regionHint: Type.Optional(Type.String({ maxLength: 40 })),
-				cutBorders: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
+				cutBorders: Type.Optional(Type.Number({ minimum: 1, maximum: 2, multipleOf: 1 })),
 			}),
 			async run(input, call) {
 				const secrets = await readSecrets(ctx);
+				const { cutBorders, ...rest } = input;
 				const { stagedSnapshot: _stagedSnapshot, ...publicResult } = await searchCoordinator.search(
 					ctx,
 					memory,
 					settings,
 					secrets,
 					{
-						...input,
-						engines: input.engines as (EngineId | "auto")[] | undefined,
+						...rest,
+						...(cutBorders !== undefined ? { cutBorders: toCutBorders(cutBorders) } : {}),
 					},
 					call.signal,
 				);
@@ -369,8 +468,8 @@ export default definePlugin({
 					const out = await memory.recordHistory(
 						{
 							runId: input.runId,
-							best: input.best,
-							candidates: input.candidates ?? [],
+							...(input.best !== undefined ? { best: toJudgment(input.best) } : {}),
+							candidates: (input.candidates ?? []).map(toJudgment),
 							mediaType: input.mediaType,
 							captureKind: input.captureKind,
 							presetKey: input.presetKey,
@@ -395,7 +494,7 @@ export default definePlugin({
 							mediaType: input.mediaType,
 							correctedTo: input.correctedTo,
 							confusedFrom: input.confusedFrom,
-							preset: input.preset,
+							...(input.preset !== undefined ? { preset: toPreset(input.preset) } : {}),
 							visualCues: input.visualCues,
 							reason: input.reason,
 							pinned: input.pinned,
@@ -563,6 +662,23 @@ export default definePlugin({
 			}),
 			async run(input, call) {
 				const secrets = await readSecrets(ctx);
+				const { overrideGeometry, ...rest } = input;
+				let narrowedOverrideGeometry:
+					| {
+							mirrored?: boolean;
+							screenQuad?: [NormPoint, NormPoint, NormPoint, NormPoint];
+							cropBox?: Static<typeof CropBoxSchema>;
+							aspectHint?: Static<typeof AspectHintSchema>;
+							denoise?: boolean;
+					  }
+					| undefined;
+				if (overrideGeometry !== undefined) {
+					const { screenQuad, ...geometryRest } = overrideGeometry;
+					narrowedOverrideGeometry = {
+						...geometryRest,
+						...(screenQuad !== undefined ? { screenQuad: toScreenQuad(screenQuad) } : {}),
+					};
+				}
 				const out = await runIdentify(
 					ctx,
 					memory,
@@ -570,8 +686,8 @@ export default definePlugin({
 					settings,
 					secrets,
 					{
-						...input,
-						engines: input.engines as (EngineId | "auto")[] | undefined,
+						...rest,
+						...(narrowedOverrideGeometry !== undefined ? { overrideGeometry: narrowedOverrideGeometry } : {}),
 					},
 					call.signal,
 				);
@@ -748,7 +864,7 @@ export default definePlugin({
 				}
 				if (input.kind === "preset") {
 					if (!input.preset) throw new OperationError("invalid_input", "preset requires preset object.");
-					const out = await memory.upsertMemory({ kind: "preset", preset: input.preset }, call.signal);
+					const out = await memory.upsertMemory({ kind: "preset", preset: toPreset(input.preset) }, call.signal);
 					notifyChanged();
 					return out;
 				}

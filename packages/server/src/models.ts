@@ -1,6 +1,7 @@
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import type { ModelImage } from "@reelix/plugin";
-import { MODEL_ROLES, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, type ThinkingLevel, TranslationPaused, errorMessage, modelProxy, parseModelSpec, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
+import { MODEL_ROLES, THINKING_LEVELS, type ModelAnswer, type ModelRole, type Operation, type Reelix, type SpendScope, type ThinkingLevel, TranslationPaused, errorMessage, modelProxy, parseModelSpec, proxiedFetch, recordSpend, roleModels } from "@reelix/core";
 import { MAX_IMAGE_BYTES } from "./media.ts";
 
 /** The part of pi's model runtime the router uses (tests pass a fake). */
@@ -11,6 +12,27 @@ export type RuntimeLike = {
 	registerProvider?(id: string, config: any): void;
 	unregisterProvider?(id: string): void;
 };
+
+export function supportedThinkingLevels(model: { id?: string; api?: string; reasoning?: boolean; thinkingLevelMap?: Record<string, unknown> } | undefined): ThinkingLevel[] {
+	if (!model?.reasoning) return [];
+	const levels = getSupportedThinkingLevels(model as any) as ThinkingLevel[];
+	// Gemini 2.5 Pro rejects a zero thinking budget regardless of its configured off mapping.
+	if ((model.api === "google-generative-ai" || model.api === "google-vertex") && typeof model.id === "string" && /2\.5-pro/i.test(model.id)) {
+		return levels.filter((level) => level !== "off");
+	}
+	return levels;
+}
+
+export function clampSupportedThinkingLevel(model: Parameters<typeof supportedThinkingLevels>[0], requested: ThinkingLevel): ThinkingLevel {
+	if (!model?.reasoning) return "off";
+	const available = supportedThinkingLevels(model);
+	if (available.includes(requested)) return requested;
+	const index = THINKING_LEVELS.indexOf(requested);
+	const supported = (level: ThinkingLevel) => available.includes(level);
+	return THINKING_LEVELS.slice(index + 1).find(supported)
+		?? THINKING_LEVELS.slice(0, index).findLast(supported)
+		?? "off";
+}
 
 /** magpie's address check goes through the magpie provider's proxy, like its model requests (docs/models.md). */
 function magpieFetch(app: Reelix): typeof fetch {
@@ -244,7 +266,8 @@ export class ModelRouter {
 			a.count++;
 			this.active.set(c.spec, a);
 			try {
-				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal: both, ...(c.thinking && c.thinking !== "off" ? { reasoning: c.thinking } : {}) });
+				const effective = c.model.reasoning ? clampSupportedThinkingLevel(c.model, c.thinking ?? "off") : "off";
+				const m = await rt.completeSimple(c.model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal: both, ...(effective !== "off" ? { reasoning: effective } : {}) });
 				signal?.throwIfAborted();
 				if (timer.aborted && !signal?.aborted) throw new Error(`no answer within ${limitS} s (a reasoning model may need its thinking switched off for this role)`);
 				const text = (m?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("");
@@ -310,7 +333,7 @@ export class ModelRouter {
 	}
 
 	/** For Settings and `reelix site status`. `rests`: each resting model, why and until when. */
-	describe(): { roles: Record<string, { own: string[]; uses: string[]; resting: string[] }>; rests: (ModelFailure & { model: string; until: string })[]; magpie: ModelRouter["magpie"] } {
+	describe(): { roles: Record<string, { own: string[]; uses: string[]; resting: string[] }>; rests: (ModelFailure & { model: string; until: string })[]; magpie: ModelRouter["magpie"]; thinkingLevels: Record<string, ThinkingLevel[]> } {
 		const roles: Record<string, { own: string[]; uses: string[]; resting: string[] }> = {};
 		for (const r of MODEL_ROLES) {
 			const uses = this.specs(r);
@@ -319,7 +342,14 @@ export class ModelRouter {
 		const rests = [...this.resting].filter(([, r]) => r.until > Date.now()).map(([id, r]) => ({
 			...r.failure, model: r.failure.model ?? id, until: new Date(r.until).toISOString(),
 		}));
-		return { roles, rests, magpie: this.magpie };
+		const thinkingLevels: Record<string, ThinkingLevel[]> = {};
+		for (const spec of this.specs("chat")) {
+			const id = parseModelSpec(spec).id;
+			if (id in thinkingLevels) continue;
+			const model = this.resolve(id);
+			if (model) thinkingLevels[id] = supportedThinkingLevels(model);
+		}
+		return { roles, rests, magpie: this.magpie, thinkingLevels };
 	}
 }
 

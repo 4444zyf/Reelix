@@ -7,20 +7,22 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { createFauxCore, fauxAssistantMessage, fauxToolCall, normalizeContext, type Message } from "@earendil-works/pi-ai";
-import { ModelRuntime, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
-import { findBinary, runOperation, tr } from "@reelix/core";
+import { runToolCall } from "@earendil-works/pi-agent-core";
+import { createFauxCore, fauxAssistantMessage, fauxToolCall, normalizeContext, toToolDeclaration, validateToolArguments, type Message } from "@earendil-works/pi-ai";
+import { type ExtensionAPI, ModelRuntime, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { findBinary, prepareInput, runOperation, tr } from "@reelix/core";
 import { Type, type ImageTransform, type ModelImage } from "@reelix/plugin";
 import { startPlugins } from "@reelix/plugin-testing";
 import sceneManifest from "../../../plugins/scene-finder/package.json" with { type: "json" };
 import { insertTitle, tempApp } from "../../core/test/helpers.ts";
 import { AgentHost, REPO_ROOT, threadTitleFromMessage } from "../src/agent/host.ts";
-import { buildTools } from "../src/agent/tools.ts";
+import { buildTools, providerCompatibleToolSchema, withProviderCompatibleSchema, withStepNote } from "../src/agent/tools.ts";
 import { makeSessionCookie } from "../src/auth.ts";
 import { webApp } from "../src/http.ts";
 import { MAX_IMAGE_BYTES, MAX_REVIEW_BYTES, cleanupExpiredArtifacts, cleanupExpiredChatAttachments, dhash, hasChatAttachment, isAllowedArtifactPath, makeThumb, readChatAttachment, resolveUploadedFile, saveChatAttachment, transformImage } from "../src/media.ts";
 import { ModelRouter, ModelsUnavailable } from "../src/models.ts";
 import { Channel } from "../src/plugins/channel.ts";
+import { sessionExtensions } from "../src/plugins/pi.ts";
 
 const binary = findBinary("ffmpeg");
 const ffmpegTest = { skip: binary ? false : "FFmpeg is unavailable" };
@@ -211,6 +213,3280 @@ test("tool review converts large PNGs and JPEGs to bounded JPEGs", ffmpegTest, a
 function createHost(f: ReturnType<typeof fixture>) {
 	return new AgentHost(f.app, { piDir: f.app.paths.pi, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "notice" });
 }
+
+function sceneToolContext(f: ReturnType<typeof fixture>) {
+	return { app: f.app, threadId: "t_schema", kind: "chat" as const, actor: "agent:t_schema", emit() {}, mayApprove: () => true, notify: async () => "notice" };
+}
+
+type RegisteredTool = Parameters<ExtensionAPI["registerTool"]>[0];
+
+async function registerRawTool(raw: RegisteredTool) {
+	let registered: RegisteredTool | undefined;
+	const [extension] = sessionExtensions([{
+		plugin: "tuple", extension: (pi) => pi.registerTool(raw), isOpen: () => true, track: (fn) => fn(),
+		onFailure(error) { throw error; },
+	}], { threadId: "t_schema", kind: "chat", notice() {}, browser: () => undefined }, new Set(), withStepNote);
+	await extension!.factory({ registerTool: (tool: RegisteredTool) => { registered = tool; } } as ExtensionAPI);
+	assert.ok(registered);
+	return registered;
+}
+
+function assertProviderSchema(value: unknown, path: string): void {
+	if (Array.isArray(value)) {
+		value.forEach((item, i) => assertProviderSchema(item, `${path}[${i}]`));
+	} else if (value && typeof value === "object") {
+		assert.equal(Array.isArray((value as { items?: unknown }).items), false, `${path}.items`);
+		assert.equal(Object.hasOwn(value, "additionalItems"), false, `${path}.additionalItems`);
+		assert.equal(Object.hasOwn(value, "prefixItems"), false, `${path}.prefixItems`);
+		for (const [key, child] of Object.entries(value)) assertProviderSchema(child, `${path}.${key}`);
+	}
+}
+
+function assertSceneToolDeclarations(tools: { name: string; parameters: any }[]) {
+	for (const { name, parameters } of tools) assertProviderSchema(parameters, name);
+	const properties = (name: string) => {
+		const decl = tools.find((tool) => tool.name === `scene-finder_${name}`);
+		assert.ok(decl, name);
+		assert.equal(decl.parameters.properties.doing.type, "string");
+		return decl.parameters.properties;
+	};
+	const memory = properties("memory");
+	for (const range of [memory.best.properties.episodeRange, memory.candidates.items.properties.episodeRange]) {
+		assert.deepEqual([range.type, range.minItems, range.maxItems], ["array", 2, 2]);
+		assert.deepEqual([range.items.type, range.items.minimum], ["integer", 0]);
+	}
+	for (const quad of [memory.preset.properties.screenQuad, properties("prepare").screenQuad]) {
+		assert.deepEqual([quad.type, quad.minItems, quad.maxItems], ["array", 4, 4]);
+		assert.equal(quad.items.type, "object");
+		assert.deepEqual([quad.items.properties.x.type, quad.items.properties.y.type], ["number", "number"]);
+	}
+	assert.ok(properties("search").cutBorders);
+}
+
+const TEST_SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"]);
+const TEST_SUBSCHEMAS = new Set([
+	"items", "prefixItems", "additionalItems", "unevaluatedItems", "contains", "additionalProperties",
+	"unevaluatedProperties", "propertyNames", "contentSchema", "anyOf", "oneOf", "allOf", "not", "if", "then", "else",
+]);
+const TEST_BASE_URI = "https://json-schema.invalid/root.json";
+const testDocumentOf = (uri: string) => {
+	const h = uri.indexOf("#");
+	return h < 0 ? uri : uri.slice(0, h);
+};
+
+function indexTestResources(root: unknown) {
+	const byUri = new Map<string, { baseUri: string; root: any; anchors: Map<string, any>; dynamicAnchors: Map<string, any> }>();
+	const byNode = new WeakMap<object, { baseUri: string; root: any; anchors: Map<string, any>; dynamicAnchors: Map<string, any> }>();
+	const makeRes = (baseUri: string, node: any, prev?: { anchors: Map<string, any>; dynamicAnchors: Map<string, any> }) => {
+		const res = {
+			baseUri,
+			root: node,
+			anchors: new Map<string, any>(prev?.anchors),
+			dynamicAnchors: new Map<string, any>(prev?.dynamicAnchors),
+		};
+		byUri.set(baseUri, res);
+		if (node && typeof node === "object") byNode.set(node, res);
+		return res;
+	};
+	const rawRootId = root && typeof root === "object" && typeof (root as any).$id === "string" ? (root as any).$id : undefined;
+	const hasExplicitRootId = Boolean(rawRootId && !rawRootId.startsWith("#"));
+	const rootUri = hasExplicitRootId ? new URL(rawRootId!, TEST_BASE_URI) : new URL(TEST_BASE_URI);
+	const rootHash = rawRootId
+		? (rawRootId.startsWith("#") ? rawRootId.slice(1) : (rootUri.hash.length > 1 ? rootUri.hash.slice(1) : ""))
+		: "";
+	const rootDocUri = testDocumentOf(rootUri.href);
+	const rootRes = makeRes(rootDocUri, root);
+	if (rootDocUri !== TEST_BASE_URI) byUri.set(TEST_BASE_URI, rootRes);
+	if (rootHash && !rootHash.startsWith("/")) rootRes.anchors.set(rootHash, root);
+	const visited = new WeakSet<object>();
+	const walk = (value: unknown, context: "schema" | "map" | "data", res: typeof rootRes, isRoot: boolean) => {
+		if (Array.isArray(value)) {
+			value.forEach((item) => walk(item, context, res, false));
+			return;
+		}
+		if (!value || typeof value !== "object" || context === "data") return;
+		const obj = value as Record<string, unknown>;
+		if (context === "schema") {
+			if (visited.has(obj)) return;
+			visited.add(obj);
+		}
+		let current = res;
+		if (context === "schema" && !isRoot && typeof obj.$id === "string") {
+			const url = new URL(obj.$id, res.baseUri);
+			const hash = url.hash.length > 1 ? url.hash.slice(1) : "";
+			const docUri = testDocumentOf(url.href);
+			const existing = byUri.get(docUri);
+			current = makeRes(docUri, obj, existing);
+			if (hash && !hash.startsWith("/")) current.anchors.set(hash, obj);
+		}
+		if (context === "schema") {
+			const anchorTarget = byUri.get(current.baseUri) ?? current;
+			if (typeof obj.$anchor === "string" && obj.$anchor) anchorTarget.anchors.set(obj.$anchor, obj);
+			if (typeof obj.$dynamicAnchor === "string" && obj.$dynamicAnchor) {
+				anchorTarget.anchors.set(obj.$dynamicAnchor, obj);
+				anchorTarget.dynamicAnchors.set(obj.$dynamicAnchor, obj);
+			}
+		}
+		for (const [key, child] of Object.entries(obj)) {
+			const next = context === "map" || (context === "schema" && TEST_SUBSCHEMAS.has(key)) ? "schema"
+				: context === "schema" && TEST_SCHEMA_MAPS.has(key) ? "map" : "data";
+			if (next !== "data") walk(child, next, current, false);
+		}
+	};
+	walk(root, "schema", rootRes, true);
+	return { rootRes, byUri, byNode };
+}
+
+function resolveTestRef(root: unknown, rawRef: string, fromUri?: string): unknown {
+	const index = indexTestResources(root);
+	const current = (fromUri && index.byUri.get(fromUri)) || index.rootRes;
+	const url = new URL(rawRef, current.baseUri);
+	const hash = url.hash;
+	const docUri = testDocumentOf(url.href);
+	const targetRes = index.byUri.get(rawRef.startsWith("#") ? current.baseUri : docUri) ?? (rawRef.startsWith("#") ? current : undefined);
+	assert.ok(targetRes, `unresolved resource URI in ref: ${rawRef}`);
+	if (!hash || hash === "#") return targetRes.root;
+	const decoded = decodeURIComponent(hash.slice(1));
+	if (decoded.startsWith("/")) {
+		let target: any = targetRes.root;
+		for (const raw of decoded.slice(1).split("/")) {
+			const key = raw.replaceAll("~1", "/").replaceAll("~0", "~");
+			assert.ok(target && typeof target === "object" && Object.hasOwn(target, key), `dangling pointer: ${rawRef}`);
+			target = target[key];
+		}
+		return target;
+	}
+	const anchored = targetRes.anchors.get(decoded) ?? targetRes.dynamicAnchors.get(decoded);
+	assert.ok(anchored !== undefined, `dangling anchor: ${rawRef}`);
+	return anchored;
+}
+
+function assertRefsResolve(root: unknown, value: unknown = root, path = "schema"): void {
+	const index = indexTestResources(root);
+	const walk = (node: unknown, context: "schema" | "map" | "data", res: typeof index.rootRes, curPath: string) => {
+		if (Array.isArray(node)) {
+			node.forEach((item, i) => walk(item, context, res, `${curPath}[${i}]`));
+			return;
+		}
+		if (!node || typeof node !== "object" || context === "data") return;
+		const obj = node as Record<string, unknown>;
+		const current = context === "schema" ? (index.byNode.get(obj) ?? res) : res;
+		if (context === "schema") {
+			for (const refKey of ["$ref", "$dynamicRef"] as const) {
+				if (typeof obj[refKey] !== "string") continue;
+				const rawRef = obj[refKey] as string;
+				const target = resolveTestRef(root, rawRef, current.baseUri);
+				assert.ok(target !== undefined, `${curPath}.${refKey} dangling: ${rawRef}`);
+			}
+		}
+		for (const [key, child] of Object.entries(obj)) {
+			const next = context === "map" || (context === "schema" && TEST_SUBSCHEMAS.has(key)) ? "schema"
+				: context === "schema" && TEST_SCHEMA_MAPS.has(key) ? "map" : "data";
+			if (next !== "data") walk(child, next, current, `${curPath}.${key}`);
+		}
+	};
+	walk(value, "schema", index.rootRes, path);
+}
+
+test("Issue #32: Gemini and Qwen receive compatible schemas for all Scene Finder tools", { timeout: 10_000 }, async () => {
+	const f = fixture();
+	const plugins = await startPlugins([join(REPO_ROOT, "plugins/scene-finder")], { app: f.app });
+	try {
+		assert.equal(plugins.info("scene-finder").state, "active");
+		const tuple = Type.Tuple([Type.Integer(), Type.String()]);
+		const standalone = { type: "array", maxItems: 2 };
+		const schema = Type.Object({
+			rows: Type.Array(Type.Unknown(), { contains: tuple, minContains: 1, maxContains: 1 }),
+			conditional: Type.Unsafe({ if: tuple, then: tuple, else: { not: tuple } }),
+			standalone: Type.Unsafe({ ...standalone, additionalItems: false }),
+			heterogeneousIndex: Type.Unsafe({ $ref: "#/$defs/heterogeneous/items/0" }),
+			homogeneousIndex: Type.Unsafe({ $ref: "#/$defs/homogeneous/items/0" }),
+		}, {
+			$defs: { heterogeneous: tuple, homogeneous: Type.Tuple([Type.Integer(), Type.Integer()]) },
+			dependentSchemas: { rows: { properties: { conditional: tuple } } },
+			dependencies: { rows: ["conditional"], conditional: { properties: { rows: tuple } } },
+		});
+		const name = "tuple_schema";
+		const normalized = providerCompatibleToolSchema(schema) as any;
+		const normalizedTuple = { type: "array", items: { anyOf: [{ type: "integer" }, { type: "string" }] }, minItems: 2, maxItems: 2 };
+		assertProviderSchema(normalized, name);
+		assertRefsResolve(normalized, normalized, name);
+		assert.deepEqual(normalized.properties.rows, { type: "array", items: {}, contains: normalizedTuple, minContains: 1 });
+		assert.deepEqual(normalized.properties.conditional, { anyOf: [normalizedTuple, {}] });
+		assert.deepEqual(normalized.properties.standalone, standalone);
+		assert.deepEqual(resolveTestRef(normalized, normalized.properties.heterogeneousIndex.$ref), { type: "integer" });
+		assert.deepEqual(resolveTestRef(normalized, normalized.properties.homogeneousIndex.$ref), { type: "integer" });
+		assert.deepEqual(normalized.$defs.heterogeneous, normalizedTuple);
+		assert.deepEqual(normalized.$defs.homogeneous, { ...normalizedTuple, items: { type: "integer" } });
+		assert.deepEqual(normalized.dependentSchemas, { rows: { properties: { conditional: normalizedTuple } } });
+		assert.deepEqual(normalized.dependencies, { rows: ["conditional"], conditional: { properties: { rows: normalizedTuple } } });
+		f.app.operations.add({ name: "tuple.schema", tool: name, summary: "Check nested tuple schemas", effect: "read", input: schema, run: async () => "ok" });
+		const raw = await registerRawTool({
+			name: "tuple_raw", label: "Tuple", description: "Check nested tuple schemas", parameters: schema,
+			execute: async () => ({ content: [], details: {} }),
+		});
+
+		const runtime = await ModelRuntime.create({ authPath: join(f.app.paths.pi, "auth.json"), refreshOnCreate: false });
+		const tools = [...buildTools(sceneToolContext(f)).map(withStepNote), raw].map(toToolDeclaration);
+		for (const [provider, id] of [["google", "gemini-4-hydrogen"], ["qwen-token-plan", "qwen4-max"], ["qwen-token-plan", "qwen3.6-plus"]] as const) {
+			const model = runtime.getModel(provider, id);
+			assert.ok(model, id);
+			const controller = new AbortController();
+			let payload: any;
+			const result = await runtime.streamSimple(model, { messages: [{ role: "user", content: "What movie is this?", timestamp: 0 }], tools }, {
+				apiKey: "test-key",
+				signal: controller.signal,
+				...(provider === "google" ? { reasoning: "low" as const } : {}),
+				onPayload(body) {
+					payload = body;
+					controller.abort();
+					throw new Error("Captured tool declarations before network");
+				},
+			}).result();
+			assert.ok(payload, `${id}: ${result.errorMessage}`);
+			const declarations = provider === "google"
+				? payload.config.tools.flatMap((group: any) => group.functionDeclarations.map((tool: any) => ({ name: tool.name, parameters: tool.parametersJsonSchema })))
+				: payload.tools.map((tool: any) => tool.function);
+			assert.equal(declarations.length, tools.length, id);
+			assertSceneToolDeclarations(declarations);
+			for (const toolName of [name, raw.name]) {
+				const declaration = declarations.find((tool: { name: string }) => tool.name === toolName);
+				assert.ok(declaration, `${id}: ${toolName}`);
+				assertRefsResolve(declaration.parameters, declaration.parameters, `${id}: ${toolName}`);
+				assert.deepEqual(declaration.parameters.properties.rows.contains, normalizedTuple, id);
+				assert.deepEqual(declaration.parameters.properties.standalone, standalone, id);
+				assert.deepEqual(resolveTestRef(declaration.parameters, declaration.parameters.properties.heterogeneousIndex.$ref), { type: "integer" }, id);
+				assert.deepEqual(resolveTestRef(declaration.parameters, declaration.parameters.properties.homogeneousIndex.$ref), { type: "integer" }, id);
+				assert.equal(declaration.parameters.properties.doing.type, "string");
+			}
+		}
+	} finally { await plugins.close(); f.close(); }
+});
+
+test("Issue #32: typed and raw plugin tools clone and normalize tuple schemas", async () => {
+	const f = fixture();
+	try {
+		const schema = Type.Object({
+			homogeneous: Type.Tuple([Type.Integer({ minimum: 0, maximum: 9 }), Type.Integer({ maximum: 9, minimum: 0 })]),
+			heterogeneous: Type.Tuple([Type.Integer(), Type.String(), Type.Integer()]),
+			empty: Type.Tuple([]),
+			nested: Type.Unsafe({
+				type: "object",
+				patternProperties: { "^a": { allOf: [{ type: "array", prefixItems: [{ type: "integer" }], items: false }] } },
+				additionalProperties: {
+					oneOf: [
+						{ type: "array", prefixItems: [{ type: "string" }, { type: "number" }], minItems: 1, maxItems: 3 },
+						{ type: "array", items: { type: "boolean" }, additionalItems: false },
+					],
+				},
+			}),
+		});
+		const original = JSON.stringify(schema);
+		const expected = {
+			homogeneous: { type: "array", items: { type: "integer", minimum: 0, maximum: 9 }, minItems: 2, maxItems: 2 },
+			heterogeneous: { type: "array", items: { anyOf: [{ type: "integer" }, { type: "string" }] }, minItems: 3, maxItems: 3 },
+			empty: { type: "array", items: {}, minItems: 0, maxItems: 0 },
+			nested: {
+				type: "object",
+				patternProperties: { "^a": { allOf: [{ type: "array", items: { type: "integer" }, maxItems: 1 }] } },
+				additionalProperties: {
+					anyOf: [
+						{ type: "array", items: {}, minItems: 1, maxItems: 3 },
+						{ type: "array", items: { type: "boolean" } },
+					],
+				},
+			},
+		};
+		const normalized = providerCompatibleToolSchema(schema);
+		assert.notEqual(normalized, schema);
+		assert.deepEqual(normalized.properties, expected);
+		assert.deepEqual(providerCompatibleToolSchema(normalized), normalized);
+		assert.deepEqual(providerCompatibleToolSchema({ type: "array", prefixItems: [], items: true }), { type: "array", items: {} });
+		for (const value of [null, undefined, false, "string", new Date(0)]) {
+			assert.equal(providerCompatibleToolSchema(value), value);
+		}
+
+		const name = "tuple_check";
+		f.app.operations.add({ name: "tuple.check", tool: name, summary: "Check tuples", effect: "read", input: schema, run: async () => "ok" });
+		const typed = buildTools(sceneToolContext(f)).find((tool) => tool.name === name);
+		assert.ok(typed);
+		assert.deepEqual(typed.parameters, normalized);
+		const op = f.app.operations.get("tuple.check");
+		assert.ok(op);
+		assert.equal(op.input, schema);
+		const input = { homogeneous: [0, 1], heterogeneous: [0, "title", 1], empty: [], nested: {} };
+		assert.deepEqual(prepareInput(op, input), input);
+		assert.throws(() => prepareInput(op, { ...input, heterogeneous: [0, "title", "invalid"] }), /heterogeneous/);
+
+		const raw = { name, label: name, description: "Check tuples", parameters: schema, execute: async () => ({ content: [], details: {} }) };
+		const registered = await registerRawTool(raw);
+		const { doing, ...properties } = (registered.parameters as { properties: Record<string, unknown> }).properties;
+		assert.ok(doing);
+		assert.deepEqual(properties, expected);
+		assert.notEqual(registered, raw);
+		assert.equal(raw.parameters, schema);
+		assert.equal(JSON.stringify(schema), original);
+	} finally { f.close(); }
+});
+
+test("typed and raw plugin tools validate and coerce tuple positions before Pi validation with step notes enabled", async (t) => {
+	const cases = [
+		{ item: Type.Boolean(), invalid: [1, 1.5], invalidPosition: 1, input: [1, true], expected: [1, true] },
+		{ item: Type.Number(), input: [1, "2.8"], expected: [1, 2.8] },
+		{ item: Type.String(), invalid: ["title", "bad"], invalidPosition: 0, input: [1, "ok"], expected: [1, "ok"] },
+	];
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const doing = "Checking the tuple";
+	for (const { item, invalid, invalidPosition, input, expected } of cases) {
+		const f = fixture();
+		try {
+			const parameters = Type.Object({ tuple: Type.Tuple([Type.Integer(), item]) }, { additionalProperties: false });
+			const run = t.mock.fn(async (_ctx: unknown, _params: unknown) => "ok");
+			const execute = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			f.app.operations.add({ name: "tuple.check", tool: "tuple_typed", summary: "Check tuple positions", effect: "read", input: parameters, run });
+			const typed = buildTools(sceneToolContext(f)).find((tool) => tool.name === "tuple_typed");
+			assert.ok(typed);
+
+			const registered = await registerRawTool({ name: "tuple_raw", label: "Tuple", description: "Check tuple positions", parameters, execute });
+
+			for (const [tool, handler] of [[withStepNote(typed), run], [registered, execute]] as const) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assert.ok(tool.prepareArguments, tool.name);
+				if (invalid) {
+					const invalidArgs = { tuple: invalid, doing };
+					const error = new RegExp(`Validation failed[\\s\\S]*tuple\\.${invalidPosition}`);
+					assert.throws(() => tool.prepareArguments!(invalidArgs), error, tool.name);
+					assert.equal(handler.mock.callCount(), 0, tool.name);
+					assert.throws(() => tool.execute("direct", invalidArgs, undefined, undefined, context), error, tool.name);
+					assert.equal(handler.mock.callCount(), 0, tool.name);
+				}
+
+				const call = fauxToolCall(tool.name, { tuple: input, doing });
+				const prepared = tool.prepareArguments(call.arguments);
+				assert.deepEqual(prepared, { tuple: expected, doing }, tool.name);
+				const validated = validateToolArguments(tool, { ...call, arguments: prepared });
+				await tool.execute(call.id, validated, undefined, undefined, context);
+				assert.equal(handler.mock.callCount(), 1, tool.name);
+				assert.deepEqual(handler.mock.calls[0]?.arguments[1], { tuple: expected }, tool.name);
+			}
+		} finally { f.close(); }
+	}
+});
+
+test("widened tuples and repaired references pass Pi validation with step notes enabled", async (t) => {
+	const integerFirst = Type.Tuple([Type.Integer(), Type.String()]);
+	const stringFirst = Type.Tuple([Type.String(), Type.Integer()]);
+	const conditional = { if: stringFirst, then: { maxItems: 0 } };
+	const cases = [
+		{ name: "oneOf", schema: { oneOf: [integerFirst, stringFirst] }, valid: [[1, "title"], ["title", 1]], invalid: ["title", "bad"] },
+		{ name: "not", schema: { not: stringFirst }, valid: [[1, "title"]], invalid: ["title", 1] },
+		{ name: "if with else", schema: { ...conditional, else: {} }, valid: [[1, "title"]], invalid: ["title", 1] },
+		{ name: "if without else", schema: conditional, valid: [[1, "title"]], invalid: ["title", 1] },
+		{
+			name: "not with a reference to properties",
+			schema: { not: { $ref: "#/properties/pair" } },
+			properties: { pair: Type.Optional(integerFirst) },
+			valid: [["a", 1]],
+			invalid: [1, "a"],
+		},
+		{
+			name: "contains with maxContains",
+			schema: { type: "array", contains: integerFirst, minContains: 1, maxContains: 1 },
+			valid: [[[1, "a"], ["b", 2]]],
+			invalid: [[1, "a"], [2, "b"]],
+		},
+		...([
+			["heterogeneous", integerFirst],
+			["homogeneous", Type.Tuple([Type.Integer(), Type.Integer()])],
+		] as const).map(([kind, pair]) => ({
+			name: `a reference to a ${kind} tuple item`,
+			schema: { $ref: "#/$defs/pair/items/0" },
+			definitions: { $defs: { pair } },
+			valid: [1],
+			invalid: "bad",
+		})),
+		...([
+			{
+				name: "not with a conflicting sibling minimum on a repaired tuple reference",
+				schema: { not: { $ref: "#/$defs/pair/items/0", minimum: 1 } },
+				valid: [2],
+				invalid: 4,
+			},
+			{
+				name: "contains/maxContains with a conflicting sibling minimum on a repaired tuple reference",
+				schema: { type: "array", contains: { $ref: "#/$defs/pair/items/0", minimum: 1 }, minContains: 1, maxContains: 1 },
+				valid: [[2, 3]],
+				invalid: [3, 4],
+			},
+		]).map((entry) => ({
+			...entry,
+			definitions: { $defs: { pair: Type.Tuple([Type.Integer({ minimum: 3 }), Type.Integer({ minimum: 3 })]) } },
+		})),
+		...(["$defs", "definitions"] as const).map((key) => ({
+			name: `not with a reference to ${key}`,
+			schema: { not: { $ref: `#/${key}/stringFirst` } },
+			definitions: { [key]: { stringFirst } },
+			valid: [[1, "title"]],
+			invalid: ["title", 1],
+		})),
+		{
+			name: "repaired tuple reference with unevaluatedProperties",
+			schema: { $ref: "#/$defs/pair/items/0", unevaluatedProperties: false },
+			definitions: { $defs: { pair: Type.Tuple([Type.Object({ a: Type.Integer() }), Type.String()]) } },
+			valid: [{ a: 4 }],
+			invalid: { a: 4, b: 1 },
+		},
+		{
+			name: "repaired tuple reference with unevaluatedItems",
+			schema: { $ref: "#/$defs/pair/items/0", unevaluatedItems: false },
+			definitions: { $defs: { pair: Type.Tuple([Type.Tuple([Type.Integer()]), Type.String()]) } },
+			valid: [[4]],
+			invalid: [4, 5],
+		},
+		{
+			name: "if/then with unevaluatedProperties",
+			schema: {
+				type: "object",
+				properties: { t: integerFirst },
+				if: { properties: { t: integerFirst } },
+				then: { properties: { extra: { type: "string" } } },
+				unevaluatedProperties: false,
+			},
+			valid: [{ t: [1, "a"], extra: "hi" }],
+			invalid: { t: [1, "a"], extra: "hi", bogus: 1 },
+		},
+		{
+			name: "if/then/else with unevaluatedProperties",
+			schema: {
+				type: "object",
+				if: { properties: { kind: integerFirst }, required: ["kind"] },
+				then: { properties: { a: { type: "string" } } },
+				else: { properties: { b: { type: "string" } } },
+				unevaluatedProperties: false,
+			},
+			valid: [{ kind: [1, "a"], a: "ok" }],
+			invalid: { kind: [1, "a"], a: "ok", bogus: 1 },
+		},
+		{
+			name: "reference to sibling allOf index of repaired alias",
+			schema: { $ref: "#/properties/alias/allOf/0" },
+			properties: { alias: Type.Optional(Type.Unsafe({ $ref: "#/$defs/pair/items/0", allOf: [{ type: "integer", minimum: 1 }] })) },
+			definitions: { $defs: { pair: Type.Tuple([Type.Integer({ minimum: 3 }), Type.String()]) } },
+			valid: [2],
+			invalid: 0,
+		},
+		...([
+			["plain", "#/$defs/pair/items/anyOf/0"],
+			["percent-encoded", "#/%24defs/pair/items/anyOf/0"],
+		] as const).map(([label, ref]) => ({
+			name: `${label} reference displaced by prefixItems + items.anyOf`,
+			schema: { $ref: ref },
+			definitions: {
+				$defs: {
+					pair: {
+						type: "array",
+						prefixItems: [{ type: "boolean" }],
+						items: { anyOf: [{ type: "integer" }, { type: "string" }] },
+					},
+				},
+			},
+			valid: [4],
+			invalid: "bad",
+		})),
+		...(["tuple-first", "plain-first"] as const).map((order) => ({
+			name: `recursive widening deleting referenced not (${order})`,
+			order,
+			schema: { $ref: "#/properties/plain/not" },
+			properties: { plain: Type.Optional(Type.Unsafe({ not: { $ref: "#/$defs/min" } })) },
+			definitions: {
+				$defs: {
+					min: Type.Integer({ minimum: 3 }),
+					cycle: Type.Tuple([Type.Object({ self: Type.Optional(Type.Unsafe({ $ref: "#/$defs/cycle/items/0" })) })]),
+				},
+			},
+			valid: [4],
+			invalid: 2,
+		})),
+		...(["tuple-first", "plain-first"] as const).map((order) => ({
+			name: `vacuous bare recursive cycle deleting referenced not (${order})`,
+			order,
+			schema: { $ref: "#/properties/plain/not" },
+			properties: { plain: Type.Optional(Type.Unsafe({ not: { $ref: "#/$defs/min" } })) },
+			definitions: {
+				$defs: {
+					min: Type.Integer({ minimum: 3 }),
+					cycle: Type.Tuple([Type.Unsafe({ $ref: "#/$defs/cycle/items/0" })]),
+				},
+			},
+			valid: [4],
+			invalid: 2,
+		})),
+		{
+			name: "nested $id resource isolates local #/$defs/t/items/0 from root",
+			schema: {
+				$id: "https://example.com/sub",
+				$defs: { t: Type.Tuple([Type.Integer(), Type.String()]) },
+				$ref: "#/$defs/t/items/0",
+			},
+			definitions: {
+				$id: "https://example.com/root",
+				$defs: { t: Type.Tuple([Type.Integer({ minimum: 10 }), Type.String()]) },
+			},
+			valid: [1],
+			invalid: "bad",
+		},
+		{
+			name: "named $anchor inside open prefixItems tuple",
+			schema: { $ref: "#item0" },
+			definitions: {
+				$defs: { pair: { type: "array", prefixItems: [{ $anchor: "item0", type: "integer", minimum: 2 }] } },
+			},
+			valid: [2],
+			invalid: 1,
+		},
+		{
+			name: "absolute URI pointing into root tuple",
+			schema: { $ref: "https://example.com/root#/$defs/pair/items/0" },
+			definitions: {
+				$id: "https://example.com/root",
+				$defs: { pair: Type.Tuple([Type.Integer({ minimum: 2 }), Type.String()]) },
+			},
+			valid: [2],
+			invalid: 1,
+		},
+		{
+			name: "absolute URI pointing into nested $id inside open prefixItems tuple",
+			schema: { $ref: "https://example.com/nested#/$defs/val" },
+			definitions: {
+				$id: "https://example.com/root",
+				$defs: {
+					pair: {
+						type: "array",
+						prefixItems: [{
+							$id: "https://example.com/nested",
+							$defs: { val: { type: "integer", minimum: 2 } },
+							$ref: "#/$defs/val",
+						}],
+					},
+				},
+			},
+			valid: [2],
+			invalid: 1,
+		},
+		{
+			name: "$dynamicRef under not targeting heterogeneous tuple",
+			schema: { not: { $dynamicRef: "#/$defs/pair" } },
+			definitions: { $defs: { pair: integerFirst } },
+			valid: [["ok", 1]],
+			invalid: [1, "ok"],
+		},
+		{
+			name: "$dynamicRef under not targeting $dynamicAnchor tuple",
+			schema: { not: { $dynamicRef: "#node" } },
+			definitions: {
+				$defs: {
+					node: {
+						$dynamicAnchor: "node",
+						type: "array",
+						items: [{ type: "string" }, { type: "integer" }],
+						additionalItems: false,
+					},
+				},
+			},
+			valid: [[1, "ok"]],
+			invalid: ["ok", 1],
+		},
+		{
+			name: "$dynamicRef targeting displaced tuple position",
+			schema: { $dynamicRef: "#/$defs/pair/items/0" },
+			definitions: { $defs: { pair: integerFirst } },
+			valid: [1],
+			invalid: 1.5,
+		},
+		{
+			name: "$dynamicRef targeting displaced $dynamicAnchor inside open prefixItems",
+			schema: { $dynamicRef: "#item0" },
+			definitions: {
+				$defs: { pair: { type: "array", prefixItems: [{ $dynamicAnchor: "item0", type: "integer", minimum: 2 }] } },
+			},
+			valid: [2],
+			invalid: 1,
+		},
+		{
+			name: "surviving relative $id child resource pointer",
+			schema: { $ref: "child.json#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					c: { $id: "child.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false },
+				},
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted relative $id child resource inside open prefixItems",
+			typeboxUnsupported: true,
+			schema: { $ref: "child.json#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "child.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted relative $id child resource root ref inside open prefixItems",
+			schema: { $ref: "child.json" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "child.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			valid: [[3]],
+			invalid: [4],
+		},
+		{
+			name: "cross-resource pointer into absolute nested $id preserves child scope",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: {
+					item: { const: 8 },
+					c: {
+						$id: "https://example.com/child",
+						$defs: { item: { const: 3 } },
+						type: "array",
+						prefixItems: [{ $ref: "#/$defs/item" }],
+						items: false,
+					},
+				},
+			},
+			valid: [3],
+			invalid: 8,
+		},
+		{
+			name: "cross-resource pointer into relative nested $id preserves child scope",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: {
+					item: { const: 8 },
+					c: {
+						$id: "child.json",
+						$defs: { item: { const: 3 } },
+						type: "array",
+						prefixItems: [{ $ref: "#/$defs/item" }],
+						items: false,
+					},
+				},
+			},
+			valid: [3],
+			invalid: 8,
+		},
+		{
+			name: "percent-encoded %2F separator on $ref",
+			schema: { $ref: "#%2F$defs/p/prefixItems/0" },
+			definitions: {
+				$defs: { p: { type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "percent-encoded %2F separator on $dynamicRef",
+			schema: { $dynamicRef: "#%2F$defs/p/prefixItems/0" },
+			definitions: {
+				$defs: { p: { type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "surviving relative $id: schema.json does not collide with synthetic root",
+			schema: { $ref: "schema.json#/prefixItems/0" },
+			definitions: {
+				$defs: { c: { $id: "schema.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted relative $id: schema.json inside open prefixItems does not collide with synthetic root",
+			typeboxUnsupported: true,
+			schema: { $ref: "schema.json#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "schema.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "duplicate relative $id: dir/root.json on root and child does not re-resolve root",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$id: "dir/root.json",
+				$defs: { c: { $id: "dir/root.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "detached hoisted relative $id: dir/root.json with nested grandchild does not re-resolve",
+			typeboxUnsupported: true,
+			schema: { $ref: "dir/root.json#/$defs/g/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{
+							$id: "dir/root.json",
+							$defs: { g: { $id: "dir/root.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+						}],
+					},
+				},
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "surviving colon-in-filename relative $id: ./a:b.json emits ./ prefix",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: { c: { $id: "./a:b.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			assertNormalized: (params: any) => assert.match(params.properties.tuple.$ref, /^\.\/a:b\.json#\/\$defs\//),
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted colon-in-filename relative $id: ./a:b.json inside open prefixItems",
+			typeboxUnsupported: true,
+			schema: { $ref: "./a:b.json#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "./a:b.json", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "surviving query-only relative $id: ?v=1 preserves query prefix",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: { c: { $id: "?v=1", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			assertNormalized: (params: any) => assert.match(params.properties.tuple.$ref, /^\?v=1#\/\$defs\//),
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted query-only relative $id: ?v=1 inside open prefixItems preserves $id",
+			typeboxUnsupported: true,
+			schema: { $ref: "?v=1#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "?v=1", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params: any) => {
+				assert.match(params.properties.tuple.$ref, /^\?v=1#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "?v=1");
+			},
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "surviving bare-query relative $id: ? preserves query delimiter",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: { c: { $id: "?", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			assertNormalized: (params: any) => assert.match(params.properties.tuple.$ref, /^\?#\/\$defs\//),
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "surviving explicit empty query relative $id: child.json? preserves trailing ?",
+			typeboxUnsupported: true,
+			schema: { $ref: "#/$defs/c/prefixItems/0" },
+			definitions: {
+				$defs: { c: { $id: "child.json?", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			assertNormalized: (params: any) => assert.match(params.properties.tuple.$ref, /^child\.json\?#\/\$defs\//),
+			valid: [3],
+			invalid: 4,
+		},
+		{
+			name: "hoisted explicit empty query relative $id: child.json? inside open prefixItems",
+			typeboxUnsupported: true,
+			schema: { $ref: "child.json?#/prefixItems/0" },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "child.json?", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params: any) => {
+				assert.match(params.properties.tuple.$ref, /^child\.json\?#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "child.json?");
+			},
+			valid: [3],
+			invalid: 4,
+		},
+	];
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const doing = "Checking the tuple";
+	for (const entry of cases) {
+		await t.test(entry.name, async (t) => {
+			const f = fixture();
+			t.after(() => f.close());
+			const extraProps = ("properties" in entry ? entry.properties : {}) as Type.TProperties;
+			const props: Type.TProperties = "order" in entry && entry.order === "plain-first"
+				? { ...extraProps, tuple: Type.Unsafe(entry.schema) }
+				: { tuple: Type.Unsafe(entry.schema), ...extraProps };
+			const parameters = Type.Object(props, {
+				additionalProperties: false, ...("definitions" in entry ? entry.definitions : {}),
+			});
+			const run = t.mock.fn(async (_ctx: unknown, _params: unknown) => "ok");
+			const wrappedExec = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			const execute = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			f.app.operations.add({ name: "tuple.check", tool: "tuple_typed", summary: "Check tuple constraints", effect: "read", input: parameters, run });
+			const typed = buildTools(sceneToolContext(f)).find((tool) => tool.name === "tuple_typed");
+			assert.ok(typed);
+			const raw = await registerRawTool({ name: "tuple_raw", label: "Tuple", description: "Check tuple constraints", parameters, execute });
+			const typeboxUnsupported = "typeboxUnsupported" in entry && entry.typeboxUnsupported === true;
+			const targets: readonly (readonly [RegisteredTool, typeof run | typeof execute | undefined])[] = typeboxUnsupported
+				? [
+						[withStepNote(typed), undefined],
+						[withStepNote(withProviderCompatibleSchema({ name: "tuple_wrapped", label: "Tuple", description: "Check tuple constraints", parameters, execute: wrappedExec })), wrappedExec],
+						[raw, execute],
+					]
+				: [[withStepNote(typed), run], [raw, execute]];
+
+			for (const [tool, handler] of targets) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				assert.equal(JSON.stringify(tool.parameters).includes("reelix.local"), false, `${entry.name} (${tool.name}) leaked synthetic origin`);
+				assert.equal(JSON.stringify(tool.parameters).includes("__reelix_root_"), false, `${entry.name} (${tool.name}) leaked synthetic root filename`);
+				if ("assertNormalized" in entry && typeof entry.assertNormalized === "function") entry.assertNormalized(tool.parameters);
+				assert.ok(tool.prepareArguments, tool.name);
+				const invalidCall = fauxToolCall(tool.name, { tuple: entry.invalid as any, doing });
+				assert.throws(() => tool.prepareArguments!(invalidCall.arguments), /Validation failed/, tool.name);
+				if (handler) {
+					assert.throws(() => tool.execute(invalidCall.id, invalidCall.arguments, undefined, undefined, context), /Validation failed/, tool.name);
+					assert.equal(handler.mock.callCount(), 0, tool.name);
+				}
+
+				for (const tuple of entry.valid) {
+					const call = fauxToolCall(tool.name, { tuple, doing });
+					const prepared: unknown = tool.prepareArguments(call.arguments);
+					assert.deepEqual(prepared, { tuple, doing }, tool.name);
+					const preparedCall = { ...call, arguments: prepared as typeof call.arguments };
+					const validated = validateToolArguments(tool, preparedCall);
+					if (handler) await tool.execute(call.id, validated, undefined, undefined, context);
+				}
+				if (handler) assert.deepEqual(handler.mock.calls.map((call) => call.arguments[1]), entry.valid.map((tuple) => ({ tuple })), tool.name);
+			}
+		});
+	}
+});
+
+test("tuple item references repair nested pointers and preserve sibling keywords", () => {
+	const target = { type: "integer", minimum: 0 };
+	const itemRef = "#/$defs/a~1b~0c/prefixItems/0";
+	const nestedRef = { $ref: itemRef, minimum: 2 };
+	const outerRef = "#/$defs/outer/items/0";
+	const cycleRef = "#/$defs/cycle/items/0";
+	const schema = {
+		$defs: {
+			"a/b~c": { type: "array", prefixItems: [target], items: false },
+			outer: Type.Tuple([Type.Object({ item: Type.Unsafe(nestedRef) })]),
+			cycle: Type.Tuple([Type.Unsafe({ $ref: cycleRef })]),
+		},
+		properties: {
+			value: { $ref: outerRef },
+			cycle: { $ref: cycleRef, description: "Recursive tuple item" },
+		},
+	};
+	const normalized = providerCompatibleToolSchema(schema);
+	assertProviderSchema(normalized, "nested reference");
+	assertRefsResolve(normalized, normalized, "nested reference");
+	const outer = resolveTestRef(normalized, normalized.properties.value.$ref) as any;
+	assert.equal(outer.type, "object");
+	assert.deepEqual(outer.required, ["item"]);
+	assert.equal(outer.properties.item.minimum, 2);
+	assert.deepEqual(resolveTestRef(normalized, outer.properties.item.$ref), target);
+	assert.equal(normalized.properties.cycle.description, "Recursive tuple item");
+	assert.deepEqual(resolveTestRef(normalized, normalized.properties.cycle.$ref), {});
+});
+
+test("Issue #32: detached hoisting does not pollute root displaced paths", () => {
+	const schema = {
+		$defs: {
+			outer: {
+				type: "array",
+				prefixItems: [{
+					type: "object",
+					properties: { t: { type: "array", prefixItems: [{ type: "integer" }], items: false } },
+				}],
+				items: false,
+			},
+		},
+		properties: {
+			t: { type: "array", items: { type: "string" } },
+			fromOuter: { $ref: "#/$defs/outer/prefixItems/0" },
+			guarded: { not: { $ref: "#/properties/t/items" } },
+		},
+	};
+	const normalized = providerCompatibleToolSchema(schema);
+	assertProviderSchema(normalized, "detached_isolation");
+	assertRefsResolve(normalized, normalized, "detached_isolation");
+	assert.deepEqual(normalized.properties.guarded, { not: { $ref: "#/properties/t/items" } });
+});
+
+test("Issue #32: nested $id resource stays singular across multiple repair passes and root allocations", async () => {
+	const f = fixture();
+	try {
+		const parameters = Type.Object({
+			r0: Type.Unsafe({ $ref: "#/$defs/a/items/0" }),
+			r1: Type.Unsafe({ $ref: "#/$defs/b/items/0" }),
+			tuple: Type.Unsafe({
+				$id: "https://example.com/sub",
+				$defs: { t: Type.Tuple([Type.Integer(), Type.String()]) },
+				$ref: "#/$defs/t/items/0",
+			}),
+		}, {
+			$id: "https://example.com/root",
+			$defs: {
+				a: Type.Tuple([Type.Integer({ minimum: 10 }), Type.String()]),
+				b: Type.Tuple([Type.Integer({ minimum: 10 }), Type.Boolean()]),
+				t: Type.Tuple([Type.Integer({ minimum: 10 }), Type.String()]),
+			},
+			additionalProperties: false,
+		});
+		const normalized = providerCompatibleToolSchema(parameters);
+		assertProviderSchema(normalized, "nested_id_singular");
+		assertRefsResolve(normalized, normalized, "nested_id_singular");
+		const occurrences = JSON.stringify(normalized).split('"https://example.com/sub"').length - 1;
+		assert.equal(occurrences, 1, "expected nested $id resource to appear exactly once without duplicate hoisting");
+
+		const context = {} as Parameters<RegisteredTool["execute"]>[4];
+		const doing = "Checking nested resource";
+		const run = async () => "ok";
+		f.app.operations.add({ name: "nested.id", tool: "nested_id_typed", summary: "nested id", effect: "read", input: parameters, run });
+		const typed = withStepNote(buildTools(sceneToolContext(f)).find((t) => t.name === "nested_id_typed")!);
+		const raw = await registerRawTool({ name: "tuple_nested_id_raw", label: "NestedId", description: "nested id", parameters, execute: async () => ({ content: [], details: {} }) });
+		for (const tool of [typed, raw]) {
+			const ok = fauxToolCall(tool.name, { r0: 10, r1: 12, tuple: 1, doing });
+			const prepared = tool.prepareArguments!(ok.arguments);
+			const validated = validateToolArguments(tool, { ...ok, arguments: prepared as typeof ok.arguments });
+			await tool.execute(ok.id, validated, undefined, undefined, context);
+			assert.throws(() => tool.prepareArguments!({ r0: 10, r1: 12, tuple: "bad", doing }), /Validation failed/, tool.name);
+			assert.throws(() => tool.prepareArguments!({ r0: 5, r1: 12, tuple: 1, doing }), /Validation failed/, tool.name);
+		}
+	} finally { f.close(); }
+});
+
+test("Issue #32: absolute-URI vacuous bare cycle breaks cleanly without dangling refs", () => {
+	const schema = Type.Object({
+		plain: Type.Optional(Type.Unsafe({ not: { $ref: "#/$defs/min" } })),
+		x: Type.Unsafe({ $ref: "#/properties/plain/not" }),
+	}, {
+		$id: "https://example.com/root",
+		$defs: {
+			min: Type.Integer({ minimum: 3 }),
+			cycle: Type.Tuple([Type.Unsafe({ $ref: "https://example.com/root#/$defs/cycle/items/0" })]),
+		},
+	});
+	const normalized = providerCompatibleToolSchema(schema);
+	assertProviderSchema(normalized, "abs_bare_cycle");
+	assertRefsResolve(normalized, normalized, "abs_bare_cycle");
+	assert.deepEqual(validateToolArguments({ name: "abs_cycle", description: "abs_cycle", parameters: normalized as any }, fauxToolCall("abs_cycle", { x: 4 })), { x: 4 });
+});
+
+test("Issue #32: provider-compatible wrapper matches original Pi validation and coercion", async (t) => {
+	const integerFirst = Type.Tuple([Type.Integer(), Type.String()]);
+	const stringFirst = Type.Tuple([Type.String(), Type.Integer()]);
+	const doing = "Checking selective coercion";
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const assistantMessage = fauxAssistantMessage([]);
+	const runCase = async (
+		tool: RegisteredTool,
+		args: Record<string, unknown>,
+	) => {
+		const call = fauxToolCall(tool.name, { ...args, doing });
+		return runToolCall(call, {
+			tools: [{
+				name: tool.name,
+				label: tool.label,
+				description: tool.description,
+				parameters: tool.parameters,
+				prepareArguments: tool.prepareArguments,
+				execute: (id, params, signal, onUpdate) => tool.execute(id, params, signal, onUpdate, context),
+			}],
+			assistantMessage,
+			context: { messages: [], tools: [] },
+		});
+	};
+
+	const cases: {
+		name: string;
+		parameters: unknown;
+		valid: { input: Record<string, unknown>; expected: Record<string, unknown> }[];
+		invalid: Record<string, unknown>[];
+	}[] = [
+		{
+			name: "widened oneOf alongside optional note, integer limit, and valid tuple",
+			parameters: Type.Object({
+				x: Type.Unsafe({ oneOf: [integerFirst, stringFirst] }),
+				note: Type.Optional(Type.String()),
+				limit: Type.Optional(Type.Integer()),
+				pair: Type.Optional(Type.Tuple([Type.Integer(), Type.Number()])),
+			}, { additionalProperties: false }),
+			valid: [
+				{ input: { x: [2, "ok"], note: null }, expected: { x: [2, "ok"] } },
+				{ input: { x: [2, "ok"], limit: "3" }, expected: { x: [2, "ok"], limit: 3 } },
+				{ input: { x: [2, "ok"] }, expected: { x: [2, "ok"] } },
+				{ input: { x: [1, 2], note: null, limit: "3" }, expected: { x: [1, "2"], limit: 3 } },
+				{ input: { x: [2, "ok"], note: null, limit: "3", pair: [1, "2.8"] }, expected: { x: [2, "ok"], limit: 3, pair: [1, 2.8] } },
+			],
+			invalid: [
+				{ x: ["a", "b"] },
+				{ x: ["a", "b"], note: null, limit: "3" },
+			],
+		},
+		{
+			name: "repaired $ref alongside optional note and integer limit",
+			parameters: Type.Object({
+				tuple: Type.Unsafe({ $ref: "#/$defs/pair/items/0" }),
+				note: Type.Optional(Type.String()),
+				limit: Type.Optional(Type.Integer()),
+			}, { $defs: { pair: integerFirst }, additionalProperties: false }),
+			valid: [
+				{ input: { tuple: 1, note: null, limit: "3" }, expected: { tuple: 1, limit: 3 } },
+			],
+			invalid: [
+				{ tuple: "bad", note: null, limit: "3" },
+			],
+		},
+		{
+			name: "optional widened oneOf property passed null",
+			parameters: Type.Object({
+				x: Type.Optional(Type.Unsafe({ oneOf: [integerFirst, stringFirst] })),
+				limit: Type.Optional(Type.Integer()),
+			}, { additionalProperties: false }),
+			valid: [
+				{ input: { x: null, limit: "3" }, expected: { limit: 3 } },
+			],
+			invalid: [
+				{ x: ["a", "b"], limit: "3" },
+			],
+		},
+		{
+			name: "root-level object with sibling properties and widened oneOf",
+			parameters: {
+				type: "object",
+				properties: {
+					note: { type: "string" },
+					limit: { type: "integer" },
+				},
+				oneOf: [
+					{ properties: { x: integerFirst }, required: ["x"] },
+					{ properties: { x: stringFirst }, required: ["x"] },
+				],
+			},
+			valid: [
+				{ input: { x: [2, "ok"], note: null, limit: "3" }, expected: { x: [2, "ok"], limit: 3 } },
+			],
+			invalid: [
+				{ x: ["a", "b"], note: null, limit: "3" },
+			],
+		},
+		{
+			name: "not and contains/maxContains alongside optional note and integer limit",
+			parameters: Type.Object({
+				guarded: Type.Unsafe({ not: stringFirst }),
+				rows: Type.Array(Type.Unknown(), { contains: integerFirst, minContains: 1, maxContains: 1 }),
+				note: Type.Optional(Type.String()),
+				limit: Type.Optional(Type.Integer()),
+			}, { additionalProperties: false }),
+			valid: [
+				{
+					input: { guarded: [1, "ok"], rows: [[1, "a"], ["b", 2]], note: null, limit: "3" },
+					expected: { guarded: [1, "ok"], rows: [[1, "a"], ["b", 2]], limit: 3 },
+				},
+			],
+			invalid: [
+				{ guarded: ["ok", 1], rows: [[1, "a"]], note: null, limit: "3" },
+				{ guarded: [1, "ok"], rows: [[1, "a"], [2, "b"]], note: null, limit: "3" },
+			],
+		},
+		{
+			name: "optional repaired $ref with type object rejects invalid null",
+			parameters: {
+				type: "object",
+				properties: {
+					a: { $ref: "#/$defs/p/items/0", type: "object", properties: {} },
+				},
+				$defs: { p: Type.Tuple([Type.Object({})]) },
+			},
+			valid: [{ input: { a: {} }, expected: { a: {} } }],
+			invalid: [{ a: null }],
+		},
+		{
+			name: "optional repaired $ref with type object rejects null and fractional integer while coercing inner and sibling properties",
+			parameters: {
+				type: "object",
+				properties: {
+					a: {
+						$ref: "#/$defs/p/items/0",
+						type: "object",
+						properties: { opt: { type: "string" }, inner: { type: "integer" } },
+					},
+					limit: { type: "integer" },
+				},
+				$defs: { p: Type.Tuple([Type.Object({})]) },
+			},
+			valid: [{ input: { a: { opt: null, inner: "5" }, limit: "3" }, expected: { a: { inner: 5 }, limit: 3 } }],
+			invalid: [{ a: null, limit: "3" }, { a: { inner: 5.5 }, limit: "3" }],
+		},
+		{
+			name: "optional repaired $ref with additionalProperties integer coerces string and rejects null and fractional integer",
+			parameters: {
+				type: "object",
+				properties: {
+					a: {
+						$ref: "#/$defs/p/items/0",
+						type: "object",
+						additionalProperties: { type: "integer" },
+					},
+					limit: { type: "integer" },
+				},
+				$defs: { p: Type.Tuple([Type.Object({})]) },
+			},
+			valid: [{ input: { a: { inner: "5" }, limit: "3" }, expected: { a: { inner: 5 }, limit: 3 } }],
+			invalid: [{ a: null, limit: "3" }, { a: { inner: 5.5 }, limit: "3" }],
+		},
+		{
+			name: "optional repaired $ref with nullable integer property coerces string and rejects null and fractional integer",
+			parameters: {
+				type: "object",
+				properties: {
+					a: {
+						$ref: "#/$defs/p/items/0",
+						type: "object",
+						properties: { inner: { type: ["integer", "null"] } },
+					},
+					limit: { type: "integer" },
+				},
+				$defs: { p: Type.Tuple([Type.Object({})]) },
+			},
+			valid: [{ input: { a: { inner: "5" }, limit: "3" }, expected: { a: { inner: 5 }, limit: 3 } }],
+			invalid: [{ a: null, limit: "3" }, { a: { inner: 5.5 }, limit: "3" }],
+		},
+		{
+			name: "allOf object property coerces alongside not",
+			parameters: {
+				type: "object",
+				properties: {},
+				allOf: [{ type: "object", properties: { limit: { type: "integer" } } }],
+				not: { required: ["x"], properties: { x: integerFirst } },
+			},
+			valid: [{ input: { limit: "3" }, expected: { limit: 3 } }],
+			invalid: [{ x: [1, "a"], limit: "3" }],
+		},
+		{
+			name: "allOf object property coerces alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {},
+				allOf: [{ type: "object", properties: { limit: { type: "integer" } } }],
+				oneOf: [
+					{ required: ["x"], properties: { x: integerFirst } },
+					{ required: ["x"], properties: { x: stringFirst } },
+				],
+			},
+			valid: [{ input: { x: [2, "ok"], limit: "3" }, expected: { x: [2, "ok"], limit: 3 } }],
+			invalid: [{ x: ["a", "b"], limit: "3" }],
+		},
+		{
+			name: "allOf object property with inner anyOf coerces alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {},
+				allOf: [{
+					type: "object",
+					properties: { limit: { type: "integer" } },
+					anyOf: [{ required: ["limit"] }, { required: ["other"] }],
+				}],
+				oneOf: [
+					{ required: ["x"], properties: { x: integerFirst } },
+					{ required: ["x"], properties: { x: stringFirst } },
+				],
+			},
+			valid: [{ input: { x: [2, "ok"], limit: "3" }, expected: { x: [2, "ok"], limit: 3 } }],
+			invalid: [{ x: ["a", "b"], limit: "3" }, { x: [2, "ok"] }],
+		},
+		{
+			name: "allOf object property with inner oneOf coerces alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {},
+				allOf: [{
+					type: "object",
+					properties: { limit: { type: "integer" } },
+					oneOf: [{ required: ["limit"] }, { required: ["other"] }],
+				}],
+				oneOf: [
+					{ required: ["x"], properties: { x: integerFirst } },
+					{ required: ["x"], properties: { x: stringFirst } },
+				],
+			},
+			valid: [{ input: { x: [2, "ok"], limit: "3" }, expected: { x: [2, "ok"], limit: 3 } }],
+			invalid: [{ x: ["a", "b"], limit: "3" }, { x: [2, "ok"] }],
+		},
+		{
+			name: "unevaluatedProperties target coerces alongside not",
+			parameters: {
+				type: "object",
+				properties: {
+					a: { properties: {}, not: integerFirst, unevaluatedProperties: { type: "integer" } },
+					b: { $ref: "#/properties/a/unevaluatedProperties" },
+				},
+			},
+			valid: [{ input: { b: "3" }, expected: { b: 3 } }],
+			invalid: [{ a: [1, "a"], b: "3" }],
+		},
+		{
+			name: "unevaluatedProperties target coerces alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {
+					a: { properties: {}, oneOf: [integerFirst, stringFirst], unevaluatedProperties: { type: "integer" } },
+					b: { $ref: "#/properties/a/unevaluatedProperties" },
+				},
+			},
+			valid: [{ input: { b: "3" }, expected: { b: 3 } }],
+			invalid: [{ a: ["a", "b"], b: "3" }],
+		},
+		{
+			name: "percent-encoded property key 50% remaps $ref alongside not",
+			parameters: {
+				type: "object",
+				properties: {
+					"50%": { not: integerFirst, allOf: [{ type: "integer" }] },
+					b: { $ref: "#/properties/50%25/allOf/0" },
+				},
+			},
+			valid: [{ input: { b: "3" }, expected: { b: 3 } }],
+			invalid: [{ "50%": [1, "a"], b: "3" }],
+		},
+		{
+			name: "percent-encoded property key 50% remaps $ref alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {
+					"50%": { oneOf: [integerFirst, stringFirst], allOf: [{ type: "integer" }] },
+					b: { $ref: "#/properties/50%25/allOf/0" },
+				},
+			},
+			valid: [{ input: { b: "3" }, expected: { b: 3 } }],
+			invalid: [{ "50%": ["a", "b"], b: "3" }],
+		},
+		{
+			name: "percent-encoded property key 50% remaps $dynamicRef to null alongside not",
+			parameters: {
+				type: "object",
+				properties: {
+					"50%": { not: integerFirst, allOf: [{ type: "null" }] },
+					b: { $dynamicRef: "#/properties/50%25/allOf/0" },
+				},
+			},
+			valid: [{ input: { b: null }, expected: { b: null } }],
+			invalid: [{ b: 1 }],
+		},
+		{
+			name: "percent-encoded property key 50% remaps $dynamicRef to null alongside oneOf",
+			parameters: {
+				type: "object",
+				properties: {
+					"50%": { oneOf: [integerFirst, stringFirst], allOf: [{ type: "null" }] },
+					b: { $dynamicRef: "#/properties/50%25/allOf/0" },
+				},
+			},
+			valid: [{ input: { b: null }, expected: { b: null } }],
+			invalid: [{ b: 1 }],
+		},
+		{
+			name: "Draft-07 items + additionalItems with untyped items member and uniqueItems preserves scalars",
+			parameters: {
+				type: "object",
+				properties: {
+					x: {
+						type: "array",
+						items: [{ items: { type: "string" } }],
+						additionalItems: { items: { type: "string" } },
+						uniqueItems: true,
+					},
+				},
+			},
+			valid: [
+				{ input: { x: [["a"], "b"] }, expected: { x: [["a"], "b"] } },
+				{ input: { x: [["a"], "a"] }, expected: { x: [["a"], "a"] } },
+				{ input: { x: [["a"], ["b"]] }, expected: { x: [["a"], ["b"]] } },
+			],
+			invalid: [
+				{ x: [["a"], ["a"]] },
+				{ x: [["a"], [1]] },
+			],
+		},
+		{
+			name: "Draft-07 items + additionalItems with untyped items false member and $ref to items",
+			parameters: {
+				type: "object",
+				properties: {
+					x: {
+						type: "array",
+						items: [{ $ref: "#/$defs/member" }],
+						additionalItems: { $ref: "#/$defs/member" },
+					},
+					y: { $ref: "#/$defs/member/items" },
+				},
+				$defs: {
+					member: { items: false },
+				},
+			},
+			valid: [
+				{ input: { x: [[], "ok"] }, expected: { x: [[], "ok"] } },
+			],
+			invalid: [
+				{ x: [["nope"]] },
+				{ x: [[], "ok"], y: false },
+			],
+		},
+		{
+			name: "local tuple pointer with leading, trailing, and internal tab/newline whitespace",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "#/$defs/p/prefixItems/0 " },
+					y: { $ref: "  #/$defs/p/\tprefixItems/0\n" },
+				},
+				$defs: {
+					p: { type: "array", prefixItems: [{ type: "integer" }] },
+				},
+			},
+			valid: [{ input: { x: 4, y: 5 }, expected: { x: 4, y: 5 } }],
+			invalid: [{ x: "bad", y: 5 }],
+		},
+		{
+			name: "child-resource tuple pointer with trailing whitespace",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "child.json#/prefixItems/0 " } },
+				$defs: {
+					c: { $id: "child.json", type: "array", prefixItems: [{ type: "integer" }], items: false },
+				},
+			},
+			valid: [{ input: { x: 4 }, expected: { x: 4 } }],
+			invalid: [{ x: "bad" }],
+		},
+	];
+
+	for (const entry of cases) {
+		await t.test(entry.name, async (t) => {
+			const f = fixture();
+			t.after(() => f.close());
+			const seenOrig: unknown[] = [];
+			const seenTyped: unknown[] = [];
+			const seenRaw: unknown[] = [];
+			const orig = withStepNote({
+				name: "coerce_orig",
+				label: "Orig",
+				description: entry.name,
+				parameters: entry.parameters as any,
+				execute: async (_id, params) => {
+					seenOrig.push(params);
+					return { content: [], details: {} };
+				},
+			});
+			f.app.operations.add({
+				name: "coerce.check",
+				tool: "coerce_typed",
+				summary: entry.name,
+				effect: "read",
+				input: Type.Unsafe(entry.parameters as any),
+				run: async (_ctx, params) => {
+					seenTyped.push(params);
+					return "ok";
+				},
+			});
+			const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "coerce_typed")!);
+			const raw = await registerRawTool({
+				name: "tuple_coerce_raw",
+				label: "Coerce",
+				description: entry.name,
+				parameters: entry.parameters as any,
+				execute: async (_id, params) => {
+					seenRaw.push(params);
+					return { content: [], details: {} };
+				},
+			});
+			for (const [tool, seen] of [[typed, seenTyped], [raw, seenRaw]] as const) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				for (const bad of entry.invalid) {
+					const origBefore = seenOrig.length;
+					const origOutcome = await runCase(orig, bad);
+					assert.equal(origOutcome.isError, true, `${entry.name} (orig) should reject ${JSON.stringify(bad)}`);
+					assert.equal(seenOrig.length, origBefore, `${entry.name} (orig) should not invoke handler`);
+					const before = seen.length;
+					const outcome = await runCase(tool, bad);
+					assert.equal(outcome.isError, origOutcome.isError, `${entry.name} (${tool.name}) should match orig for ${JSON.stringify(bad)}`);
+					assert.equal(seen.length, before, `${entry.name} (${tool.name}) should not invoke handler`);
+				}
+				const expected: unknown[] = [];
+				for (const ok of entry.valid) {
+					const origOutcome = await runCase(orig, ok.input);
+					assert.equal(origOutcome.isError, false, `${entry.name} (orig) failed for ${JSON.stringify(ok.input)}: ${JSON.stringify(origOutcome.result)}`);
+					const outcome = await runCase(tool, ok.input);
+					assert.equal(outcome.isError, origOutcome.isError, `${entry.name} (${tool.name}) failed for ${JSON.stringify(ok.input)}: ${JSON.stringify(outcome.result)}`);
+					assert.deepEqual(seen.at(-1), seenOrig.at(-1), `${entry.name} (${tool.name}) diverged from orig for ${JSON.stringify(ok.input)}`);
+					expected.push(ok.expected);
+				}
+				assert.deepEqual(seen, expected, `${entry.name} (${tool.name})`);
+			}
+		});
+	}
+});
+
+test("Issue #32: nested hoisted resources, pre-hash whitespace, and same-document fragment $id", async (t) => {
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const assistantMessage = fauxAssistantMessage([]);
+	const runCase = async (tool: RegisteredTool, args: Record<string, unknown>) => {
+		const call = fauxToolCall(tool.name, args as any);
+		return runToolCall(call, {
+			tools: [{
+				name: tool.name,
+				label: tool.label,
+				description: tool.description,
+				parameters: tool.parameters,
+				prepareArguments: tool.prepareArguments,
+				execute: (id, params, signal, onUpdate) => tool.execute(id, params, signal, onUpdate, context),
+			}],
+			assistantMessage,
+			context: { messages: [], tools: [] },
+		});
+	};
+	const tuple = (first: Record<string, unknown>, id?: string) => ({
+		type: "array",
+		prefixItems: [first],
+		...(id ? { $id: id } : {}),
+	});
+	const cases: {
+		name: string;
+		parameters: Record<string, unknown>;
+		valid: { input: Record<string, unknown>; expected: Record<string, unknown> }[];
+		invalid: Record<string, unknown>[];
+		assertNormalized?: (params: any, toolName: string) => void;
+	}[] = [
+		{
+			name: "nested hoisted resources retain pointer and anchor definitions",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "g#/prefixItems/0" },
+					y: { $ref: "g#n" },
+				},
+				$defs: {
+					p: tuple(tuple(tuple({ type: "integer", $anchor: "n" }, "g"), "c")),
+				},
+			},
+			valid: [{ input: { x: 2, y: 3 }, expected: { x: 2, y: 3 } }],
+			invalid: [{ x: "bad", y: 3 }, { x: 2, y: "bad" }],
+		},
+		{
+			name: "three-level nested hoisted resources retain pointer and anchor definitions",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "h#/prefixItems/0" },
+					y: { $ref: "h#leaf" },
+				},
+				$defs: {
+					p: tuple(tuple(tuple(tuple({ type: "integer", $anchor: "leaf" }, "h"), "g"), "c")),
+				},
+			},
+			valid: [{ input: { x: 7, y: 8 }, expected: { x: 7, y: 8 } }],
+			invalid: [{ x: "bad", y: 8 }, { x: 7, y: "bad" }],
+		},
+		{
+			name: "whitespace immediately before # preserves percent-encoded resource URI",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "child.json #/prefixItems/0" },
+					y: { $ref: "child.json?a=1 #/prefixItems/0" },
+				},
+				$defs: {
+					p: { $id: "child.json%20", type: "array", prefixItems: [{ type: "integer" }] },
+					q: { $id: "child.json?a=1%20", type: "array", prefixItems: [{ type: "string" }] },
+				},
+			},
+			valid: [
+				{ input: { x: 2, y: "ok" }, expected: { x: 2, y: "ok" } },
+				{ input: { x: 2, y: 9 }, expected: { x: 2, y: "9" } },
+			],
+			invalid: [{ x: "bad", y: "ok" }, { x: 2, y: { nope: 1 } }],
+		},
+		{
+			name: "same-document fragment $id survives in place without duplicate anchor",
+			parameters: {
+				$id: "root.json",
+				type: "object",
+				properties: {
+					a: { $ref: "#item0" },
+					t: { type: "array", prefixItems: [{ type: "integer" }] },
+				},
+				$defs: {
+					kept: { $id: "root.json#item0", type: "integer" },
+				},
+			},
+			valid: [{ input: { a: 5, t: [1] }, expected: { a: 5, t: [1] } }],
+			invalid: [{ a: "bad", t: [1] }],
+			assertNormalized: (params, toolName) => {
+				assert.equal(
+					Object.keys(params.$defs ?? {}).some((k) => k.startsWith("__reelix_anchor_")),
+					false,
+					`${toolName} should not emit duplicate __reelix_anchor_* for surviving same-document fragment $id`,
+				);
+			},
+		},
+		{
+			name: "shadowed resources with distinct fragment anchors preserve both anchors",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "c#two" },
+					y: { $ref: "c#one" },
+				},
+				$defs: {
+					p: {
+						prefixItems: [
+							{ $id: "c#one", type: "integer" },
+							{ $id: "c#two", type: "string" },
+						],
+					},
+				},
+			},
+			valid: [{ input: { x: "ok", y: 2 }, expected: { x: "ok", y: 2 } }],
+			invalid: [{ x: { nope: 1 }, y: 2 }, { x: "ok", y: "bad" }],
+		},
+		{
+			name: "duplicate $id resources in discarded tuple use last definition",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "c#/prefixItems/0" } },
+				$defs: {
+					p: {
+						prefixItems: [
+							{ $id: "c", type: "array", prefixItems: [{ type: "integer" }] },
+							{ $id: "c", type: "array", prefixItems: [{ type: "string" }] },
+						],
+					},
+				},
+			},
+			valid: [
+				{ input: { x: "hi" }, expected: { x: "hi" } },
+				{ input: { x: 2 }, expected: { x: "2" } },
+			],
+			invalid: [{ x: { nope: 1 } }],
+		},
+		{
+			name: "duplicate $id resources with surviving first and discarded second use last definition",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "c#/prefixItems/0" } },
+				$defs: {
+					a: { $id: "c", type: "array", prefixItems: [{ type: "integer" }] },
+					p: {
+						prefixItems: [
+							{ $id: "c", type: "array", prefixItems: [{ type: "string" }] },
+						],
+					},
+				},
+			},
+			valid: [
+				{ input: { x: "hi" }, expected: { x: "hi" } },
+				{ input: { x: 2 }, expected: { x: "2" } },
+			],
+			invalid: [{ x: { nope: 1 } }],
+		},
+		{
+			name: "opaque URI trailing whitespace before # is preserved",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "urn:foo #/prefixItems/0" },
+					y: { $ref: "urn:foo #n" },
+				},
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [{
+							$id: "urn:foo #n",
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 2, y: [2] }, expected: { x: 2, y: [2] } }],
+			invalid: [{ x: "bad", y: [2] }, { x: 2, y: "bad" }],
+		},
+		{
+			name: "anonymous root alias references resolve to root",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "root.json#/properties/t/prefixItems/0" },
+					y: { $ref: "https://json-schema.invalid/root.json#/properties/t/prefixItems/0" },
+					t: { type: "array", prefixItems: [{ type: "integer" }] },
+				},
+			},
+			valid: [{ input: { x: 2, y: 3 }, expected: { x: 2, y: 3 } }],
+			invalid: [{ x: "bad", y: 3 }, { x: 2, y: "bad" }],
+		},
+		{
+			name: "child $id root.json under anonymous root resolves to child",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "root.json#/prefixItems/0" } },
+				$defs: {
+					p: {
+						prefixItems: [{ $id: "root.json", type: "array", prefixItems: [{ type: "integer" }] }],
+					},
+				},
+			},
+			valid: [{ input: { x: 2 }, expected: { x: 2 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "nested duplicate resources a -> b -> a terminate and resolve winner",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "a" } },
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [{
+							$id: "a",
+							$defs: {
+								b: {
+									$id: "b",
+									$defs: { a: { $id: "a", type: "integer" } },
+								},
+							},
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 2 }, expected: { x: 2 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "surviving earlier duplicate in definitions does not shadow hoisted winner",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "c#/prefixItems/0" } },
+				definitions: {
+					a: { $id: "c", type: "array", prefixItems: [{ type: "integer" }] },
+					p: {
+						type: "array",
+						prefixItems: [
+							{ $id: "c", type: "array", prefixItems: [{ type: "string" }] },
+						],
+					},
+				},
+			},
+			valid: [
+				{ input: { x: "ok" }, expected: { x: "ok" } },
+				{ input: { x: 2 }, expected: { x: "2" } },
+			],
+			invalid: [{ x: { nope: 1 } }],
+		},
+		{
+			name: "direct pointer into shadowed resource preserves original target and anchors",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "#/$defs/p/prefixItems/0" },
+					y: { $ref: "c#two" },
+					z: { $ref: "c#one" },
+				},
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [
+							{ $id: "c#one", type: "object" },
+							{ $id: "c#two", type: "string" },
+						],
+					},
+				},
+			},
+			valid: [{ input: { x: {}, y: "ok", z: {} }, expected: { x: {}, y: "ok", z: {} } }],
+			invalid: [
+				{ x: "nope", y: "ok", z: {} },
+				{ x: {}, y: { nope: 1 }, z: {} },
+				{ x: {}, y: "ok", z: "nope" },
+			],
+		},
+		{
+			name: "fragment-only pointer under shadowed anonymous root resolves to child",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#/prefixItems/0" } },
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [{
+							$id: "root.json",
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 4 }, expected: { x: 4 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "child $id root.json#n under anonymous root resolves pointer, fragment, and anchor",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "root.json#/prefixItems/0" },
+					y: { $ref: "#/prefixItems/0" },
+					z: { $ref: "#n" },
+				},
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [{
+							$id: "root.json#n",
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 4, y: 5, z: [6] }, expected: { x: 4, y: 5, z: [6] } }],
+			invalid: [
+				{ x: "bad", y: 5, z: [6] },
+				{ x: 4, y: "bad", z: [6] },
+				{ x: 4, y: 5, z: "bad" },
+			],
+		},
+		{
+			name: "displaced path inside shadowed resource is hoisted from enclosing path",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#/$defs/old/items/anyOf/0" } },
+				$defs: {
+					old: {
+						$id: "c",
+						type: "array",
+						prefixItems: [{ type: "object" }],
+						items: { anyOf: [{ type: "integer" }] },
+					},
+					later: { $id: "c" },
+				},
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: {} }],
+		},
+		{
+			name: "detached cloning does not double-resolve relative $id",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "#/$defs/p/prefixItems/0" },
+					y: { $ref: "dir/c#one" },
+					z: { $ref: "dir/dir/c" },
+				},
+				$defs: {
+					p: {
+						prefixItems: [
+							{ $id: "dir/c#one", type: "integer" },
+							{ $id: "dir/c#two", type: "string" },
+						],
+					},
+					d: { $id: "dir/dir/c", type: "object" },
+				},
+			},
+			valid: [{ input: { x: 1, y: 2, z: {} }, expected: { x: 1, y: 2, z: {} } }],
+			invalid: [
+				{ x: {}, y: 2, z: {} },
+				{ x: 1, y: {}, z: {} },
+				{ x: 1, y: 2, z: 3 },
+			],
+		},
+		{
+			name: "descendant anchor inside shadowed resource does not escape to root",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "#n" },
+					y: { $ref: "c#n" },
+				},
+				$defs: {
+					n: { $anchor: "n", type: "integer" },
+					old: {
+						$id: "c",
+						$defs: { n: { $anchor: "n", type: "object" } },
+					},
+					p: { prefixItems: [{ $id: "c" }] },
+				},
+			},
+			valid: [{ input: { x: 1, y: {} }, expected: { x: 1, y: {} } }],
+			invalid: [
+				{ x: {}, y: {} },
+				{ x: 1, y: "bad" },
+			],
+		},
+		{
+			name: "empty $ref inside shadowed resource rebases to winner",
+			parameters: {
+				type: "object",
+				properties: { x: { $id: "c", $ref: "" } },
+				prefixItems: [{ $id: "c", type: "integer" }],
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "fragment-only child $id under anonymous root preserves pointer target and anchor",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $ref: "#/prefixItems/0" },
+					y: { $ref: "#n" },
+				},
+				$defs: {
+					p: {
+						prefixItems: [{
+							$id: "#n",
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 1, y: [2] }, expected: { x: 1, y: [2] } }],
+			invalid: [
+				{ x: "bad", y: [2] },
+				{ x: 1, y: "bad" },
+			],
+		},
+		{
+			name: "explicit-root same-document child $id preserves pointer target and anchor",
+			parameters: {
+				$id: "root.json",
+				type: "object",
+				properties: {
+					x: { $ref: "root.json#/prefixItems/0" },
+					y: { $ref: "#n" },
+				},
+				$defs: {
+					p: {
+						prefixItems: [{
+							$id: "root.json#n",
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			},
+			valid: [{ input: { x: 1, y: [2] }, expected: { x: 1, y: [2] } }],
+			invalid: [
+				{ x: "bad", y: [2] },
+				{ x: 1, y: "bad" },
+			],
+		},
+		{
+			name: "empty child $id with tuple pointer resolves to enclosing document",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#/prefixItems/0" } },
+				$defs: { t: { $id: "", prefixItems: [{ type: "integer" }] } },
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "whitespace-only child $id inside discarded tuple resolves to enclosing document",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#/prefixItems/0" } },
+				$defs: { p: { prefixItems: [{ $id: "  ", prefixItems: [{ type: "integer" }] }] } },
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "explicit relative root $id retains default root.json alias",
+			parameters: {
+				$id: "api.json",
+				type: "object",
+				properties: { x: { $ref: "root.json#/prefixItems/0" } },
+				prefixItems: [{ type: "integer" }],
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "explicit absolute root $id retains default base alias",
+			parameters: {
+				$id: "https://example.com/api.json",
+				type: "object",
+				properties: { x: { $ref: "https://json-schema.invalid/root.json#/prefixItems/0" } },
+				prefixItems: [{ type: "integer" }],
+			},
+			valid: [{ input: { x: 1 }, expected: { x: 1 } }],
+			invalid: [{ x: "bad" }],
+		},
+		{
+			name: "surviving duplicate $anchor in $defs does not replace displaced winning $anchor",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#n" } },
+				$defs: { old: { $anchor: "n", type: "integer" } },
+				prefixItems: [{ $anchor: "n", type: "object" }],
+			},
+			valid: [{ input: { x: {} }, expected: { x: {} } }],
+			invalid: [{ x: 1 }],
+		},
+		{
+			name: "surviving duplicate $anchor in definitions does not replace displaced winning $anchor",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#n" } },
+				definitions: { old: { $anchor: "n", type: "integer" } },
+				prefixItems: [{ $anchor: "n", type: "object" }],
+			},
+			valid: [{ input: { x: {} }, expected: { x: {} } }],
+			invalid: [{ x: 1 }],
+		},
+		{
+			name: "surviving duplicate $dynamicAnchor does not replace displaced winning $dynamicAnchor",
+			parameters: {
+				type: "object",
+				properties: { x: { $dynamicRef: "#n" } },
+				definitions: { old: { $dynamicAnchor: "n", type: "integer" } },
+				prefixItems: [{ $dynamicAnchor: "n", type: "object" }],
+			},
+			valid: [{ input: { x: {} }, expected: { x: {} } }],
+			invalid: [{ x: 1 }],
+		},
+		{
+			name: "surviving $anchor shadowed by displaced winning $dynamicAnchor",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#n" } },
+				definitions: { old: { $anchor: "n", type: "integer" } },
+				prefixItems: [{ $dynamicAnchor: "n", type: "object" }],
+			},
+			valid: [{ input: { x: {} }, expected: { x: {} } }],
+			invalid: [{ x: 1 }],
+		},
+		{
+			name: "surviving $dynamicAnchor shadowed by displaced winning $anchor",
+			parameters: {
+				type: "object",
+				properties: { x: { $ref: "#n" }, y: { $dynamicRef: "#n" } },
+				definitions: { old: { $dynamicAnchor: "n", type: "integer" } },
+				prefixItems: [{ $anchor: "n", type: "object" }],
+			},
+			valid: [{ input: { x: {}, y: {} }, expected: { x: {}, y: {} } }],
+			invalid: [{ x: {}, y: 1 }, { x: 1, y: {} }],
+		},
+		{
+			name: "root alias preserved when rebasing shadowed empty $id",
+			parameters: {
+				$id: "api.json",
+				type: "object",
+				properties: {
+					x: { $id: "", $ref: "root.json#/prefixItems/0" },
+				},
+				$defs: {
+					empty: { $id: "", prefixItems: [{ type: "object" }] },
+				},
+				prefixItems: [{ type: "integer" }],
+			},
+			valid: [{ input: { x: 3 }, expected: { x: 3 } }],
+			invalid: [{ x: {} }],
+		},
+		{
+			name: "root alias preserved when rebasing shadowed whitespace $id",
+			parameters: {
+				$id: "api.json",
+				type: "object",
+				properties: {
+					x: { $id: "  ", $ref: "root.json#/prefixItems/0" },
+				},
+				$defs: {
+					empty: { $id: "  ", prefixItems: [{ type: "object" }] },
+				},
+				prefixItems: [{ type: "integer" }],
+			},
+			valid: [{ input: { x: 3 }, expected: { x: 3 } }],
+			invalid: [{ x: {} }],
+		},
+		{
+			name: "static $anchor shadowing preserves live $dynamicAnchor binding",
+			parameters: {
+				type: "object",
+				properties: {
+					x: { $dynamicRef: "child#n" },
+					y: { $ref: "#n" },
+				},
+				$defs: {
+					old: { $dynamicAnchor: "n", type: "integer" },
+					child: { $id: "child", $dynamicAnchor: "n", type: "object" },
+				},
+				prefixItems: [{ $anchor: "n", type: "boolean" }],
+			},
+			valid: [
+				{ input: { x: 2, y: true }, expected: { x: 2, y: true } },
+				{ input: { x: 2, y: 1 }, expected: { x: 2, y: true } },
+			],
+			invalid: [{ x: {}, y: true }, { x: 2, y: {} }],
+		},
+		{
+			name: "shared schema object is indexed once matching Pi",
+			parameters: (() => {
+				const sharedAnchor = { $anchor: "n", type: "integer" };
+				return {
+					type: "object",
+					properties: { x: { $ref: "#n" } },
+					$defs: {
+						first: sharedAnchor,
+						second: { $anchor: "n", type: "object" },
+					},
+					prefixItems: [sharedAnchor],
+				};
+			})(),
+			valid: [{ input: { x: {} }, expected: { x: {} } }],
+			invalid: [{ x: 1 }],
+		},
+		{
+			name: "shared schema object keeps its first indexed reference base across child $id",
+			parameters: (() => {
+				const shared = { $ref: "#/$defs/k" };
+				return {
+					type: "object",
+					$defs: { k: { type: "integer" } },
+					properties: { a: shared, b: { $id: "child", properties: { v: shared } } },
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [{ input: { a: 1, b: { v: 2 } }, expected: { a: 1, b: { v: 2 } } }],
+			invalid: [{ a: "bad", b: { v: 2 } }, { a: 1, b: { v: "bad" } }],
+		},
+		{
+			name: "shared schema object with tuple pointer ref keeps its first indexed base across child $id",
+			parameters: (() => {
+				const shared = { $ref: "#/$defs/p/prefixItems/0" };
+				return {
+					type: "object",
+					$defs: { p: { type: "array", prefixItems: [{ type: "integer" }] } },
+					properties: { a: shared, b: { $id: "child", properties: { v: shared } } },
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [{ input: { a: 1, b: { v: 2 } }, expected: { a: 1, b: { v: 2 } } }],
+			invalid: [{ a: "bad", b: { v: 2 } }, { a: 1, b: { v: "bad" } }],
+		},
+		{
+			name: "hoisted $dynamicAnchor does not override winning fragment-bearing $id",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" } },
+				$defs: { a: { $dynamicAnchor: "n", type: "integer" }, b: { $id: "#n", type: "object" } },
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: {} }, expected: { v: {} } }],
+			invalid: [{ v: 1 }],
+		},
+		{
+			name: "winning fragment-bearing $id handles static $ref while shadowing anonymous root for $dynamicRef",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" }, d: { $dynamicRef: "child#n" } },
+				$defs: {
+					a: { $dynamicAnchor: "n", type: "integer" },
+					b: { $id: "#n", type: "object" },
+					child: { $id: "child", $dynamicAnchor: "n", type: "boolean" },
+				},
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: {}, d: true }, expected: { v: {}, d: true } }],
+			invalid: [{ v: 1, d: true }, { v: {}, d: 2 }, { v: {}, d: "x" }],
+		},
+		{
+			name: "hoisted $dynamicAnchor stays live while winning $anchor handles static $ref",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" }, d: { $dynamicRef: "child#n" } },
+				$defs: {
+					a: { $dynamicAnchor: "n", type: "integer" },
+					b: { $anchor: "n", type: "object" },
+					child: { $id: "child", $dynamicAnchor: "n", type: "boolean" },
+				},
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: {}, d: 2 }, expected: { v: {}, d: 2 } }],
+			invalid: [{ v: 1, d: 2 }, { v: {}, d: true }, { v: {}, d: "x" }],
+		},
+		{
+			name: "shared resource preserves dynamic scope across root and child $id",
+			parameters: (() => {
+				const shared = {
+					$id: "shared",
+					$dynamicAnchor: "n",
+					type: "object",
+					properties: { d: { $dynamicRef: "leaf#n" } },
+				};
+				return {
+					type: "object",
+					properties: {
+						a: shared,
+						b: { $id: "child", properties: { v: shared } },
+					},
+					$defs: {
+						leaf: { $id: "leaf", $dynamicAnchor: "n", type: "integer" },
+					},
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [
+				{ input: { a: { d: {} } }, expected: { a: { d: {} } } },
+				{ input: { b: { v: { d: {} } } }, expected: { b: { v: { d: {} } } } },
+			],
+			invalid: [{ a: { d: 1 } }, { b: { v: { d: 1 } } }],
+		},
+		{
+			name: "shared resource preserves dynamic scope across root and nested folder/child $id",
+			parameters: (() => {
+				const shared = {
+					$id: "shared",
+					$dynamicAnchor: "n",
+					type: "object",
+					properties: { d: { $dynamicRef: "leaf#n" } },
+				};
+				return {
+					type: "object",
+					properties: {
+						a: shared,
+						b: { $id: "folder/child", properties: { v: shared } },
+					},
+					$defs: {
+						leaf: { $id: "leaf", $dynamicAnchor: "n", type: "integer" },
+					},
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [
+				{ input: { a: { d: {} } }, expected: { a: { d: {} } } },
+				{ input: { b: { v: { d: {} } } }, expected: { b: { v: { d: {} } } } },
+			],
+			invalid: [{ a: { d: 1 } }, { b: { v: { d: 1 } } }],
+		},
+		{
+			name: "shared resource placed in folder/child before root preserves pointer and dynamic scope",
+			parameters: (() => {
+				const shared = {
+					$id: "shared",
+					$dynamicAnchor: "n",
+					type: "object",
+					properties: {
+						d: { $dynamicRef: "leaf#n" },
+						k: { type: "integer" },
+					},
+				};
+				return {
+					type: "object",
+					allOf: [{ $id: "folder/child", properties: { v: shared } }],
+					properties: {
+						a: shared,
+						p: { $ref: "folder/child#/properties/v/properties/k" },
+					},
+					$defs: {
+						leaf: { $id: "leaf", $dynamicAnchor: "n", type: "integer" },
+					},
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [{ input: { a: { d: {} }, v: { d: {} }, p: 3 }, expected: { a: { d: {} }, v: { d: {} }, p: 3 } }],
+			invalid: [{ a: { d: 1 } }, { v: { d: 1 } }, { p: "bad" }],
+		},
+		{
+			name: "re-emitting winning fragment-bearing $id preserves resource scope for $dynamicRef",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" } },
+				$defs: {
+					a: { $dynamicAnchor: "n", type: "integer" },
+					b: { $id: "#n", $dynamicRef: "child#n" },
+					child: { $id: "child", $dynamicAnchor: "n", type: "boolean" },
+				},
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: 2 }, expected: { v: 2 } }],
+			invalid: [{ v: true }, { v: "x" }],
+		},
+		{
+			name: "re-emitting winning $anchor on resource root shadowing anonymous root preserves $dynamicRef scope",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" } },
+				$defs: {
+					a: { $dynamicAnchor: "n", type: "integer" },
+					b: { $id: "root.json", $anchor: "n", $dynamicRef: "child#n" },
+					child: { $id: "child", $dynamicAnchor: "n", type: "boolean" },
+				},
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: 2 }, expected: { v: 2 } }],
+			invalid: [{ v: true }, { v: "x" }],
+		},
+		{
+			name: "percent-encoded fragment-bearing $id does not shadow distinct anchor",
+			parameters: {
+				type: "object",
+				properties: { v: { $ref: "#n" }, w: { $ref: "#%256E" } },
+				$defs: {
+					a: { $dynamicAnchor: "n", type: "integer" },
+					b: { $id: "#%6E", type: "object" },
+				},
+				prefixItems: [{}],
+			},
+			valid: [{ input: { v: 2, w: {} }, expected: { v: 2, w: {} } }],
+			invalid: [{ v: {}, w: {} }, { v: 2, w: 2 }],
+		},
+		{
+			name: "shared network-path resource under http child emits absolute https $ref",
+			parameters: (() => {
+				const shared = { $id: "//example.test/shared", type: "integer" };
+				return {
+					type: "object",
+					properties: {
+						a: shared,
+						b: {
+							$id: "http://example.test/child",
+							properties: { v: shared },
+						},
+					},
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [
+				{ input: { a: 1, b: { v: 2 } }, expected: { a: 1, b: { v: 2 } } },
+				{ input: { b: { v: 1 } }, expected: { b: { v: 1 } } },
+			],
+			invalid: [{ a: "bad" }, { b: { v: "bad" } }],
+		},
+		{
+			name: "shared network-path resource under opaque urn child emits absolute https $ref",
+			parameters: (() => {
+				const shared = { $id: "//example.test/shared", type: "integer" };
+				return {
+					type: "object",
+					properties: {
+						a: shared,
+						b: {
+							$id: "urn:test:child",
+							properties: { v: shared },
+						},
+					},
+					prefixItems: [{}],
+				};
+			})(),
+			valid: [
+				{ input: { a: 1, b: { v: 2 } }, expected: { a: 1, b: { v: 2 } } },
+				{ input: { b: { v: 1 } }, expected: { b: { v: 1 } } },
+			],
+			invalid: [{ a: "bad" }, { b: { v: "bad" } }],
+		},
+	];
+
+	for (const entry of cases) {
+		await t.test(entry.name, async (t) => {
+			const f = fixture();
+			t.after(() => f.close());
+			const seenOrig: unknown[] = [];
+			const seenWrapped: unknown[] = [];
+			const seenRaw: unknown[] = [];
+			const orig = withStepNote({
+				name: "hoist_orig",
+				label: "Orig",
+				description: entry.name,
+				parameters: entry.parameters as any,
+				execute: async (_id, params) => {
+					seenOrig.push(params);
+					return { content: [], details: {} };
+				},
+			});
+			const wrapped = withStepNote(withProviderCompatibleSchema({
+				name: "hoist_wrapped",
+				label: "Wrapped",
+				description: entry.name,
+				parameters: entry.parameters as any,
+				execute: async (_id, params) => {
+					seenWrapped.push(params);
+					return { content: [], details: {} };
+				},
+			})) as RegisteredTool;
+			f.app.operations.add({
+				name: "hoist.check",
+				tool: "hoist_typed",
+				summary: entry.name,
+				effect: "read",
+				input: entry.parameters as any,
+				run: async () => "ok",
+			});
+			const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "hoist_typed")!);
+			const raw = await registerRawTool({
+				name: "tuple_hoist_raw",
+				label: "Hoist",
+				description: entry.name,
+				parameters: entry.parameters as any,
+				execute: async (_id, params) => {
+					seenRaw.push(params);
+					return { content: [], details: {} };
+				},
+			});
+			for (const tool of [typed, wrapped, raw]) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				entry.assertNormalized?.(tool.parameters, tool.name);
+			}
+			for (const bad of entry.invalid) {
+				assert.throws(() => typed.prepareArguments!(bad), /Validation failed/, `${entry.name} (hoist_typed) should reject ${JSON.stringify(bad)}`);
+				const origBefore = seenOrig.length;
+				const origOutcome = await runCase(orig, bad);
+				assert.equal(origOutcome.isError, true, `${entry.name} (orig) should reject ${JSON.stringify(bad)}`);
+				assert.equal(seenOrig.length, origBefore, `${entry.name} (orig) should not invoke handler`);
+				for (const [tool, seen] of [[wrapped, seenWrapped], [raw, seenRaw]] as const) {
+					const before = seen.length;
+					const outcome = await runCase(tool, bad);
+					assert.equal(outcome.isError, origOutcome.isError, `${entry.name} (${tool.name}) should match orig for ${JSON.stringify(bad)}`);
+					assert.equal(seen.length, before, `${entry.name} (${tool.name}) should not invoke handler`);
+				}
+			}
+			const expected = entry.valid.map((ok) => ok.expected);
+			for (const ok of entry.valid) {
+				assert.deepEqual(typed.prepareArguments!(ok.input), ok.expected, `${entry.name} (hoist_typed)`);
+				const origOutcome = await runCase(orig, ok.input);
+				assert.equal(origOutcome.isError, false, `${entry.name} (orig) failed for ${JSON.stringify(ok.input)}: ${JSON.stringify(origOutcome.result)}`);
+				for (const [tool, seen] of [[wrapped, seenWrapped], [raw, seenRaw]] as const) {
+					const outcome = await runCase(tool, ok.input);
+					assert.equal(outcome.isError, origOutcome.isError, `${entry.name} (${tool.name}) failed for ${JSON.stringify(ok.input)}: ${JSON.stringify(outcome.result)}`);
+					assert.deepEqual(seen.at(-1), seenOrig.at(-1), `${entry.name} (${tool.name}) diverged from orig for ${JSON.stringify(ok.input)}`);
+				}
+			}
+			assert.deepEqual(seenWrapped, expected, `${entry.name} (hoist_wrapped)`);
+			assert.deepEqual(seenRaw, expected, `${entry.name} (tuple_hoist_raw)`);
+		});
+	}
+});
+
+test("Issue #32: untyped additionalItems member parity without step notes and step-note rejection parity", async (t) => {
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const assistantMessage = fauxAssistantMessage([]);
+	const runTool = async (tool: RegisteredTool, args: Record<string, unknown>) => {
+		const call = fauxToolCall(tool.name, args as any);
+		return runToolCall(call, {
+			tools: [{
+				name: tool.name,
+				label: tool.label,
+				description: tool.description,
+				parameters: tool.parameters,
+				prepareArguments: tool.prepareArguments,
+				execute: (id, params, signal, onUpdate) => tool.execute(id, params, signal, onUpdate, context),
+			}],
+			assistantMessage,
+			context: { messages: [], tools: [] },
+		});
+	};
+
+	await t.test("untyped items member parity without withStepNote", async () => {
+		const member = { items: { type: "string" } };
+		const parameters = {
+			type: "object",
+			properties: {
+				x: { type: "array", items: [member], additionalItems: member, uniqueItems: true },
+			},
+		};
+		const seenOrig: unknown[] = [];
+		const seenWrapped: unknown[] = [];
+		const orig: RegisteredTool = {
+			name: "plain_orig",
+			label: "Orig",
+			description: "Untyped additionalItems member",
+			parameters: parameters as any,
+			execute: async (_id, params) => { seenOrig.push(params); return { content: [], details: {} }; },
+		};
+		const wrapped = withProviderCompatibleSchema({
+			name: "plain_wrapped",
+			label: "Wrapped",
+			description: "Untyped additionalItems member",
+			parameters: parameters as any,
+			execute: async (_id, params) => { seenWrapped.push(params); return { content: [], details: {} }; },
+		}) as RegisteredTool;
+		assertProviderSchema(wrapped.parameters, wrapped.name);
+		assertRefsResolve(wrapped.parameters, wrapped.parameters, wrapped.name);
+		for (const input of [{ x: [["a"], "b"] }, { x: [["a"], "a"] }, { x: [["a"], ["b"]] }]) {
+			const o = await runTool(orig, input);
+			const w = await runTool(wrapped, input);
+			assert.equal(o.isError, false);
+			assert.equal(w.isError, false);
+			assert.deepEqual(seenWrapped.at(-1), seenOrig.at(-1));
+			assert.deepEqual(seenWrapped.at(-1), input);
+		}
+		for (const bad of [{ x: [["a"], ["a"]] }, { x: [["a"], [1]] }]) {
+			const o = await runTool(orig, bad);
+			const w = await runTool(wrapped, bad);
+			assert.equal(o.isError, true);
+			assert.equal(w.isError, true);
+		}
+		assert.equal(seenOrig.length, 3);
+		assert.equal(seenWrapped.length, 3);
+	});
+
+	await t.test("withStepNote rejects invalid doing values identically to unwrapped Pi", async (t) => {
+		const f = fixture();
+		t.after(() => f.close());
+		const parameters = Type.Object({ x: Type.Tuple([Type.Integer(), Type.String()]) }, { additionalProperties: false });
+		const seenOrig: unknown[] = [];
+		const seenTyped: unknown[] = [];
+		const seenRaw: unknown[] = [];
+		const orig = withStepNote({
+			name: "note_orig",
+			label: "Orig",
+			description: "Step note parity",
+			parameters,
+			execute: async (_id, params) => { seenOrig.push(params); return { content: [], details: {} }; },
+		});
+		f.app.operations.add({
+			name: "note.check",
+			tool: "note_typed",
+			summary: "Step note parity",
+			effect: "read",
+			input: parameters,
+			run: async (_ctx, params) => { seenTyped.push(params); return "ok"; },
+		});
+		const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "note_typed")!);
+		const raw = await registerRawTool({
+			name: "tuple_note_raw",
+			label: "Note",
+			description: "Step note parity",
+			parameters,
+			execute: async (_id, params) => { seenRaw.push(params); return { content: [], details: {} }; },
+		});
+		for (const [tool, seen] of [[typed, seenTyped], [raw, seenRaw]] as const) {
+			for (const bad of [{ x: [1, "a"], doing: {} }, { x: [1, "a"], doing: [] }]) {
+				const origBefore = seenOrig.length;
+				const before = seen.length;
+				const o = await runTool(orig, bad);
+				const w = await runTool(tool, bad);
+				assert.equal(o.isError, true, `orig should reject ${JSON.stringify(bad)}`);
+				assert.equal(w.isError, true, `${tool.name} should reject ${JSON.stringify(bad)}`);
+				assert.equal(seenOrig.length, origBefore);
+				assert.equal(seen.length, before);
+			}
+			for (const ok of [
+				{ x: [1, "a"], doing: null },
+				{ x: [1, "a"], doing: 123 },
+				{ x: [1, "a"], doing: "Checking" },
+				{ x: [1, "a"] },
+			]) {
+				const o = await runTool(orig, ok);
+				const w = await runTool(tool, ok);
+				assert.equal(o.isError, false, `orig should accept ${JSON.stringify(ok)}`);
+				assert.equal(w.isError, false, `${tool.name} should accept ${JSON.stringify(ok)}`);
+				assert.deepEqual(seen.at(-1), seenOrig.at(-1));
+				assert.deepEqual(seen.at(-1), { x: [1, "a"] });
+			}
+		}
+	});
+
+	await t.test("withStepNote preserves minProperties parity across wrapped and raw tools", async (t) => {
+		const f = fixture();
+		t.after(() => f.close());
+		const parameters = {
+			type: "object",
+			minProperties: 2,
+			properties: {
+				x: { type: "array", prefixItems: [{ type: "integer" }] },
+			},
+		};
+		const seenOrig: unknown[] = [];
+		const seenWrapped: unknown[] = [];
+		const seenRaw: unknown[] = [];
+		const orig = withStepNote({
+			name: "minprops_orig",
+			label: "Orig",
+			description: "Step note minProperties parity",
+			parameters: parameters as any,
+			execute: async (_id, params) => { seenOrig.push(params); return { content: [], details: {} }; },
+		});
+		const wrapped = withStepNote(withProviderCompatibleSchema({
+			name: "minprops_wrapped",
+			label: "Wrapped",
+			description: "Step note minProperties parity",
+			parameters: parameters as any,
+			execute: async (_id, params) => { seenWrapped.push(params); return { content: [], details: {} }; },
+		})) as RegisteredTool;
+		f.app.operations.add({
+			name: "minprops.check",
+			tool: "minprops_typed",
+			summary: "Step note minProperties parity",
+			effect: "read",
+			input: Type.Unsafe(parameters as any),
+			run: async () => "ok",
+		});
+		const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "minprops_typed")!);
+		const raw = await registerRawTool({
+			name: "tuple_minprops_raw",
+			label: "MinProps",
+			description: "Step note minProperties parity",
+			parameters: parameters as any,
+			execute: async (_id, params) => { seenRaw.push(params); return { content: [], details: {} }; },
+		});
+		for (const tool of [typed, wrapped, raw]) {
+			assertProviderSchema(tool.parameters, tool.name);
+			assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+		}
+		assert.deepEqual(typed.prepareArguments!({ x: [1], doing: "test" }), { x: [1], doing: "test" });
+		assert.throws(() => typed.prepareArguments!({ x: [1] }), /Validation failed/);
+		for (const [tool, seen] of [[wrapped, seenWrapped], [raw, seenRaw]] as const) {
+			const ok = { x: [1], doing: "test" };
+			const oOk = await runTool(orig, ok);
+			const wOk = await runTool(tool, ok);
+			assert.equal(oOk.isError, false, `orig should accept ${JSON.stringify(ok)}`);
+			assert.equal(wOk.isError, false, `${tool.name} should accept ${JSON.stringify(ok)}`);
+			assert.deepEqual(seen.at(-1), seenOrig.at(-1));
+			assert.deepEqual(seen.at(-1), { x: [1] });
+			for (const bad of [{ x: [1] }, { x: ["bad"], doing: "test" }, { x: [1], doing: {} }]) {
+				const origBefore = seenOrig.length;
+				const before = seen.length;
+				const o = await runTool(orig, bad);
+				const w = await runTool(tool, bad);
+				assert.equal(o.isError, true, `orig should reject ${JSON.stringify(bad)}`);
+				assert.equal(w.isError, true, `${tool.name} should reject ${JSON.stringify(bad)}`);
+				assert.equal(seenOrig.length, origBefore);
+				assert.equal(seen.length, before);
+			}
+		}
+	});
+});
+
+test("Issue #32: hoisted fragment-bearing $id and non-root Draft-07 anchor preserve resolution", async (t) => {
+	const doing = "Checking fragment $id";
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const cases: {
+		name: string;
+		properties: Type.TProperties;
+		definitions: Record<string, unknown>;
+		assertNormalized: (params: any) => void;
+		valid: Record<string, unknown>[];
+		invalid: Record<string, unknown>[];
+	}[] = [
+		{
+			name: "hoisted network-path resource with fragment-bearing $id //example.org/t?v=1#start",
+			properties: {
+				y: Type.Unsafe({ $ref: "//example.org/t?v=1#/prefixItems/0" }),
+				whole: Type.Unsafe({ $ref: "//example.org/t?v=1#start" }),
+			},
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "//example.org/t?v=1#start", type: "array", prefixItems: [{ type: "integer" }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.y.$ref, /^\/\/example\.org\/t\?v=1#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "//example.org/t?v=1#start");
+			},
+			valid: [{ y: 2, whole: [2] }],
+			invalid: [{ y: "bad", whole: [2] }],
+		},
+		{
+			name: "hoisted relative resource with fragment-bearing $id child.json#start",
+			properties: {
+				y: Type.Unsafe({ $ref: "child.json#/prefixItems/0" }),
+				whole: Type.Unsafe({ $ref: "child.json#start" }),
+			},
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "child.json#start", type: "array", prefixItems: [{ type: "integer" }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.y.$ref, /^child\.json#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "child.json#start");
+			},
+			valid: [{ y: 2, whole: [2] }],
+			invalid: [{ y: "bad", whole: [2] }],
+		},
+	];
+	for (const entry of cases) {
+		await t.test(entry.name, async (t) => {
+			const f = fixture();
+			t.after(() => f.close());
+			const parameters = Type.Object(entry.properties, { additionalProperties: false, ...entry.definitions });
+			const wrappedExec = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			const execute = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			f.app.operations.add({ name: "frag.check", tool: "frag_typed", summary: entry.name, effect: "read", input: parameters, run: async () => "ok" });
+			const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "frag_typed")!);
+			const wrapped = withStepNote(withProviderCompatibleSchema({
+				name: "frag_wrapped",
+				label: "Frag",
+				description: entry.name,
+				parameters,
+				execute: wrappedExec,
+			})) as RegisteredTool;
+			const raw = await registerRawTool({ name: "tuple_frag_raw", label: "Frag", description: entry.name, parameters, execute });
+			const targets: readonly (readonly [RegisteredTool, typeof wrappedExec | typeof execute | undefined])[] = [[typed, undefined], [wrapped, wrappedExec], [raw, execute]];
+			for (const [tool, handler] of targets) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				entry.assertNormalized(tool.parameters);
+				for (const bad of entry.invalid) {
+					const call = fauxToolCall(tool.name, { ...bad, doing } as any);
+					assert.throws(() => tool.prepareArguments!(call.arguments), /Validation failed/, `${entry.name} (${tool.name})`);
+					if (handler) {
+						assert.throws(() => tool.execute(call.id, call.arguments, undefined, undefined, context), /Validation failed/, `${entry.name} (${tool.name})`);
+						assert.equal(handler.mock.callCount(), 0, `${entry.name} (${tool.name})`);
+					}
+				}
+				for (const ok of entry.valid) {
+					const call = fauxToolCall(tool.name, { ...ok, doing } as any);
+					const prepared: unknown = tool.prepareArguments!(call.arguments);
+					assert.deepEqual(prepared, { ...ok, doing }, `${entry.name} (${tool.name})`);
+					const validated = validateToolArguments(tool, { ...call, arguments: prepared as typeof call.arguments });
+					if (handler) await tool.execute(call.id, validated, undefined, undefined, context);
+				}
+				if (handler) assert.deepEqual(handler.mock.calls.map((c) => c.arguments[1]), entry.valid, `${entry.name} (${tool.name})`);
+			}
+		});
+	}
+
+	for (const [label, rootId, firstId, secondId] of [
+		["external", undefined, "c#one", "c#two"],
+		["relative", "root.json", "root.json#one", "root.json#two"],
+		["absolute", "https://example.com/root", "https://example.com/root#one", "https://example.com/root#two"],
+	] as const) {
+		await t.test(`hoisted shadowed fragment $id (${label}) strips $id and emits $anchor`, () => {
+			const schema = {
+				...(rootId ? { $id: rootId } : {}),
+				type: "object",
+				additionalProperties: false,
+				properties: {
+					a: { $ref: rootId ? "#one" : "c#one" },
+					b: { $ref: rootId ? "#two" : "c#two" },
+				},
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [
+							{ $id: firstId, type: "integer" },
+							{ $id: secondId, type: "string" },
+						],
+					},
+				},
+			};
+			const normalized = providerCompatibleToolSchema(schema) as any;
+			assertProviderSchema(normalized, `shadow_frag_${label}`);
+			assertRefsResolve(normalized, normalized, `shadow_frag_${label}`);
+			const hoistedRes = Object.values(normalized.$defs).find((def: any) => def && typeof def === "object" && typeof def.$id === "string" && def.$defs) as any;
+			const anchored = Object.values(hoistedRes?.$defs ?? normalized.$defs).find((def: any) => def && typeof def === "object" && def.$anchor === "one") as any;
+			assert.ok(anchored, "expected hoisted shadowed fragment anchor to emit $anchor");
+			assert.equal(anchored.$id, undefined);
+			const origTool = { name: `shadow_frag_${label}_orig`, description: "Shadowed fragment anchor", parameters: schema };
+			const tool = { name: `shadow_frag_${label}`, description: "Shadowed fragment anchor", parameters: normalized };
+			assert.deepEqual(validateToolArguments(tool, fauxToolCall(tool.name, { a: 2, b: "ok" })), validateToolArguments(origTool, fauxToolCall(origTool.name, { a: 2, b: "ok" })));
+			assert.throws(() => validateToolArguments(tool, fauxToolCall(tool.name, { a: "bad", b: "ok" })), /Validation failed/);
+			assert.throws(() => validateToolArguments(tool, fauxToolCall(tool.name, { a: 2, b: { nope: 1 } })), /Validation failed/);
+		});
+	}
+
+	for (const [label, rootId, nestedId] of [
+		["fragment-only", undefined, "#item0"],
+		["relative", "root.json", "root.json#item0"],
+		["absolute", "https://example.com/root", "https://example.com/root#item0"],
+	] as const) {
+		await t.test(`non-root fragment $id (${label}) shadows document root identically to Pi`, () => {
+			const schema = {
+				...(rootId ? { $id: rootId } : {}),
+				type: "object",
+				additionalProperties: false,
+				properties: {
+					a: { $ref: "#item0" },
+					b: { $ref: "#/prefixItems/0" },
+				},
+				$defs: {
+					p: {
+						type: "array",
+						prefixItems: [{
+							$id: nestedId,
+							type: "array",
+							prefixItems: [{ type: "integer" }],
+						}],
+					},
+				},
+			};
+			const normalized = providerCompatibleToolSchema(schema) as any;
+			assertProviderSchema(normalized, `same_doc_${label}`);
+			assertRefsResolve(normalized, normalized, `same_doc_${label}`);
+			const origTool = { name: `same_doc_${label}_orig`, description: "Same-document fragment shadow", parameters: schema };
+			const wrapped = withProviderCompatibleSchema({
+				name: `same_doc_${label}`,
+				label: "SameDoc",
+				description: "Same-document fragment shadow",
+				parameters: schema as any,
+				execute: async (_id: string, params: unknown) => ({ content: [], details: params }),
+			}) as RegisteredTool;
+			assert.deepEqual(wrapped.prepareArguments!({ a: [2], b: 3 }), validateToolArguments(origTool, fauxToolCall(origTool.name, { a: [2], b: 3 })));
+			assert.throws(() => wrapped.prepareArguments!({ a: "bad", b: 3 }), /Validation failed/);
+			assert.throws(() => wrapped.prepareArguments!({ a: [2], b: "bad" }), /Validation failed/);
+		});
+	}
+});
+
+test("Issue #32: network-path resource IDs preserve authority without colliding with synthetic origin", async (t) => {
+	const doing = "Checking network-path $id";
+	const context = {} as Parameters<RegisteredTool["execute"]>[4];
+	const cases: {
+		name: string;
+		properties: Type.TProperties;
+		definitions: Record<string, unknown>;
+		assertNormalized: (params: any) => void;
+		valid: Record<string, unknown>[];
+		invalid: Record<string, unknown>[];
+	}[] = [
+		{
+			name: "surviving //reelix.local/t under anonymous root",
+			properties: { a: Type.Unsafe({ $ref: "#/$defs/c/prefixItems/0" }) },
+			definitions: {
+				$defs: { c: { $id: "//reelix.local/t", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.a.$ref, /^\/\/reelix\.local\/t#\/\$defs\//);
+			},
+			valid: [{ a: 3 }],
+			invalid: [{ a: 4 }, { a: 3.5 }],
+		},
+		{
+			name: "hoisted //reelix.local/t inside open prefixItems via authority $ref",
+			properties: { a: Type.Unsafe({ $ref: "//reelix.local/t#/prefixItems/0" }) },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "//reelix.local/t", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.a.$ref, /^\/\/reelix\.local\/t#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "//reelix.local/t");
+			},
+			valid: [{ a: 3 }],
+			invalid: [{ a: 4 }],
+		},
+		{
+			name: "hoisted //reelix.local/t inside open prefixItems via pointer $ref",
+			properties: { a: Type.Unsafe({ $ref: "#/$defs/outer/prefixItems/0/prefixItems/0" }) },
+			definitions: {
+				$defs: {
+					outer: {
+						type: "array",
+						prefixItems: [{ $id: "//reelix.local/t", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+					},
+				},
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.a.$ref, /^\/\/reelix\.local\/t#\/\$defs\//);
+				const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+				assert.equal(hoisted?.$id, "//reelix.local/t");
+			},
+			valid: [{ a: 3 }],
+			invalid: [{ a: 4 }],
+		},
+		{
+			name: "coexistence of //reelix.local/t and relative t under anonymous root",
+			properties: {
+				a: Type.Unsafe({ $ref: "#/$defs/net/prefixItems/0" }),
+				b: Type.Unsafe({ $ref: "#/$defs/rel/prefixItems/0" }),
+			},
+			definitions: {
+				$defs: {
+					net: { $id: "//reelix.local/t", type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false },
+					rel: { $id: "t", type: "array", prefixItems: [{ type: "integer", const: 9 }], items: false },
+				},
+			},
+			assertNormalized: (params) => {
+				assert.match(params.properties.a.$ref, /^\/\/reelix\.local\/t#\/\$defs\//);
+				assert.match(params.properties.b.$ref, /^t#\/\$defs\//);
+			},
+			valid: [{ a: 3, b: 9 }],
+			invalid: [{ a: 9, b: 3 }],
+		},
+		...([
+			["//reelix.local/t?v=1", /^\/\/reelix\.local\/t\?v=1#\/\$defs\//],
+			["//reelix.local/t?", /^\/\/reelix\.local\/t\?#\/\$defs\//],
+			["//example.com/t", /^\/\/example\.com\/t#\/\$defs\//],
+		] as const).flatMap(([id, pattern]) => [
+			{
+				name: `surviving network-path ${id}`,
+				properties: { a: Type.Unsafe({ $ref: "#/$defs/c/prefixItems/0" }) },
+				definitions: {
+					$defs: { c: { $id: id, type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false } },
+				},
+				assertNormalized: (params: any) => assert.match(params.properties.a.$ref, pattern),
+				valid: [{ a: 3 }],
+				invalid: [{ a: 4 }],
+			},
+			{
+				name: `hoisted network-path ${id}`,
+				properties: { a: Type.Unsafe({ $ref: `${id}#/prefixItems/0` }) },
+				definitions: {
+					$defs: {
+						outer: {
+							type: "array",
+							prefixItems: [{ $id: id, type: "array", prefixItems: [{ type: "integer", const: 3 }], items: false }],
+						},
+					},
+				},
+				assertNormalized: (params: any) => {
+					assert.match(params.properties.a.$ref, pattern);
+					const hoisted = Object.values(params.$defs).find((def: any) => def && typeof def === "object" && "$id" in def) as any;
+					assert.equal(hoisted?.$id, id);
+				},
+				valid: [{ a: 3 }],
+				invalid: [{ a: 4 }],
+			},
+		]),
+	];
+
+	for (const entry of cases) {
+		await t.test(entry.name, async (t) => {
+			const f = fixture();
+			t.after(() => f.close());
+			const parameters = Type.Object(entry.properties, { additionalProperties: false, ...entry.definitions });
+			const run = t.mock.fn(async (_ctx: unknown, _params: unknown) => "ok");
+			const wrappedExec = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			const execute = t.mock.fn(async (_id: string, _params: unknown) => ({ content: [], details: {} }));
+			f.app.operations.add({ name: "net.check", tool: "net_typed", summary: entry.name, effect: "read", input: parameters, run });
+			const typed = withStepNote(buildTools(sceneToolContext(f)).find((tool) => tool.name === "net_typed")!);
+			const wrapped = withStepNote(withProviderCompatibleSchema({
+				name: "net_wrapped",
+				label: "Net",
+				description: entry.name,
+				parameters,
+				execute: wrappedExec,
+			})) as RegisteredTool;
+			const raw = await registerRawTool({
+				name: "tuple_net_raw",
+				label: "Net",
+				description: entry.name,
+				parameters,
+				execute,
+			});
+
+			const targets: readonly (readonly [RegisteredTool, typeof wrappedExec | typeof execute | undefined])[] = [[typed, undefined], [wrapped, wrappedExec], [raw, execute]];
+			for (const [tool, handler] of targets) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				const serialized = JSON.stringify(tool.parameters);
+				assert.equal(serialized.includes("https://reelix.local"), false, `${entry.name} (${tool.name}) leaked https://reelix.local`);
+				assert.equal(serialized.includes("__reelix_root_"), false, `${entry.name} (${tool.name}) leaked synthetic root filename`);
+				assert.equal(serialized.includes("reelix-0.invalid"), false, `${entry.name} (${tool.name}) leaked synthetic fallback host`);
+				entry.assertNormalized(tool.parameters);
+				for (const bad of entry.invalid) {
+					const call = fauxToolCall(tool.name, { ...bad, doing } as any);
+					assert.throws(() => tool.prepareArguments!(call.arguments), /Validation failed/, `${entry.name} (${tool.name})`);
+					if (handler) {
+						assert.throws(() => tool.execute(call.id, call.arguments, undefined, undefined, context), /Validation failed/, `${entry.name} (${tool.name})`);
+						assert.equal(handler.mock.callCount(), 0, `${entry.name} (${tool.name})`);
+					}
+				}
+				for (const ok of entry.valid) {
+					const call = fauxToolCall(tool.name, { ...ok, doing } as any);
+					const prepared: unknown = tool.prepareArguments!(call.arguments);
+					assert.deepEqual(prepared, { ...ok, doing }, `${entry.name} (${tool.name})`);
+					const validated = validateToolArguments(tool, { ...call, arguments: prepared as typeof call.arguments });
+					if (handler) await tool.execute(call.id, validated, undefined, undefined, context);
+				}
+				if (handler) assert.deepEqual(handler.mock.calls.map((c) => c.arguments[1]), entry.valid, `${entry.name} (${tool.name})`);
+			}
+		});
+	}
+});
+
+test("Issue #32: empty and whitespace-only $id terminate immediately during normalization and registration", { timeout: 5_000 }, async () => {
+	const f = fixture();
+	try {
+		const schemas = [
+			{ $id: "", type: "object", properties: { n: { type: "number" } } },
+			{ $id: "   ", type: "object", properties: { n: { type: "number" } } },
+			{ type: "object", properties: { n: { $id: "", type: "number" } } },
+		];
+		for (const [index, schema] of schemas.entries()) {
+			const normalized = providerCompatibleToolSchema(schema);
+			assert.deepEqual(normalized, schema);
+			const toolName = `empty_id_${index}`;
+			f.app.operations.add({ name: `empty.id.${index}`, tool: toolName, summary: "Empty $id", effect: "read", input: Type.Unsafe(schema), run: async () => "ok" });
+			const typed = buildTools(sceneToolContext(f)).find((tool) => tool.name === toolName);
+			assert.ok(typed);
+			const raw = await registerRawTool({ name: `tuple_${toolName}`, label: "EmptyId", description: "Empty $id", parameters: schema as any, execute: async () => ({ content: [], details: {} }) });
+			assert.ok(raw);
+		}
+	} finally { f.close(); }
+});
+
+test("Issue #32: root $id fragment anchor resolves cleanly in test helper and normalizer", () => {
+	const schema = {
+		$id: "https://ex.test/doc#top",
+		type: "object",
+		properties: { self: { $ref: "#top" } },
+	};
+	assertRefsResolve(schema, schema, "root_fragment_anchor");
+	const normalized = providerCompatibleToolSchema(schema);
+	assertRefsResolve(normalized, normalized, "root_fragment_anchor_normalized");
+});
+
+test("Issue #32: untyped tuple schemas preserve scalar and nullable values without array coercion", async () => {
+	const f = fixture();
+	try {
+		const context = {} as Parameters<RegisteredTool["execute"]>[4];
+		const doing = "Checking scalars";
+		const untypedPrefix = { prefixItems: [{ type: "integer" }], items: false };
+		const untypedDraft7 = { items: [{ type: "integer" }], additionalItems: false };
+		const nullableAllOf = { allOf: [untypedPrefix, { anyOf: [{ type: "array" }, { type: "null" }] }] };
+		const typedUnion = { type: ["array", "null"], prefixItems: [{ type: "integer" }], items: false };
+		const cases: { name: string; schema: unknown; valid: unknown[]; invalid: unknown }[] = [
+			{ name: "untyped prefixItems", schema: untypedPrefix, valid: [4, "hello", null, true, { a: 1 }, [4]], invalid: [4, 5] },
+			{ name: "untyped draft-07 items", schema: untypedDraft7, valid: [4, "hello", null, [4]], invalid: [4, 5] },
+			{ name: "nullable allOf untyped tuple", schema: nullableAllOf, valid: [null, [4]], invalid: "hello" },
+			{ name: "typed array|null tuple", schema: typedUnion, valid: [null, [4]], invalid: "hello" },
+		];
+		for (const entry of cases) {
+			const parameters = Type.Object({ x: Type.Unsafe(entry.schema as any) }, { additionalProperties: false });
+			const seenTyped: unknown[] = [];
+			const seenRaw: unknown[] = [];
+			const opName = `scalar.${entry.name.replace(/\W+/g, "_")}`;
+			const toolName = `scalar_${entry.name.replace(/\W+/g, "_")}`;
+			f.app.operations.add({ name: opName, tool: toolName, summary: entry.name, effect: "read", input: parameters, run: async (_ctx, p) => { seenTyped.push((p as any).x); return "ok"; } });
+			const typed = withStepNote(buildTools(sceneToolContext(f)).find((t) => t.name === toolName)!);
+			const raw = await registerRawTool({ name: `tuple_${toolName}`, label: toolName, description: entry.name, parameters, execute: async (_id, p) => { seenRaw.push((p as any).x); return { content: [], details: {} }; } });
+			for (const [tool, seen] of [[typed, seenTyped], [raw, seenRaw]] as const) {
+				assertProviderSchema(tool.parameters, tool.name);
+				assertRefsResolve(tool.parameters, tool.parameters, tool.name);
+				for (const value of entry.valid) {
+					const call = fauxToolCall(tool.name, { x: value as any, doing });
+					const prepared: unknown = tool.prepareArguments!(call.arguments);
+					assert.deepEqual(prepared, { x: value, doing }, `${entry.name} (${tool.name}) prepare`);
+					const validated = validateToolArguments(tool, { ...call, arguments: prepared as typeof call.arguments });
+					await tool.execute(call.id, validated, undefined, undefined, context);
+				}
+				assert.deepEqual(seen, entry.valid, `${entry.name} (${tool.name}) received`);
+				const badCall = fauxToolCall(tool.name, { x: entry.invalid as any, doing });
+				assert.throws(() => tool.prepareArguments!(badCall.arguments), /Validation failed/, `${entry.name} (${tool.name}) invalid`);
+			}
+		}
+	} finally { f.close(); }
+});
+
+test("Issue #32: shared tuple references hoist in linear size instead of expanding exponentially", async () => {
+	const depth = 16;
+	const defs: Record<string, unknown> = {
+		[`t${depth}`]: { type: "array", prefixItems: [{ type: "integer", minimum: 1 }], items: false },
+	};
+	for (let i = depth - 1; i >= 0; i--) {
+		const nextRef = { $ref: `#/$defs/t${i + 1}/prefixItems/0` };
+		defs[`t${i}`] = {
+			type: "array",
+			prefixItems: [{ type: "object", properties: { a: nextRef, b: nextRef }, required: ["a", "b"] }],
+			items: false,
+		};
+	}
+	const schema = Type.Object({ root: Type.Unsafe({ $ref: "#/$defs/t0/prefixItems/0" }) }, { $defs: defs });
+	const normalized = providerCompatibleToolSchema(schema);
+	const origBytes = JSON.stringify(schema).length;
+	const normBytes = JSON.stringify(normalized).length;
+	assert.ok(normBytes < origBytes * 4, `expected linear hoisting, got ${normBytes} vs original ${origBytes}`);
+	assertProviderSchema(normalized, "dag_hoist");
+	assertRefsResolve(normalized, normalized, "dag_hoist");
+	let sample: any = 1;
+	for (let i = depth - 1; i >= 0; i--) sample = { a: sample, b: sample };
+	assert.deepEqual(
+		validateToolArguments({ name: "dag", description: "dag", parameters: normalized as any }, fauxToolCall("dag", { root: sample })),
+		{ root: sample },
+	);
+	let invalidSample: any = 0;
+	for (let i = depth - 1; i >= 0; i--) invalidSample = { a: invalidSample, b: invalidSample };
+	assert.throws(() => validateToolArguments({ name: "dag", description: "dag", parameters: normalized as any }, fauxToolCall("dag", { root: invalidSample })), /Validation failed/);
+});
+
+test("Issue #32: repaired tuple references with conflicting siblings produce valid Gemini and Qwen declarations", { timeout: 10_000 }, async () => {
+	const f = fixture();
+	try {
+		const pair = Type.Tuple([Type.Integer({ minimum: 3 }), Type.Integer({ minimum: 3 })]);
+		const refWithSibling = { $ref: "#/$defs/pair/items/0", minimum: 1 };
+		const schema = Type.Object({
+			guarded: Type.Unsafe({ not: refWithSibling }),
+			rows: Type.Array(Type.Integer(), { contains: refWithSibling, minContains: 1, maxContains: 1 }),
+		}, { $defs: { pair } });
+		const normalized = providerCompatibleToolSchema(schema) as any;
+		assertProviderSchema(normalized, "conflicting_sibling_ref");
+		assertRefsResolve(normalized, normalized, "conflicting_sibling_ref");
+		assert.equal(normalized.properties.guarded.not.minimum, 1);
+		assert.equal(normalized.properties.rows.contains.minimum, 1);
+		assert.equal(normalized.properties.guarded.not.$ref, normalized.properties.rows.contains.$ref);
+		assert.deepEqual(resolveTestRef(normalized, normalized.properties.guarded.not.$ref), { type: "integer", minimum: 3 });
+
+		const recursiveSchema = Type.Object({
+			plain: Type.Optional(Type.Unsafe({ not: { $ref: "#/$defs/min" } })),
+			x: Type.Unsafe({ $ref: "#/properties/plain/not" }),
+		}, {
+			$defs: {
+				min: Type.Integer({ minimum: 3 }),
+				cycle: Type.Tuple([Type.Object({ self: Type.Optional(Type.Unsafe({ $ref: "#/$defs/cycle/items/0" })) })]),
+			},
+		});
+		const normalizedRecursive = providerCompatibleToolSchema(recursiveSchema);
+		assertProviderSchema(normalizedRecursive, "recursive_dangling_ref");
+		assertRefsResolve(normalizedRecursive, normalizedRecursive, "recursive_dangling_ref");
+
+		const bareCycleSchema = Type.Object({
+			plain: Type.Optional(Type.Unsafe({ not: { $ref: "#/$defs/min" } })),
+			x: Type.Unsafe({ $ref: "#/properties/plain/not" }),
+		}, {
+			$defs: {
+				min: Type.Integer({ minimum: 3 }),
+				cycle: Type.Tuple([Type.Unsafe({ $ref: "#/$defs/cycle/items/0" })]),
+			},
+		});
+		const normalizedBare = providerCompatibleToolSchema(bareCycleSchema);
+		assertProviderSchema(normalizedBare, "bare_cycle_dangling_ref");
+		assertRefsResolve(normalizedBare, normalizedBare, "bare_cycle_dangling_ref");
+
+		const name = "sibling_ref_check";
+		const recName = "recursive_ref_check";
+		const bareName = "bare_cycle_ref_check";
+		f.app.operations.add({ name: "tuple.sibling", tool: name, summary: "Check conflicting tuple reference", effect: "read", input: schema, run: async () => "ok" });
+		f.app.operations.add({ name: "tuple.recursive", tool: recName, summary: "Check recursive widening reference", effect: "read", input: recursiveSchema, run: async () => "ok" });
+		f.app.operations.add({ name: "tuple.bare", tool: bareName, summary: "Check bare cycle widening reference", effect: "read", input: bareCycleSchema, run: async () => "ok" });
+		const raw = await registerRawTool({
+			name: "tuple_sibling_ref_raw", label: "SiblingRef", description: "Check conflicting tuple reference", parameters: schema,
+			execute: async () => ({ content: [], details: {} }),
+		});
+		const rawRec = await registerRawTool({
+			name: "tuple_recursive_ref_raw", label: "RecursiveRef", description: "Check recursive widening reference", parameters: recursiveSchema,
+			execute: async () => ({ content: [], details: {} }),
+		});
+		const rawBare = await registerRawTool({
+			name: "tuple_bare_cycle_ref_raw", label: "BareCycleRef", description: "Check bare cycle widening reference", parameters: bareCycleSchema,
+			execute: async () => ({ content: [], details: {} }),
+		});
+		const runtime = await ModelRuntime.create({ authPath: join(f.app.paths.pi, "auth.json"), refreshOnCreate: false });
+		const tools = [
+			...buildTools(sceneToolContext(f)).filter((tool) => tool.name === name || tool.name === recName || tool.name === bareName).map(withStepNote),
+			raw,
+			rawRec,
+			rawBare,
+		].map(toToolDeclaration);
+		for (const [provider, id] of [["google", "gemini-4-hydrogen"], ["qwen-token-plan", "qwen4-max"]] as const) {
+			const model = runtime.getModel(provider, id);
+			assert.ok(model, `${provider}/${id}`);
+			const controller = new AbortController();
+			let payload: any;
+			await runtime.streamSimple(model, {
+				messages: [{ role: "user", content: "Hello", timestamp: 0 }],
+				tools,
+			}, {
+				apiKey: "test-key",
+				signal: controller.signal,
+				...(provider === "google" ? { reasoning: "low" as const } : {}),
+				onPayload(body) {
+					payload = body;
+					controller.abort();
+					throw new Error("Captured payload before network");
+				},
+			}).result();
+			const declarations = provider === "google"
+				? payload?.config?.tools?.flatMap((group: any) => group.functionDeclarations.map((tool: any) => ({ name: tool.name, parameters: tool.parametersJsonSchema })))
+				: payload?.tools?.map((tool: any) => tool.function);
+			assert.equal(declarations?.length, 6, `${provider}/${id}`);
+			for (const decl of declarations) {
+				assertProviderSchema(decl.parameters, `${provider}/${id}:${decl.name}`);
+				assertRefsResolve(decl.parameters, decl.parameters, `${provider}/${id}:${decl.name}`);
+			}
+		}
+	} finally {
+		f.close();
+	}
+});
+
+test("references to widened inlined schemas relax non-monotone keywords", () => {
+	const tuple = Type.Tuple([Type.Integer(), Type.String()]);
+	const item = Type.Unknown({ examples: [tuple] });
+	const ref = { $ref: "#/properties/alias" };
+	const schema = {
+		$defs: { pair: Type.Tuple([item, item]) },
+		properties: {
+			alias: { $ref: "#/$defs/pair/items/0/examples/0" },
+			guarded: { not: ref },
+			rows: { type: "array", contains: ref, minContains: 1, maxContains: 1 },
+		},
+	};
+	const normalized = providerCompatibleToolSchema(schema);
+	assertProviderSchema(normalized.properties, "widened_inlined.properties");
+	assertRefsResolve(normalized, normalized, "widened_inlined");
+	const resolvedAlias = resolveTestRef(normalized, normalized.properties.alias.$ref);
+	assertProviderSchema(resolvedAlias, "widened_inlined.alias");
+	assert.deepEqual(resolvedAlias, {
+		type: "array", minItems: 2, maxItems: 2, items: { anyOf: [{ type: "integer" }, { type: "string" }] },
+	});
+	assert.deepEqual(normalized.properties.guarded, {});
+	assert.deepEqual(normalized.properties.rows, { type: "array", contains: ref, minContains: 1 });
+});
+
+test("normalized tuple schemas preserve variable lengths and boolean items", () => {
+	const stringItem = { type: "string" };
+	const integerItem = { type: "integer" };
+	const prefix = { type: "array", prefixItems: [stringItem] };
+	const typedTail = providerCompatibleToolSchema({ ...prefix, items: integerItem });
+	const closed = providerCompatibleToolSchema({ ...prefix, items: false });
+	const open = providerCompatibleToolSchema(prefix);
+	assert.deepEqual(typedTail, { type: "array", items: { anyOf: [stringItem, integerItem] } });
+	assert.deepEqual(closed, { type: "array", items: stringItem, maxItems: 1 });
+	assert.deepEqual(open, { type: "array", items: {} });
+	for (const items of [false, true]) {
+		assert.deepEqual(providerCompatibleToolSchema({ type: "array", items, additionalItems: false }), { type: "array", items });
+	}
+
+	const name = "tuple_check";
+	const validate = (schema: object, tuple: (string | number)[]) => validateToolArguments({
+		name, description: "Check variable-length tuples", parameters: { type: "object", properties: { tuple: schema }, required: ["tuple"] },
+	}, fauxToolCall(name, { tuple }));
+	for (const schema of [typedTail, closed, open]) {
+		assert.deepEqual(validate(schema, []), { tuple: [] });
+		assert.deepEqual(validate(schema, ["a"]), { tuple: ["a"] });
+	}
+	for (const schema of [typedTail, open]) assert.deepEqual(validate(schema, ["a", 2]), { tuple: ["a", 2] });
+	assert.throws(() => validate(closed, ["a", "b"]), /Validation failed/);
+});
+
+test("Issue #32: screenshot chat reaches inference with Scene Finder tools enabled", { timeout: 10_000 }, async () => {
+	const f = fixture();
+	const host = createHost(f);
+	const plugins = await startPlugins([join(REPO_ROOT, "plugins/scene-finder")], { app: f.app });
+	const answer = "I received the screenshot.";
+	let providerError: unknown;
+	let requests = 0;
+	const server = createServer(async (req, res) => {
+		requests++;
+		try {
+			let body = "";
+			for await (const chunk of req) body += chunk;
+			const payload = JSON.parse(body);
+			assertSceneToolDeclarations(payload.tools.map((tool: any) => tool.function));
+			const user = payload.messages.findLast((message: any) => message.role === "user");
+			const image = user?.content.find((part: any) => part.type === "image_url");
+			assert.equal(image?.image_url.url, `data:image/png;base64,${png.toString("base64")}`);
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (delta: unknown, finish_reason: string | null) => `data: ${JSON.stringify({ id: "screenshot", model: payload.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+			res.end(chunk({ role: "assistant", content: answer }, null) + chunk({}, "stop") + "data: [DONE]\n\n");
+		} catch (error) {
+			providerError = error;
+			res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: String(error) } }));
+		}
+	});
+	try {
+		assert.equal(plugins.info("scene-finder").state, "active");
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		const address = server.address();
+		assert.ok(address && typeof address !== "string");
+		mkdirSync(f.app.paths.pi, { recursive: true });
+		writeFileSync(join(f.app.paths.pi, "models.json"), JSON.stringify({ providers: {
+			screenshot: { api: "openai-completions", apiKey: "test-key", baseUrl: `http://127.0.0.1:${address.port}/v1`, models: [{ id: "vision", input: ["text", "image"] }] },
+		} }));
+		f.app.setConfig("models.roles", { chat: ["screenshot/vision"] });
+		f.app.setConfig("chat.describe_steps", true);
+		await host.init();
+		const thread = host.createThread("Scene");
+		const rt = await host.load(thread.id);
+		const ended = new Promise<unknown>((resolve) => {
+			const { unsubscribe } = host.subscribe(thread.id, rt.seq, (event) => {
+				if (event.type === "run_end") { unsubscribe(); resolve(event.state); }
+			});
+		});
+		assert.ok((await host.send(thread.id, "What movie is this?", { images: [pasted] })).runId);
+		const state = await ended;
+		assert.ifError(providerError);
+		assert.equal(requests, 1);
+		assert.equal(state, "done");
+		const reply = rt.session.messages.at(-1);
+		assert.equal(reply?.role, "assistant");
+		assert.ok(reply.content.some((part) => part.type === "text" && part.text === answer));
+	} finally {
+		host.dispose();
+		server.closeAllConnections();
+		server.close();
+		await plugins.close();
+		f.close();
+	}
+});
 
 function chat(primaryVision: boolean, fallback: boolean, baseUrls?: { primary?: string; fallback?: string }) {
 	const f = fixture();

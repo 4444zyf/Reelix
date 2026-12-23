@@ -4769,3 +4769,446 @@ test("Review #9 P1: first implicit search after clearArtifactReferences loads so
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("Issue #32: all Scene Finder operation schemas avoid tuple/numeric-union keywords and match expected JSON Schema shapes", async () => {
+	const w = await createWorld();
+	try {
+		const ops = w.app.operations.list().filter((op) => op.plugin === "scene-finder");
+		assert.ok(ops.length > 0, "expected registered scene-finder operations");
+		const byName = new Map(ops.map((op) => [op.name, op]));
+		for (const requiredName of [
+			"scene-finder.prepare",
+			"scene-finder.search",
+			"scene-finder.memory",
+			"scene-finder.identify",
+			"scene-finder.memory_upsert",
+		]) {
+			assert.ok(byName.has(requiredName), `missing operation ${requiredName}`);
+		}
+
+		const walk = (value: unknown, path: string): void => {
+			if (Array.isArray(value)) {
+				for (const [i, item] of value.entries()) walk(item, `${path}[${i}]`);
+				return;
+			}
+			if (!value || typeof value !== "object") return;
+			const node = value as Record<string, unknown>;
+			assert.equal("additionalItems" in node, false, `${path} must not contain additionalItems`);
+			assert.equal("prefixItems" in node, false, `${path} must not contain prefixItems`);
+			if ("items" in node) {
+				assert.equal(Array.isArray(node.items), false, `${path}.items must not be an array`);
+			}
+			if ("const" in node) {
+				assert.notEqual(typeof node.const, "number", `${path}.const must not be numeric`);
+			}
+			if ("anyOf" in node && Array.isArray(node.anyOf)) {
+				for (const [i, branch] of node.anyOf.entries()) {
+					if (branch && typeof branch === "object") {
+						const b = branch as Record<string, unknown>;
+						assert.notEqual(typeof b.const, "number", `${path}.anyOf[${i}].const must not be numeric`);
+						assert.notEqual(b.type, "number", `${path}.anyOf[${i}].type must not be number`);
+						assert.notEqual(b.type, "integer", `${path}.anyOf[${i}].type must not be integer`);
+					}
+				}
+			}
+			for (const [key, child] of Object.entries(node)) {
+				walk(child, `${path}.${key}`);
+			}
+		};
+
+		for (const op of ops) {
+			walk(op.input, `${op.name}.input`);
+		}
+
+		const asObj = (v: unknown, label: string): Record<string, unknown> => {
+			assert.ok(v && typeof v === "object" && !Array.isArray(v), `${label} must be an object`);
+			return v as Record<string, unknown>;
+		};
+		const prop = (schema: unknown, key: string, label: string): Record<string, unknown> => {
+			const obj = asObj(schema, label);
+			const properties = asObj(obj.properties, `${label}.properties`);
+			return asObj(properties[key], `${label}.properties.${key}`);
+		};
+		const assertScreenQuadSchema = (schema: Record<string, unknown>, label: string): void => {
+			assert.equal(schema.type, "array", `${label}.type`);
+			assert.equal(schema.minItems, 4, `${label}.minItems`);
+			assert.equal(schema.maxItems, 4, `${label}.maxItems`);
+			assert.equal("additionalItems" in schema, false, `${label}.additionalItems`);
+			assert.equal("prefixItems" in schema, false, `${label}.prefixItems`);
+			assert.equal(Array.isArray(schema.items), false, `${label}.items must not be an array`);
+			const items = asObj(schema.items, `${label}.items`);
+			assert.equal(items.type, "object", `${label}.items.type`);
+			assert.deepEqual(items.required, ["x", "y"], `${label}.items.required`);
+			const itemProps = asObj(items.properties, `${label}.items.properties`);
+			assert.equal(asObj(itemProps.x, `${label}.items.properties.x`).type, "number");
+			assert.equal(asObj(itemProps.y, `${label}.items.properties.y`).type, "number");
+		};
+		const assertEpisodeRangeSchema = (schema: Record<string, unknown>, label: string): void => {
+			assert.equal(schema.type, "array", `${label}.type`);
+			assert.equal(schema.minItems, 2, `${label}.minItems`);
+			assert.equal(schema.maxItems, 2, `${label}.maxItems`);
+			assert.equal("additionalItems" in schema, false, `${label}.additionalItems`);
+			assert.equal("prefixItems" in schema, false, `${label}.prefixItems`);
+			assert.equal(Array.isArray(schema.items), false, `${label}.items must not be an array`);
+			const items = asObj(schema.items, `${label}.items`);
+			assert.equal(items.type, "integer", `${label}.items.type`);
+			assert.equal(items.minimum, 0, `${label}.items.minimum`);
+		};
+
+		const prepareInput = byName.get("scene-finder.prepare")!.input;
+		const searchInput = byName.get("scene-finder.search")!.input;
+		const memoryInput = byName.get("scene-finder.memory")!.input;
+		const identifyInput = byName.get("scene-finder.identify")!.input;
+		const memoryUpsertInput = byName.get("scene-finder.memory_upsert")!.input;
+
+		assertScreenQuadSchema(prop(prepareInput, "screenQuad", "prepare"), "prepare.screenQuad");
+		assertScreenQuadSchema(
+			prop(prop(identifyInput, "overrideGeometry", "identify"), "screenQuad", "identify.overrideGeometry"),
+			"identify.overrideGeometry.screenQuad",
+		);
+		assertScreenQuadSchema(
+			prop(prop(memoryInput, "preset", "memory"), "screenQuad", "memory.preset"),
+			"memory.preset.screenQuad",
+		);
+		assertScreenQuadSchema(
+			prop(prop(memoryUpsertInput, "preset", "memory_upsert"), "screenQuad", "memory_upsert.preset"),
+			"memory_upsert.preset.screenQuad",
+		);
+
+		assertEpisodeRangeSchema(
+			prop(prop(memoryInput, "best", "memory"), "episodeRange", "memory.best"),
+			"memory.best.episodeRange",
+		);
+		const candidatesSchema = prop(memoryInput, "candidates", "memory");
+		assertEpisodeRangeSchema(
+			prop(asObj(candidatesSchema.items, "memory.candidates.items"), "episodeRange", "memory.candidates.items"),
+			"memory.candidates.items.episodeRange",
+		);
+
+		const cutBordersSchema = prop(searchInput, "cutBorders", "search");
+		assert.equal(cutBordersSchema.type, "number");
+		assert.equal(cutBordersSchema.minimum, 1);
+		assert.equal(cutBordersSchema.maximum, 2);
+		assert.equal(cutBordersSchema.multipleOf, 1);
+		assert.equal("anyOf" in cutBordersSchema, false);
+		assert.equal("const" in cutBordersSchema, false);
+		assert.deepEqual(JSON.parse(JSON.stringify(cutBordersSchema)), {
+			type: "number",
+			minimum: 1,
+			maximum: 2,
+			multipleOf: 1,
+		});
+	} finally {
+		await w.close();
+	}
+});
+
+test("Issue #32: runtime validation accepts valid screenQuad/episodeRange/cutBorders and rejects invalid lengths and values", async () => {
+	const w = await createWorld();
+	try {
+		const isInvalidInput = (err: unknown) => (err as { code?: string })?.code === "invalid_input";
+		const validQuad = [
+			{ x: 0.05, y: 0.05 },
+			{ x: 0.95, y: 0.05 },
+			{ x: 0.95, y: 0.95 },
+			{ x: 0.05, y: 0.95 },
+		];
+		const quad3 = validQuad.slice(0, 3);
+		const quad5 = [...validQuad, { x: 0.5, y: 0.5 }];
+		const quadNonFinite = [{ x: Number.NaN, y: 0.05 }, ...validQuad.slice(1)];
+
+		// Valid payloads via runOperation
+		const prepRes = (
+			await runOperation(
+				w.app,
+				"scene-finder.prepare",
+				{ runId: "schema_valid_run", attachmentIds: [w.attScene.attachmentId], screenQuad: validQuad },
+				{ actor: "owner:web" },
+			)
+		).output as { items: { screenQuad?: { x: number; y: number }[] }[] };
+		assert.deepEqual(prepRes.items[0]?.screenQuad, validQuad);
+
+		for (const cutBorders of [1, 2, "1", "2"]) {
+			const searchRes = (
+				await runOperation(
+					w.app,
+					"scene-finder.search",
+					{ runId: "schema_valid_run", engines: ["trace_moe"], cutBorders },
+					{ actor: "owner:web" },
+				)
+			).output as { enginesRun: { engineId: string; status: string }[] };
+			assert.equal(searchRes.enginesRun[0]?.engineId, "trace_moe");
+			assert.equal(searchRes.enginesRun[0]?.status, "ok");
+		}
+
+		const recorded = (
+			await runOperation(
+				w.app,
+				"scene-finder.memory",
+				{
+					action: "record",
+					runId: "schema_valid_run",
+					mediaType: "anime",
+					captureKind: "screenshot",
+					best: {
+						title: "Your Name.",
+						kind: "anime",
+						episodeRange: [1, 2],
+						confidence: "confirmed",
+						evidence: ["trace_moe: sim=0.96"],
+					},
+					candidates: [
+						{
+							title: "Other Anime",
+							kind: "anime",
+							episodeRange: [3, 4],
+							confidence: "likely",
+							evidence: ["trace_moe: sim=0.80"],
+						},
+					],
+				},
+				{ actor: "owner:web" },
+			)
+		).output as { historyId: string };
+		const detail = (
+			await runOperation(w.app, "scene-finder.history_get", { id: recorded.historyId }, { actor: "owner:web" })
+		).output as { best?: { episodeRange?: number[] }; candidates: { episodeRange?: number[] }[] };
+		assert.deepEqual(detail.best?.episodeRange, [1, 2]);
+		assert.deepEqual(detail.candidates[0]?.episodeRange, [3, 4]);
+
+		const feedbackRes = (
+			await runOperation(
+				w.app,
+				"scene-finder.memory",
+				{ action: "feedback", feedback: "confirmed", preset: { key: "fb_quad", screenQuad: validQuad } },
+				{ actor: "owner:web" },
+			)
+		).output as { preset?: { screenQuad?: { x: number; y: number }[] } };
+		assert.deepEqual(feedbackRes.preset?.screenQuad, validQuad);
+
+		const upsertRes = (
+			await runOperation(
+				w.app,
+				"scene-finder.memory_upsert",
+				{ kind: "preset", preset: { key: "upsert_quad", screenQuad: validQuad } },
+				{ actor: "owner:web" },
+			)
+		).output as { screenQuad?: { x: number; y: number }[] };
+		assert.deepEqual(upsertRes.screenQuad, validQuad);
+
+		const identifyRes = (
+			await runOperation(
+				w.app,
+				"scene-finder.identify",
+				{
+					runId: "schema_valid_id",
+					attachmentIds: [w.attBlack.attachmentId],
+					skipDiagnosis: true,
+					overrideGeometry: { screenQuad: validQuad, aspectHint: "16:9" },
+				},
+				{ actor: "owner:web" },
+			)
+		).output as { runId: string };
+		assert.equal(identifyRes.runId, "schema_valid_id");
+
+		// Invalid payloads via runOperation
+		for (const badQuad of [quad3, quad5]) {
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.prepare",
+						{ runId: "schema_bad_prep", attachmentIds: [w.attScene.attachmentId], screenQuad: badQuad },
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.identify",
+						{
+							runId: "schema_bad_id",
+							attachmentIds: [w.attBlack.attachmentId],
+							skipDiagnosis: true,
+							overrideGeometry: { screenQuad: badQuad },
+						},
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.memory_upsert",
+						{ kind: "preset", preset: { key: `bad_${badQuad.length}`, screenQuad: badQuad } },
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.memory",
+						{
+							action: "feedback",
+							feedback: "confirmed",
+							preset: { key: `bad_fb_${badQuad.length}`, screenQuad: badQuad },
+						},
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+		}
+
+		for (const badRange of [[1], [1, 2, 3], [-1, 2], [0, Number.MAX_SAFE_INTEGER + 2]]) {
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.memory",
+						{
+							action: "record",
+							runId: "schema_valid_run",
+							mediaType: "anime",
+							captureKind: "screenshot",
+							best: { title: "Bad Best", kind: "anime", episodeRange: badRange, confidence: "likely" },
+							candidates: [],
+						},
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+		}
+		for (const badRange of [[1], [1, 2, 3]]) {
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.memory",
+						{
+							action: "record",
+							runId: "schema_valid_run",
+							mediaType: "anime",
+							captureKind: "screenshot",
+							candidates: [{ title: "Bad Candidate", kind: "anime", episodeRange: badRange, confidence: "likely" }],
+						},
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+		}
+
+		for (const badCutBorders of [0, 3, 1.5, 2.8, "1.5"]) {
+			await assert.rejects(
+				() =>
+					runOperation(
+						w.app,
+						"scene-finder.search",
+						{ runId: "schema_valid_run", engines: ["trace_moe"], cutBorders: badCutBorders },
+						{ actor: "owner:web" },
+					),
+				isInvalidInput,
+			);
+		}
+
+		// Direct op.run checks bypassing TypeBox prepareInput
+		const ctxFor = (name: string) => ({ app: w.app, actor: "owner:web", requestId: `direct_${name}` });
+		const prepareOp = w.app.operations.get("scene-finder.prepare")!;
+		const identifyOp = w.app.operations.get("scene-finder.identify")!;
+		const memoryOp = w.app.operations.get("scene-finder.memory")!;
+		const upsertOp = w.app.operations.get("scene-finder.memory_upsert")!;
+		const searchOp = w.app.operations.get("scene-finder.search")!;
+
+		for (const [label, badQuad] of [
+			["quad3", quad3],
+			["quad5", quad5],
+			["quadNonFinite", quadNonFinite],
+		] as const) {
+			await assert.rejects(
+				() =>
+					prepareOp.run(ctxFor(`prep_${label}`), {
+						runId: "schema_direct_prep",
+						attachmentIds: [w.attScene.attachmentId],
+						screenQuad: badQuad,
+					}),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					identifyOp.run(ctxFor(`id_${label}`), {
+						runId: "schema_direct_id",
+						attachmentIds: [w.attBlack.attachmentId],
+						skipDiagnosis: true,
+						overrideGeometry: { screenQuad: badQuad },
+					}),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					memoryOp.run(ctxFor(`fb_${label}`), {
+						action: "feedback",
+						feedback: "confirmed",
+						preset: { key: `direct_fb_${label}`, screenQuad: badQuad },
+					}),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					upsertOp.run(ctxFor(`upsert_${label}`), {
+						kind: "preset",
+						preset: { key: `direct_upsert_${label}`, screenQuad: badQuad },
+					}),
+				isInvalidInput,
+			);
+		}
+
+		for (const [i, badRange] of [
+			[1],
+			[1, 2, 3],
+			[-1, 2],
+			[1.5, 2],
+		].entries()) {
+			await assert.rejects(
+				() =>
+					memoryOp.run(ctxFor(`rec_best_${i}`), {
+						action: "record",
+						runId: "schema_valid_run",
+						mediaType: "anime",
+						captureKind: "screenshot",
+						best: { title: "Bad Best", kind: "anime", episodeRange: badRange, confidence: "likely" },
+						candidates: [],
+					}),
+				isInvalidInput,
+			);
+			await assert.rejects(
+				() =>
+					memoryOp.run(ctxFor(`rec_cand_${i}`), {
+						action: "record",
+						runId: "schema_valid_run",
+						mediaType: "anime",
+						captureKind: "screenshot",
+						candidates: [{ title: "Bad Candidate", kind: "anime", episodeRange: badRange, confidence: "likely" }],
+					}),
+				isInvalidInput,
+			);
+		}
+
+		for (const badCutBorders of [0, 3, 1.5, 2.8]) {
+			await assert.rejects(
+				() =>
+					searchOp.run(ctxFor(`search_${String(badCutBorders)}`), {
+						runId: "schema_valid_run",
+						engines: ["trace_moe"],
+						cutBorders: badCutBorders,
+					}),
+				isInvalidInput,
+			);
+		}
+	} finally {
+		await w.close();
+	}
+});
