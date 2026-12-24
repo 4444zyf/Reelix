@@ -4484,7 +4484,10 @@ test("a process plugin can check whether its browser provider is external", asyn
 	const plugins = await startPlugins([dir], { app: f.app });
 	try {
 		const check = () => runOperation(f.app, "browser-check.check", {}, { actor: "owner:web" });
-		await assert.rejects(check(), /No browser is running/);
+		f.app.setConfig("browser.cdp", "http://localhost:9222");
+		assert.equal((await check()).output, false);
+		f.app.setConfig("browser.provider", "fixture");
+		await assert.rejects(check(), /Browser provider "fixture" is unavailable/);
 		for (const external of [false, true]) {
 			const remove = f.app.seams.register("reelix:browser@1", {
 				id: "fixture", label: "Fixture browser", external,

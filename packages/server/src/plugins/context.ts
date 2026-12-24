@@ -4,8 +4,12 @@ import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { types } from "node:util";
-import { type BrowserAction, type BrowserGrant, type CardLayout, type HookId, type MediaRef, type ModelAnswer, type ModelImage, OperationError, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
+import { type BrowserAction, type CardLayout, type HookId, type MediaRef, type ModelAnswer, type ModelImage, OperationError, type PluginBrowserHandoffRequest, type PluginContext, type PluginJobResult, type ProposalOutcome, type SeamId, type SettingsUpdate, isOperationError } from "@reelix/plugin";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { type Catalog, type DownloadRow, INSTRUCTION_TEXT_LIMIT, LANGUAGE_LABEL, MODEL_ROLES, type ModelRole, PLUGIN_EVENTS, type PluginModelState, type Reelix, ReelixError, type SpendScope, TMDB_LOCALES, TranslationPaused, addInbox, countTmdbTitles, dismissInbox, newId, schemaProblem, createProposal, proposalOutcome, existingSubtitles, fileMatches, freeSpace, getDownload, getInbox, getPath, getTitle, json, kvDelete, kvGet, kvSet, errorMessage as messageOf, messageFrom, originatedBy, ownerLanguage, proxyFor, runOperation, tr, trialCall, videosOf, wantedLanguages } from "@reelix/core";
+import type { BrowserHandoffManager } from "../browser/handoff.ts";
+import { BROWSER, PLATFORM_BROWSER_OWNER, type BrowserService, type InternalBrowserGrant, resolveBrowserProvider } from "../browser/service.ts";
 import type { ChatBridge } from "../chat.ts";
 import { CapReached, type JobContext, type JobRunner, Postpone } from "../jobs.ts";
 import { deleteArtifacts, dhash, makeThumb, readArtifact, readChatAttachment, saveArtifact, transformImage } from "../media.ts";
@@ -48,6 +52,8 @@ type ContextDeps = {
 	modelState: () => PluginModelState;
 	routes: PluginRoutes;
 	pi: PiExtensions;
+	browser?: BrowserService;
+	handoffs?: BrowserHandoffManager;
 	/** An event a running plugin owns, and where such events are emitted (docs/plugins.md §7.11). */
 	ownedEvent: (event: string) => { plugin: string; declaration: OwnedEventDeclaration } | undefined;
 	ownedEmitter: EventEmitter;
@@ -105,6 +111,13 @@ export const CONTEXT_CALLS: Record<string, string | null> = {
 	"ctx.browser.act": "uses.browser",
 	"ctx.browser.close": "uses.browser",
 	"ctx.browser.removeProfile": "uses.browser",
+	"ctx.browser.prepareCallback": "uses.browser",
+	"ctx.browser.handoffStart": "uses.browser",
+	"ctx.browser.handoffWait": "uses.browser",
+	"ctx.browser.handoffComplete": "uses.browser",
+	"ctx.browser.handoffReject": "uses.browser",
+	"ctx.browser.handoffFail": "uses.browser",
+	"ctx.browser.handoff": "uses.browser",
 	"ctx.inbox.answer": null,
 	"ctx.owner.pair": null,
 	"ctx.owner.of": null,
@@ -141,10 +154,98 @@ const TASK_MAX_DELAY_MS = 120_000;
 /** A task that ran this long was healthy: its next restart starts from the first delay again. */
 const TASK_HEALTHY_MS = 60_000;
 
-const BROWSER = "reelix:browser@1";
 const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A picture with a plugin's question (a captcha, a QR code). */
 const IMAGE_LIMIT = 5_000_000;
+
+const HandoffCompletionSchema = Type.Union([
+	Type.Object({ kind: Type.Literal("url_match"), prefix: Type.Optional(Type.String()), regex: Type.Optional(Type.String()), captureUrl: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("cookie_present"), origin: Type.String(), names: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }) }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("dom_absent"), selector: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("signal") }, { additionalProperties: false }),
+]);
+
+const HandoffBuiltinSchema = Type.Object({
+	url: Type.String({ minLength: 1 }),
+	profile: Type.Optional(Type.String()),
+	viewport: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("desktop"), Type.Literal("mobile")])),
+	completion: Type.Optional(Type.Array(HandoffCompletionSchema)),
+	completionMatch: Type.Optional(Type.Union([Type.Literal("any"), Type.Literal("all")])),
+	allowManualConfirm: Type.Optional(Type.Boolean()),
+}, { additionalProperties: false });
+
+const HandoffExternalCallbackSchema = Type.Union([
+	Type.Object({
+		kind: Type.Literal("manual_input"),
+		label: Type.String({ minLength: 1 }),
+		placeholder: Type.Optional(Type.String()),
+		secret: Type.Optional(Type.Boolean()),
+		hint: Type.Optional(Type.Union([Type.Literal("redirect_url"), Type.Literal("code"), Type.Literal("token"), Type.Literal("cookie"), Type.Literal("text")])),
+	}, { additionalProperties: false }),
+	Type.Object({
+		kind: Type.Literal("device_code"),
+		userCode: Type.String({ minLength: 1 }),
+		verificationUri: Type.String({ minLength: 1 }),
+		expiresInSeconds: Type.Optional(Type.Number({ minimum: 1 })),
+	}, { additionalProperties: false }),
+	Type.Object({
+		kind: Type.Literal("http_callback"),
+		callbackId: Type.String({ minLength: 1 }),
+		callbackUrl: Type.String({ minLength: 1 }),
+		loopback: Type.Optional(Type.Boolean()),
+	}, { additionalProperties: false }),
+	Type.Object({
+		kind: Type.Literal("confirm"),
+		label: Type.Optional(Type.String()),
+	}, { additionalProperties: false }),
+]);
+
+const HandoffExternalSchema = Type.Object({
+	url: Type.String({ minLength: 1 }),
+	instructions: Type.Optional(Type.String()),
+	callbacks: Type.Array(HandoffExternalCallbackSchema, { minItems: 1 }),
+}, { additionalProperties: false });
+
+const PluginHandoffRequestSchema = Type.Object({
+	builtin: Type.Optional(HandoffBuiltinSchema),
+	external: Type.Optional(HandoffExternalSchema),
+	title: Type.String({ minLength: 1, maxLength: 160 }),
+	description: Type.Optional(Type.String({ maxLength: 1000 })),
+	dedupeKey: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	presentation: Type.Union([Type.Literal("foreground"), Type.Literal("background")]),
+	ttlSeconds: Type.Optional(Type.Number({ minimum: 10, maximum: 3600 })),
+	inbox: Type.Optional(Type.Object({
+		urgent: Type.Optional(Type.Boolean()),
+		threadId: Type.Optional(Type.String()),
+		jobRunId: Type.Optional(Type.String()),
+	}, { additionalProperties: false })),
+	transferPage: Type.Optional(Type.String({ minLength: 1 })),
+}, { additionalProperties: false });
+
+function parsePluginHandoffRequest(id: string, usesInbox: boolean, raw: PluginBrowserHandoffRequest) {
+	if (!raw || typeof raw !== "object") throw new ReelixError("invalid_input", "Invalid browser handoff request.");
+	const image = raw.inbox?.image instanceof Uint8Array ? new Uint8Array(raw.inbox.image) : undefined;
+	if (raw.inbox?.image !== undefined && !image) throw new ReelixError("invalid_input", "inbox.image must be Uint8Array bytes.");
+	const stripped = plain({
+		...raw,
+		...(raw.inbox ? { inbox: { ...raw.inbox, image: undefined } } : {}),
+	}) as Record<string, unknown>;
+	if (stripped.inbox && typeof stripped.inbox === "object") delete (stripped.inbox as Record<string, unknown>).image;
+	const errors = [...Value.Errors(PluginHandoffRequestSchema, stripped)];
+	if (errors.length) throw new ReelixError("invalid_input", `Invalid browser handoff request: ${errors[0]!.message}`);
+	if (!stripped.builtin && !stripped.external) throw new ReelixError("invalid_input", "A browser handoff must declare builtin and/or external mode.");
+	if ((stripped.presentation === "background" || stripped.inbox) && !usesInbox) throw refuseHandoffInbox(id);
+	const request = stripped as Omit<PluginBrowserHandoffRequest, "inbox"> & { inbox?: { urgent?: boolean; threadId?: string; jobRunId?: string } };
+	return {
+		...request,
+		...(request.dedupeKey ? { dedupeKey: `plugin:${id}:${request.dedupeKey}` } : {}),
+		...(request.inbox || image ? { inbox: { ...request.inbox, ...(image ? { image } : {}) } } : {}),
+	} as PluginBrowserHandoffRequest;
+}
+
+function refuseHandoffInbox(_id: string): Error {
+	return new Error("Inbox items are not declared: set reelix.uses.inbox to true in package.json");
+}
 
 function withTimeout(base: AbortSignal, timeoutMs?: number): AbortSignal {
 	if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return base;
@@ -258,21 +359,39 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 		const attachment = readAttachment(ref.attachmentId!);
 		return { bytes: attachment.data, mimeType: attachment.mimeType };
 	};
-	/** The browser pages this plugin opened; they close when it stops. */
-	const pages = new Set<string>();
-	scope.add(() => {
-		const provider = app.seams.providers(BROWSER)[0];
-		for (const page of pages) void provider?.call("close", [page]).catch(() => undefined);
+	/** Provider identity is the generation. A settings change cannot redirect a page handle. */
+	type BoundPage = { plugin: string; provider: ReturnType<typeof resolveBrowserProvider>; page: string };
+	const pages = new Map<string, BoundPage>();
+	const activeProvider = (binding: BoundPage) =>
+		binding.provider.isOpen() && app.seams.provider(BROWSER, binding.provider.id) === binding.provider;
+	const closeBound = async (binding: BoundPage) => {
+		if (activeProvider(binding)) await binding.provider.call("close", [binding.page]);
+	};
+	const platformPage = (binding: BoundPage) => binding.provider.plugin === PLATFORM_BROWSER_OWNER;
+	scope.add(async () => {
+		const mine = [...pages.values()];
 		pages.clear();
+		await Promise.allSettled(mine.map(closeBound));
 	});
-	const browserProvider = () => {
-		const p = app.plugins ? app.seams.providers(BROWSER)[0] : undefined;
-		if (!p) throw new ReelixError("no_browser", "No browser is running: switch on the browser plugin (Settings → Plugins).");
-		return p;
+	const ownPage = (handle: string): BoundPage => {
+		const binding = pages.get(handle);
+		if (!binding || binding.plugin !== id) throw new ReelixError("not_found", "The page is not open for this plugin.");
+		if (!activeProvider(binding)) {
+			pages.delete(handle);
+			throw new ReelixError("provider_gone", "The browser provider that opened this page has stopped.");
+		}
+		return binding;
 	};
-	const ownPage = (page: string) => {
-		if (!pages.has(page)) throw new Error(`page "${page}" is not one this plugin opened, or it was closed`);
+	const prunePages = () => {
+		for (const [handle, binding] of pages) {
+			if (!activeProvider(binding)) pages.delete(handle);
+			else if (platformPage(binding)) {
+				try { d.browser?.builtinTabForPlugin(id, binding.page); } catch { pages.delete(handle); }
+			}
+		}
 	};
+	const trustedBrowser = d.builtIn && id === "browser" && manifest.runtime === "in-process" ? d.browser : undefined;
+	if (trustedBrowser) scope.add(() => trustedBrowser.releaseAgentTabs());
 	const secretKey = (name: string) => `plugins.${id}.${name}`;
 	const secretAtCurrentAddress = (name: string) => {
 		if (id !== "sites" || !/^sites\.\d+\./.test(name)) return true;
@@ -287,7 +406,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 	};
 
 	/** A profile and secrets for one background turn, checked against what the plugin declared. */
-	const browserGrant = (b: { profile: string; secrets: { name: string; origin: string }[] }): BrowserGrant => {
+	const browserGrant = (b: { profile: string; secrets: { name: string; origin: string }[] }): InternalBrowserGrant => {
 		if (!uses.browser) throw refuse("the browser", "browser");
 		if (typeof b?.profile !== "string" || !PROFILE.test(b.profile)) throw new Error("browser.profile is named with letters, digits, dots, hyphens and underscores");
 		const secrets = (Array.isArray(b.secrets) ? b.secrets : []).map((x) => {
@@ -515,7 +634,10 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			// Every step ran under a standing approval: it is decided already.
 			if (made.status !== "open") return plain(proposalOutcome(made));
 			return new Promise<ProposalOutcome>((resolve) => {
-				const done = () => app.events.off("event", listen);
+				const done = () => {
+					app.events.off("event", listen);
+					scope.signal.removeEventListener("abort", done);
+				};
 				const listen = (e: { type?: string; id?: string; outcome?: ProposalOutcome }) => {
 					if (e.type !== "proposal" || e.id !== made.id || !e.outcome) return;
 					done();
@@ -610,45 +732,137 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			async isExternal() {
 				scope.assertNotClosed();
 				if (!uses.browser) throw refuse("the browser", "browser");
-				return browserProvider().impl.external === true;
+				return resolveBrowserProvider(app).impl.external === true;
 			},
 			async open(profile) {
 				scope.assertNotClosed();
 				if (!uses.browser) throw refuse("the browser", "browser");
 				if (typeof profile !== "string" || !PROFILE.test(profile)) throw new Error("a browser profile is named with letters, digits, dots, hyphens and underscores (at most 64)");
-				const { page } = await browserProvider().call("open", [{ plugin: id, profile }]);
-				pages.add(page);
-				return { page };
+				prunePages();
+				const provider = resolveBrowserProvider(app);
+				const { page } = await provider.call("open", [{ plugin: id, profile }], { signal: operationSignal() });
+				const binding = { plugin: id, provider, page };
+				if (!scope.open || !activeProvider(binding)) {
+					await closeBound(binding).catch(() => undefined);
+					throw new ReelixError("provider_gone", "The browser provider or plugin stopped while opening the page.");
+				}
+				const handle = newId("page_");
+				pages.set(handle, binding);
+				return { page: handle };
 			},
 			async act(page, action) {
 				scope.assertNotClosed();
-				ownPage(page);
+				const binding = ownPage(page);
 				const a = plain(action) as BrowserAction & { secret?: string };
 				if ("bytes" in action && action.bytes instanceof Uint8Array) Object.assign(a, { bytes: new Uint8Array(action.bytes) });
 				let given: BrowserAction = a;
 				if (a.do === "fill" && a.secret !== undefined) {
+					if (!platformPage(binding)) throw new ReelixError("refused", "Named secrets require the platform browser.");
 					if (!declaredSecret(uses.secrets, a.secret)) throw refuse(`secret "${a.secret}"`, "secrets");
 					if (!originOf(a.origin)) throw new Error("filling in a secret needs the origin the page must be on, such as https://example.org");
 					const value = readSecret(a.secret);
 					if (!value) throw new ReelixError("no_secret", `The secret ${a.secret} is empty.`);
 					given = { do: "fill", target: a.target, value, origin: originOf(a.origin) };
 				}
-				const r = await browserProvider().call("act", [page, given]);
+				if (platformPage(binding)) d.browser?.builtinTabForPlugin(id, binding.page);
+				const r = await binding.provider.call("act", [binding.page, given], { signal: operationSignal() });
 				return { ...plain({ ...r, image: undefined, bytes: undefined }), ...(r.image ? { image: new Uint8Array(r.image) } : {}), ...(r.bytes ? { bytes: new Uint8Array(r.bytes) } : {}) };
 			},
 			async removeProfile(profile) {
 				scope.assertNotClosed();
 				if (!uses.browser) throw refuse("the browser", "browser");
 				if (!PROFILE.test(profile)) throw new Error("invalid browser profile");
-				const provider = browserProvider();
+				const provider = resolveBrowserProvider(app);
 				if (!provider.has("removeProfile")) throw new OperationError("unavailable", "This browser cannot remove profiles.");
-				await provider.call("removeProfile", [{ plugin: id, profile }]);
+				await provider.call("removeProfile", [{ plugin: id, profile }], { signal: operationSignal() });
 			},
 			async close(page) {
 				scope.assertNotClosed();
-				ownPage(page);
+				const binding = ownPage(page);
+				if (platformPage(binding)) d.browser?.builtinTabForPlugin(id, binding.page);
+				await closeBound(binding);
 				pages.delete(page);
-				await browserProvider().call("close", [page]);
+			},
+			async prepareCallback(options) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				return d.handoffs.prepareCallback(`plugin:${id}`, { ttlSeconds: options?.ttlSeconds });
+			},
+			async handoffStart(request) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				const parsed = parsePluginHandoffRequest(id, uses.inbox, request);
+				const transferHandle = parsed.transferPage;
+				let transferredTab: ReturnType<BrowserService["builtinTabForPlugin"]> | undefined;
+				if (transferHandle !== undefined) {
+					const binding = ownPage(transferHandle);
+					if (!platformPage(binding) || !d.browser) throw new ReelixError("refused", "Only platform browser pages can be transferred to a handoff.");
+					transferredTab = d.browser.builtinTabForPlugin(id, binding.page);
+				}
+				const record = d.handoffs.startHandoff(`plugin:${id}`, parsed as any, {
+					signal: scope.signal,
+					transferredTab,
+					source: `plugin:${id}`,
+					forPlugin: id,
+				});
+				if (transferHandle !== undefined) pages.delete(transferHandle);
+				return { handoffId: record.id, ...(record.inboxId ? { inboxId: record.inboxId } : {}), expiresAt: new Date(record.expiresAtMs).toISOString() };
+			},
+			async handoffWait(handoffId, options) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				const stop = options?.signal ? AbortSignal.any([scope.signal, options.signal]) : scope.signal;
+				const timeoutMs = typeof options?.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+					? Math.max(1, Math.min(3600_000, Math.trunc(options.timeoutMs)))
+					: undefined;
+				return plain(await d.handoffs.wait(`plugin:${id}`, handoffId, { signal: stop, timeoutMs }));
+			},
+			async handoffComplete(handoffId, attemptGen) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				await d.handoffs.completeCandidate(`plugin:${id}`, handoffId, attemptGen);
+			},
+			async handoffReject(handoffId, attemptGen, error) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				d.handoffs.rejectCandidate(`plugin:${id}`, handoffId, attemptGen, String(error ?? ""));
+			},
+			async handoffFail(handoffId, attemptGen, error) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				await d.handoffs.failCandidate(`plugin:${id}`, handoffId, attemptGen, String(error ?? ""));
+			},
+			async handoff(request, options) {
+				scope.assertNotClosed();
+				if (!uses.browser) throw refuse("the browser", "browser");
+				if (!d.handoffs) throw new ReelixError("unavailable", "Browser handoffs are not available.");
+				const parsed = parsePluginHandoffRequest(id, uses.inbox, request);
+				const transferHandle = parsed.transferPage;
+				let transferredTab: ReturnType<BrowserService["builtinTabForPlugin"]> | undefined;
+				if (transferHandle !== undefined) {
+					const binding = ownPage(transferHandle);
+					if (!platformPage(binding) || !d.browser) throw new ReelixError("refused", "Only platform browser pages can be transferred to a handoff.");
+					transferredTab = d.browser.builtinTabForPlugin(id, binding.page);
+				}
+				const stop = options?.signal ? AbortSignal.any([scope.signal, options.signal]) : scope.signal;
+				const timeoutMs = typeof options?.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+					? Math.max(1, Math.min(3600_000, Math.trunc(options.timeoutMs)))
+					: undefined;
+				const promise = d.handoffs.handoff(`plugin:${id}`, parsed as any, {
+					signal: stop,
+					timeoutMs,
+					transferredTab,
+					source: `plugin:${id}`,
+					forPlugin: id,
+				});
+				if (transferHandle !== undefined) pages.delete(transferHandle);
+				return plain(await promise);
 			},
 		},
 		model: {
@@ -732,6 +946,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				d.pi.add({
 					plugin: id,
 					extension,
+					agentBrowser: trustedBrowser && ((threadId) => trustedBrowser.agentCapability(threadId, scope.signal)),
 					isOpen: () => scope.open,
 					track: (fn) => scope.track(fn),
 					onFailure: (e) => {
@@ -764,7 +979,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 			return dir;
 		},
 		inbox: {
-			async add({ title, body, key, ask, options, image, urgent }) {
+			async add({ title, body, key, ask, options, image, urgent, holdBrowserPage }) {
 				scope.assertNotClosed();
 				if (!uses.inbox) throw new Error("Inbox items are not declared: set reelix.uses.inbox to true in package.json");
 				if (trialCall.getStore() === id) return { added: false };
@@ -778,6 +993,9 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 				if (ask !== undefined && ask !== "text" && ask !== "choice") throw new Error('ask is "text" or "choice"');
 				if (ask === "choice" && (!Array.isArray(options) || !options.length || options.length > 8 || !options.every((o) => typeof o === "string" && o.trim() && o.length <= 60))) throw new Error("a choice has 1 to 8 options of at most 60 characters");
 				if (image !== undefined && !(image instanceof Uint8Array && image.length <= IMAGE_LIMIT)) throw new Error(`image must be PNG bytes of at most ${IMAGE_LIMIT / 1_000_000} MB`);
+				const held = holdBrowserPage === undefined ? undefined : ownPage(holdBrowserPage);
+				if (held && !ask) throw new ReelixError("invalid_input", "A browser page can only be held for an Inbox question.");
+				const tab = held && platformPage(held) ? d.browser?.builtinTabForPlugin(id, held.page) : undefined;
 				d.noticeTimes.splice(0, d.noticeTimes.length, ...recent, now);
 				const dedupeKey = key === undefined ? undefined : `plugin:${id}:${key}`;
 				// A question asks again: the open one with its key is stale (a captcha, a code).
@@ -790,6 +1008,7 @@ export function createContext(d: ContextDeps): { ctx: PluginContext; registered:
 					writeFileSync(image_path, image);
 				}
 				const it = addInbox(app, { kind: ask ? "question" : "notice", title: app.redact(title), body, options: ask === "choice" ? options : undefined, image_path, source: `plugin:${id}`, dedupeKey, payload: { urgent: !!ask || urgent === true, ...(ask ? { forPlugin: id } : {}) } });
+				if (tab) d.browser?.holdInbox(tab, it.id, undefined, scope.signal);
 				return { added: true, id: it.id };
 			},
 			async jobHasOpenQuestion(jobRunId) {

@@ -3,6 +3,7 @@ import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound,
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { BrowserHandoffCard } from "../components/browser/BrowserHandoffCard";
 import { ProposalCard } from "../components/cards/ProposalCard";
 import { StrategyPlanCard } from "../components/cards/StrategyPlanCard";
 import { PluginProposalCard } from "../components/settings/PluginInstall";
@@ -99,7 +100,10 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			navigate(`/chat/${encodeURIComponent(th.id)}`);
 		});
 
-	const wantsText = open && (item.kind === "verification" || (item.kind === "question" && !item.options.length));
+	const handoffPayload = item.payload as { handoffId?: unknown; handoffState?: unknown } | undefined;
+	const handoffId = typeof handoffPayload?.handoffId === "string" ? handoffPayload.handoffId : undefined;
+	const handoffState = typeof handoffPayload?.handoffState === "string" ? handoffPayload.handoffState : undefined;
+	const wantsText = open && !handoffId && (item.kind === "verification" || (item.kind === "question" && !item.options.length));
 	const proposalId = (item.payload as { proposal?: unknown } | undefined)?.proposal;
 	const strategyPlanId = (item.payload as { strategyPlan?: unknown } | undefined)?.strategyPlan;
 	// A tracker strategy plan is decided in its card only (docs/tracker-strategy.md §7.1); it counts as a proposal here.
@@ -165,7 +169,14 @@ function InboxItemView({ item }: { item: InboxItem }) {
 				</p>
 			)}
 
-			{open && item.options.length > 0 && (
+			{handoffId && (
+				<BrowserHandoffCard
+					handoffId={handoffId}
+					fallbackTitle={item.title}
+					fallbackState={handoffState}
+				/>
+			)}
+			{open && !handoffId && item.options.length > 0 && (
 				<div className="flex flex-wrap gap-2">
 					{item.options.map((o, i) => (
 						<Button key={o} variant={i === 0 ? "default" : "outline"} disabled={!!busy} onClick={() => run(o, () => endpoints.answerInbox(item.id, o), t("inbox.answered"))}>
@@ -275,6 +286,7 @@ export function InboxScreen() {
 	const { t } = useTranslation("activity");
 	const [params, setParams] = useSearchParams();
 	const wanted = params.get("item");
+	const wantedHandoff = params.get("handoff");
 	const [wide, pane] = useWide();
 	const [status, setStatus] = useState("open");
 	const [query, setQuery] = useState("");
@@ -283,8 +295,10 @@ export function InboxScreen() {
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["inbox", status], queryFn: () => endpoints.inbox(status) });
 	// A notification opens its item; one already handled is found under "all".
 	useEffect(() => {
-		if (wanted && status === "open" && data && !data.some((it) => it.id === wanted)) setStatus("all");
-	}, [wanted, status, data]);
+		if (!data || status !== "open") return;
+		if (wanted && !data.some((it) => it.id === wanted)) setStatus("all");
+		else if (wantedHandoff && !data.some((it) => (it.payload as { handoffId?: unknown } | undefined)?.handoffId === wantedHandoff)) setStatus("all");
+	}, [wanted, wantedHandoff, status, data]);
 
 	const items = data ?? [];
 	const sources = useMemo(() => [...new Set(items.map((it) => it.source_name).filter((s): s is string => !!s))].sort(), [items]);
@@ -297,7 +311,9 @@ export function InboxScreen() {
 	].filter((g) => g.items.length);
 	const ordered = groups.flatMap((g) => g.items);
 	// Beside the list the first item is open; on a narrow screen the list shows until one is chosen.
-	const selected = ordered.find((it) => it.id === wanted) ?? (wide ? ordered[0] : undefined);
+	const selected = ordered.find((it) => it.id === wanted)
+		?? (wantedHandoff ? ordered.find((it) => (it.payload as { handoffId?: unknown } | undefined)?.handoffId === wantedHandoff) : undefined)
+		?? (wide ? ordered[0] : undefined);
 	const select = (id?: string) => setParams(id ? { item: id } : {}, { replace: wide });
 	const clear = () => (setQuery(""), setKinds(new Set()), setSource(""));
 	const toggleKind = (k: string) =>

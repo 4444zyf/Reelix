@@ -139,3 +139,29 @@ test("the models page only offers thinking off on Gemini 2.5 models that support
 		["google/gemini-2.5-flash", ["off", "minimal", "low", "medium", "high"]],
 	]);
 });
+
+test("progress URLs and tokens are redacted and terminal logins clear in-memory events", async () => {
+	const rt: LoginRuntime = {
+		getProviders: () => [{ id: "radius", name: "Radius", auth: { oauth: { name: "Radius" } }, getModels: () => [] }],
+		getProviderAuthStatus: () => ({ configured: false }),
+		async logout() {},
+	};
+	let finish!: () => void;
+	const logins = new ProviderLogins(() => rt, async (_p, _t, ui) => {
+		ui.notify({ type: "progress", message: "Listening on http://127.0.0.1:4321/cb?code=secret123&state=abc" });
+		ui.notify({ type: "info", message: "Notice" });
+		await new Promise<void>((resolve) => { finish = resolve; });
+		throw new Error("Exchange failed at https://auth.example/token?access_token=tok_xyz");
+	});
+	const started = logins.start("radius", "oauth");
+	await until(() => logins.state(started.id).events.length === 2);
+	const view = logins.state(started.id);
+	assert.equal(view.events[0]!.type, "progress");
+	assert.equal((view.events[0] as { message: string }).message, "Listening on [url]");
+	assert.doesNotMatch(JSON.stringify(view.events[0]), /secret123|127\.0\.0\.1/);
+	finish();
+	await until(() => logins.state(started.id).status === "failed");
+	const done = logins.state(started.id);
+	assert.deepEqual(done.events, []);
+	assert.equal(done.error, "Exchange failed at [url]");
+});

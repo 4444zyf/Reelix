@@ -75,5 +75,11 @@
 		"editLogin": "Modifier les identifiants",
 		"openQuestion": "Ouvrir la question",
 		"notStarted": "La visite n’a pas pu démarrer"
+	},
+	"browserLogin": {
+		"action": "Se connecter dans le navigateur",
+		"started": "Connexion navigateur démarrée pour {{site}}",
+		"failed": "Impossible de démarrer la connexion navigateur",
+		"unsupported": "La vérification automatique de connexion n’est pas encore prise en charge pour ce logiciel de site."
 	}
 }

@@ -268,38 +268,83 @@ export function readChatAttachment(app: Reelix, id: string, threadId?: string, b
 
 type FfmpegOutput = { bytes: Buffer; log: string };
 
+const FFMPEG_CONCURRENCY = 2;
+let ffmpegActive = 0;
+const ffmpegQueue: (() => void)[] = [];
+
+async function acquireFfmpeg(signal: AbortSignal): Promise<() => void> {
+	signal.throwIfAborted();
+	if (ffmpegActive < FFMPEG_CONCURRENCY) {
+		ffmpegActive++;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			ffmpegActive--;
+			const next = ffmpegQueue.shift();
+			if (next) next();
+		};
+	}
+	await new Promise<void>((resolve, reject) => {
+		const wake = () => {
+			signal.removeEventListener("abort", onAbort);
+			ffmpegActive++;
+			resolve();
+		};
+		const onAbort = () => {
+			const idx = ffmpegQueue.indexOf(wake);
+			if (idx >= 0) ffmpegQueue.splice(idx, 1);
+			reject(signal.reason);
+		};
+		ffmpegQueue.push(wake);
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		ffmpegActive--;
+		const next = ffmpegQueue.shift();
+		if (next) next();
+	};
+}
+
 async function ffmpeg(input: string | Buffer, args: string[], maxBytes: number, signal?: AbortSignal, info = false): Promise<FfmpegOutput> {
 	const binary = findBinary("ffmpeg");
 	if (!binary) throw new ReelixError("missing_tool", "FFmpeg is required to process images.");
 	const stop = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
-	stop.throwIfAborted();
-	return new Promise((done, fail) => {
-		const child = spawn(binary, ["-hide_banner", "-nostdin", "-v", info ? "info" : "error", "-filter_threads", "1", "-threads", "1", "-max_pixels", "40000000", "-protocol_whitelist", typeof input === "string" ? "file,pipe" : "pipe", "-i", typeof input === "string" ? input : "pipe:0", "-map", "0:v:0", "-frames:v", "1", ...args, "pipe:1"], { stdio: [typeof input === "string" ? "ignore" : "pipe", "pipe", "pipe"] });
-		const chunks: Buffer[] = [];
-		let size = 0;
-		let log = "";
-		let error: unknown;
-		const kill = (reason: unknown) => {
-			error ??= reason;
-			child.kill("SIGKILL");
-		};
-		const abort = () => kill(stop.reason);
-		stop.addEventListener("abort", abort, { once: true });
-		child.stdin?.on("error", () => {}); // FFmpeg can finish the first frame before consuming the source.
-		if (typeof input !== "string") child.stdin?.end(input);
-		child.stdout!.on("data", (chunk: Buffer) => {
-			size += chunk.length;
-			if (size > maxBytes) kill(new Error("FFmpeg image exceeded its output limit."));
-			else chunks.push(chunk);
+	const release = await acquireFfmpeg(stop);
+	try {
+		return await new Promise((done, fail) => {
+			const child = spawn(binary, ["-hide_banner", "-nostdin", "-v", info ? "info" : "error", "-filter_threads", "1", "-threads", "1", "-max_pixels", "40000000", "-protocol_whitelist", typeof input === "string" ? "file,pipe" : "pipe", "-i", typeof input === "string" ? input : "pipe:0", "-map", "0:v:0", "-frames:v", "1", ...args, "pipe:1"], { stdio: [typeof input === "string" ? "ignore" : "pipe", "pipe", "pipe"] });
+			const chunks: Buffer[] = [];
+			let size = 0;
+			let log = "";
+			let error: unknown;
+			const kill = (reason: unknown) => {
+				error ??= reason;
+				child.kill("SIGKILL");
+			};
+			const abort = () => kill(stop.reason);
+			stop.addEventListener("abort", abort, { once: true });
+			child.stdin?.on("error", () => {}); // FFmpeg can finish the first frame before consuming the source.
+			if (typeof input !== "string") child.stdin?.end(input);
+			child.stdout!.on("data", (chunk: Buffer) => {
+				size += chunk.length;
+				if (size > maxBytes) kill(new Error("FFmpeg image exceeded its output limit."));
+				else chunks.push(chunk);
+			});
+			child.stderr!.on("data", (chunk: Buffer) => { if (log.length < 16_384) log += chunk.toString(); });
+			child.once("error", (e) => { error ??= e; });
+			child.once("close", (code) => {
+				stop.removeEventListener("abort", abort);
+				if (error || code !== 0 || !size) fail(error ?? new Error("FFmpeg could not decode or transform the image."));
+				else done({ bytes: Buffer.concat(chunks, size), log });
+			});
 		});
-		child.stderr!.on("data", (chunk: Buffer) => { if (log.length < 16_384) log += chunk.toString(); });
-		child.once("error", (e) => { error ??= e; });
-		child.once("close", (code) => {
-			stop.removeEventListener("abort", abort);
-			if (error || code !== 0 || !size) fail(error ?? new Error("FFmpeg could not decode or transform the image."));
-			else done({ bytes: Buffer.concat(chunks, size), log });
-		});
-	});
+	} finally {
+		release();
+	}
 }
 
 type Size = { width: number; height: number };

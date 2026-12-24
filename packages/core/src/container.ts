@@ -10,6 +10,7 @@ import type { Reelix } from "./app.ts";
  * come from its manifest (`reelix.env`), and the plugin manager fills them (docs/plugins.md §5.1).
  */
 export const ENV_DEFAULTS: Record<string, string> = {
+	REELIX_CHROMIUM: "browser.chromium",
 	REELIX_DEFAULT_MAGPIE_URL: "magpie.url",
 };
 

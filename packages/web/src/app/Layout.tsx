@@ -1,8 +1,9 @@
 import { MessageSquare } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { ChatPane } from "../components/chat/ChatPane";
+import { Loading } from "../components/common/States";
 import { Button } from "../components/ui/button";
 import { useChat } from "../lib/chat";
 import { cn } from "../lib/utils";
@@ -156,7 +157,9 @@ export function Layout() {
 			<div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", desktop && !onChat && dockOpen && "xl:pr-[476px]")}>
 				<DevBanner />
 				<main className="min-h-0 flex-1 overflow-hidden">
-					<Outlet />
+					<Suspense fallback={<Loading />}>
+						<Outlet />
+					</Suspense>
 				</main>
 				<BottomNav current={current} />
 			</div>

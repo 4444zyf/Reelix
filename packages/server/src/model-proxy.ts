@@ -41,20 +41,50 @@ export type WorkerOutput =
 /** How long a cancelled child may take to finish: pi gives a token renewal 15 seconds, and its write and unlock come after. */
 const UNWIND_MS = 20_000;
 
+/** Providers whose pi-ai OAuth callback server shares fixed localhost port 1455. */
+const SHARED_PORT_1455 = new Set(["openai-chatgpt", "openai-codex"]);
+let port1455Tail: Promise<void> = Promise.resolve();
+
+async function withPort1455Lock<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+	signal?.throwIfAborted();
+	const prior = port1455Tail;
+	let release!: () => void;
+	port1455Tail = new Promise<void>((resolve) => { release = resolve; });
+	await new Promise<void>((resolve, reject) => {
+		const onAbort = () => {
+			reject(signal!.reason);
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+		void prior.then(() => {
+			signal?.removeEventListener("abort", onAbort);
+			if (signal?.aborted) reject(signal.reason);
+			else resolve();
+		});
+	}).catch((err) => {
+		release();
+		throw err;
+	});
+	try {
+		return await fn();
+	} finally {
+		release();
+	}
+}
+
 /** pi's auth and catalogue requests use global fetch. Only this child gets the provider's environment. */
-function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal?: AbortSignal, ui?: AuthInteraction): Promise<OAuthCredential | undefined> {
+function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal?: AbortSignal, ui?: AuthInteraction, proxyOverride?: string | null): Promise<OAuthCredential | undefined> {
 	return new Promise((resolve, reject) => {
 		signal?.throwIfAborted();
 		const env = { ...process.env };
 		for (const name of Object.keys(env)) if (/^(?:(?:http|https|all|no)_proxy|node_use_env_proxy)$/i.test(name)) delete env[name];
-		const proxy = modelProxy(app.config, provider);
+		const proxy = proxyOverride !== undefined ? (proxyOverride ?? undefined) : modelProxy(app.config, provider);
 		if (proxy) {
 			env.HTTP_PROXY = env.HTTPS_PROXY = proxy;
 			// Node fails at startup for SOCKS. The child pins its own fetch for all proxy types.
 			if (/^https?:/i.test(proxy)) env.NODE_USE_ENV_PROXY = "1";
 		}
 		const child = fork(new URL("./model-worker.ts", import.meta.url), {
-			env, execArgv: ["--disable-sigusr1"], stdio: ["ignore", "ignore", "ignore", "ipc"],
+			env, execArgv: ["--disable-sigusr1", "--max-old-space-size=256"], stdio: ["ignore", "ignore", "ignore", "ipc"],
 		});
 		const fail = () => reject(new Error(tr(app, "modelProvider.failed")));
 		const send = (message: WorkerInput) => child.send(message, (error) => {
@@ -102,8 +132,20 @@ function runWorker(app: Reelix, paths: Paths, provider: string, job: Job, signal
 	});
 }
 
-export async function signIn(app: Reelix, paths: Paths, runtime: ModelRuntime, provider: string, type: AuthType, ui: AuthInteraction) {
-	await runWorker(app, paths, provider, { kind: "login", type }, ui.signal, ui);
+export type SignInOptions = {
+	/** Snapshot of the provider's proxy captured once when login started (`null` = explicit direct). */
+	proxy?: string | null;
+	/** Called when authorization ends and post-login credential reload / model catalogue sync starts. */
+	onPhase?: (phase: "authorizing" | "syncing") => void;
+};
+
+export async function signIn(app: Reelix, paths: Paths, runtime: ModelRuntime, provider: string, type: AuthType, ui: AuthInteraction, options: SignInOptions = {}) {
+	const proxyOverride = options.proxy !== undefined ? options.proxy : (modelProxy(app.config, provider) ?? null);
+	const executeLogin = () => runWorker(app, paths, provider, { kind: "login", type }, ui.signal, ui, proxyOverride);
+	options.onPhase?.("authorizing");
+	if (type === "oauth" && SHARED_PORT_1455.has(provider)) await withPort1455Lock(ui.signal, executeLogin);
+	else await executeLogin();
+	options.onPhase?.("syncing");
 	const reload = async () => (await runtime.refresh({ providers: [provider], allowNetwork: false })).errors.size === 0;
 	if (!(await reload()) || !runtime.hasConfiguredAuth(provider)) throw new Error(tr(app, "modelProvider.failed"));
 	// A provider whose models only its own service lists has none on this machine yet: fetch them through the same
@@ -111,7 +153,7 @@ export async function signIn(app: Reelix, paths: Paths, runtime: ModelRuntime, p
 	const signedIn = runtime.getProviders().find((p) => p.id === provider);
 	if (!signedIn?.refreshModels || signedIn.getModels().length) return;
 	try {
-		await runWorker(app, paths, provider, { kind: "catalogue" }, ui.signal);
+		await runWorker(app, paths, provider, { kind: "catalogue" }, ui.signal, undefined, proxyOverride);
 	} catch {
 		ui.signal?.throwIfAborted();
 		return;

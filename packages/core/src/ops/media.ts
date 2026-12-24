@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { getPath, KNOWN_SECRETS, configChange, describeConfig } from "../config.ts";
+import { getPath, KNOWN_SECRETS, parseLooseValue, configChange, describeConfig, redactBrowserSetting } from "../config.ts";
 import { consumeApproval } from "../approvals.ts";
 import { requireCull } from "../curator.ts";
 import { checksToText, doctor, folderChecks, folderChecksToText, pluginChecks } from "../doctor.ts";
@@ -39,7 +39,7 @@ defineOperation({
 	input: Type.Object({ path: Type.Optional(Type.String({ description: "dotted path, e.g. limits" })) }),
 	positional: ["path"],
 	async run(ctx, i) {
-		return i.path ? { path: i.path, value: getPath(ctx.app.config, i.path) } : { summary: describeConfig(ctx.app), config: ctx.app.config, warning: ctx.app.configWarning };
+		return i.path ? { path: i.path, value: redactBrowserSetting(i.path, getPath(ctx.app.config, i.path)) } : { summary: describeConfig(ctx.app), config: redactBrowserSetting(undefined, ctx.app.config), warning: ctx.app.configWarning };
 	},
 	toText: (o: any) => (o.summary ? o.summary + (o.warning ? `\nWARNING: ${o.warning}` : "") : `${o.path} = ${JSON.stringify(o.value, null, 1)}`),
 });
@@ -49,6 +49,7 @@ defineOperation({
 	summary: "Change a setting in config.yaml (validated, recorded)",
 	effect: "admin",
 	agentMay: true,
+	recordInput: (i: { path: string; value: unknown }) => ({ ...i, value: redactBrowserSetting(i.path, typeof i.value === "string" && i.path === "browser" ? parseLooseValue(i.value) : i.value) }),
 	input: Type.Object({ path: Type.String({ description: "dotted path, e.g. library.movies" }), value: Type.Unknown({ description: "the new value (any JSON); a string is parsed as JSON if it can be; empty string unsets" }) }),
 	positional: ["path", "value"],
 	async run(ctx, i) {
@@ -58,7 +59,7 @@ defineOperation({
 		}
 		const before = getPath(ctx.app.config, i.path);
 		ctx.app.setConfig(i.path, value);
-		return { path: i.path, before, after: getPath(ctx.app.config, i.path) };
+		return { path: i.path, before: redactBrowserSetting(i.path, before), after: redactBrowserSetting(i.path, getPath(ctx.app.config, i.path)) };
 	},
 	toText: (o: any) => `${o.path}: ${JSON.stringify(o.before)} → ${JSON.stringify(o.after)}`,
 });
@@ -768,7 +769,7 @@ defineOperation({
 	input: Type.Object({}),
 	async run(ctx) {
 		// Each with the group Settings lists it under (docs/settings.md, "Settings in groups").
-		const out = new Map<string, ProxyService>([["tmdb", { id: "tmdb", label: "TMDB", group: "metadata" }]]);
+		const out = new Map<string, ProxyService>([["tmdb", { id: "tmdb", label: "TMDB", group: "metadata" }], ["browser", { id: "browser", label: "Browser", group: "other" }]]);
 		for (const p of ctx.app.plugins?.list() ?? []) {
 			if (p.state === "disabled" || !p.network) continue;
 			// A plugin's requests go by its id, a subtitle site's by the site's id.
@@ -851,7 +852,7 @@ defineOperation({
 	input: Type.Object({ path: Type.Optional(Type.String()) }),
 	positional: ["path"],
 	async run(ctx, i) {
-		return { path: i.path ?? "(all)", value: i.path ? getPath(ctx.app.config, i.path) : ctx.app.config };
+		return { path: i.path ?? "(all)", value: redactBrowserSetting(i.path, i.path ? getPath(ctx.app.config, i.path) : ctx.app.config) };
 	},
 	toText: (o: any) => `${o.path} = ${JSON.stringify(o.value, null, 1)}`,
 });

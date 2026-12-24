@@ -69,15 +69,18 @@ function packageFolder(name: string, file: string): string {
 }
 
 /** Reelix's own packages the process loads, by the name it imports them with: their entry file, and their folder. */
-function packages(): Record<string, { file: string; folder: string }> {
+function packages(native = false): Record<string, { file: string; folder: string }> {
 	const plugin = realpathSync(fileURLToPath(import.meta.resolve("@reelix/plugin")));
-	const jiti = realpathSync(fileURLToPath(import.meta.resolve("jiti")));
 	const typebox = realpathSync(createRequire(plugin).resolve("typebox"));
-	return {
+	const list: Record<string, { file: string; folder: string }> = {
 		"@reelix/plugin": { file: plugin, folder: packageFolder("@reelix/plugin", plugin) },
-		jiti: { file: jiti, folder: packageFolder("jiti", jiti) },
 		typebox: { file: typebox, folder: packageFolder("typebox", typebox) },
 	};
+	if (!native) {
+		const jiti = realpathSync(fileURLToPath(import.meta.resolve("jiti")));
+		list.jiti = { file: jiti, folder: packageFolder("jiti", jiti) };
+	}
+	return list;
 }
 
 const inside = (root: string, p: string) => p === root || p.startsWith(root + sep);
@@ -105,11 +108,11 @@ function refuseLinksOut(root: string): void {
 }
 
 /** The folders and files the process may read, and the one it may write, as real paths (docs/plugins.md §11.7). */
-function processGrants(dir: string, dataDir: string): { read: string[]; write: string } {
+function processGrants(dir: string, dataDir: string, native = false): { read: string[]; write: string } {
 	const own = realpathSync(dir);
 	const data = realpathSync(dataDir);
 	const modules = existsSync(join(own, "node_modules")) ? realpathSync(join(own, "node_modules")) : undefined;
-	const folders = [own, ...(modules && !inside(own, modules) ? [modules] : []), data, ...Object.values(packages()).map((p) => p.folder)];
+	const folders = [own, ...(modules && !inside(own, modules) ? [modules] : []), data, ...Object.values(packages(native)).map((p) => p.folder)];
 	for (const f of folders) refuseLinksOut(f);
 	const files = [CHILD, join(here, "channel.ts"), join(here, "loader.ts"), join(SERVER, "package.json"), join(CORE, "src/messages.ts"), join(CORE, "package.json")].map((f) => realpathSync(f));
 	return { read: [...new Set([...folders, ...files])], write: data };
@@ -117,7 +120,7 @@ function processGrants(dir: string, dataDir: string): { read: string[]; write: s
 
 /** The node flags the process runs with (docs/plugins.md §11.7). */
 function processFlags(grants: { read: string[]; write: string }): string[] {
-	return ["--permission", ...grants.read.map((p) => `--allow-fs-read=${p}`), `--allow-fs-write=${grants.write}`, "--disable-warning=ExperimentalWarning", "--disable-sigusr1"];
+	return ["--permission", "--max-old-space-size=192", ...grants.read.map((p) => `--allow-fs-read=${p}`), `--allow-fs-write=${grants.write}`, "--disable-warning=ExperimentalWarning", "--disable-sigusr1"];
 }
 
 export type PluginProcess = PluginDefinition & {
@@ -131,6 +134,8 @@ type ProcessOptions = {
 	id: string;
 	dir: string;
 	entry: string;
+	/** Use native Node TypeScript loading (shipped built-in plugins) and skip jiti. */
+	native?: boolean;
 	/** Its own folder (`<data>/plugin-data/<id>`): the only one it may write. */
 	dataDir: string;
 	messages: Catalog;
@@ -151,9 +156,10 @@ type ProcessOptions = {
 export async function startProcess(o: ProcessOptions): Promise<PluginProcess> {
 	mkdirSync(o.dataDir, { recursive: true });
 	if (ISOLATION) pluginFolderAccess(o.dataDir, ISOLATION, true);
-	const grants = processGrants(o.dir, o.dataDir);
+	const native = Boolean(o.native);
+	const grants = processGrants(o.dir, o.dataDir, native);
 	const env = Object.fromEntries(ENVIRONMENT.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])));
-	const setup = { allowed: ALLOWED_MODULES, packages: Object.fromEntries(Object.entries(packages()).map(([name, p]) => [name, pathToFileURL(p.file).href])) };
+	const setup = { allowed: ALLOWED_MODULES, native, packages: Object.fromEntries(Object.entries(packages(native)).map(([name, p]) => [name, pathToFileURL(p.file).href])) };
 	// Its working folder is the root: a relative path names nothing of Reelix's. In the image it runs as the plugins' user (§11.3).
 	const [command, ...args] = [...(ISOLATION ? pluginCommand(ISOLATION) : []), process.execPath, ...processFlags(grants), CHILD, JSON.stringify(setup)];
 	const child: ChildProcess = spawn(command!, args, { cwd: "/", env, stdio: ["ignore", "pipe", "pipe", "pipe"] });

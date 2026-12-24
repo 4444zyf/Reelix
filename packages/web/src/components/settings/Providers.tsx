@@ -14,6 +14,7 @@ import { Input } from "../ui/input";
 import { Sheet } from "../ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { ProviderAvatar } from "../common/ModelAvatar";
+import { BrowserHandoffCard } from "../browser/BrowserHandoffCard";
 import { ProxyChoice, isProxyAddress } from "./ProxyChoice";
 import { goTo, matchesQuery } from "./form";
 
@@ -26,7 +27,7 @@ type AuthEvent =
 	| { type: "device_code"; userCode: string; verificationUri: string }
 	| { type: "progress"; message: string };
 type Question = { id: string; type: "text" | "secret" | "select" | "manual_code"; message: string; placeholder?: string; options?: { id: string; label: string; description?: string }[] };
-type Login = { id: string; provider: string; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string };
+type Login = { id: string; provider: string; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string; syncing?: boolean; handoffId?: string };
 
 const POLL_MS = 1000;
 /** One address that reaches many makers' models: listed under "Gateway or local", not with the makers. */
@@ -312,22 +313,38 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 						/>
 					</fieldset>
 				)}
+				{login?.handoffId && (
+					<BrowserHandoffCard
+						handoffId={login.handoffId}
+						fallbackTitle={provider.name}
+						statusNote={login.syncing ? t("providers.syncingModels", { name: provider.name }) : undefined}
+					/>
+				)}
+				{!login?.handoffId && login?.syncing && (
+					<p className="flex items-center gap-2 text-muted-foreground">
+						<Spinner className="size-3" /> {t("providers.syncingModels", { name: provider.name })}
+					</p>
+				)}
 				{login?.events.map((e, i) =>
 					e.type === "auth_url" ? (
-						<div key={i} className="space-y-1 rounded-md bg-background p-3">
-							<a href={e.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 font-medium text-primary hover:underline">
-								<ExternalLink className="size-4" /> {t("providers.openSignIn")}
-							</a>
-							<p className="text-xs text-muted-foreground">{e.instructions ?? t("providers.afterSignIn")}</p>
-						</div>
+						login.handoffId ? null : (
+							<div key={i} className="space-y-1 rounded-md bg-background p-3">
+								<a href={e.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 font-medium text-primary hover:underline">
+									<ExternalLink className="size-4" /> {t("providers.openSignIn")}
+								</a>
+								<p className="text-xs text-muted-foreground">{e.instructions ?? t("providers.afterSignIn")}</p>
+							</div>
+						)
 					) : e.type === "device_code" ? (
-						<div key={i} className="space-y-1 rounded-md bg-background p-3">
-							<p>{t("providers.deviceCode")}</p>
-							<p className="font-mono text-2xl tracking-widest">{e.userCode}</p>
-							<a href={e.verificationUri} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 text-primary hover:underline">
-								<ExternalLink className="size-4" /> {e.verificationUri}
-							</a>
-						</div>
+						login.handoffId ? null : (
+							<div key={i} className="space-y-1 rounded-md bg-background p-3">
+								<p>{t("providers.deviceCode")}</p>
+								<p className="font-mono text-2xl tracking-widest">{e.userCode}</p>
+								<a href={e.verificationUri} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 text-primary hover:underline">
+									<ExternalLink className="size-4" /> {e.verificationUri}
+								</a>
+							</div>
+						)
 					) : e.type === "info" ? (
 						<p key={i} className="text-muted-foreground">
 							{e.message}{" "}
@@ -346,7 +363,7 @@ function LoginFlow({ provider, method, proxy, onDone, onClose }: { provider: Pro
 						</p>
 					) : null,
 				)}
-				{q && (
+				{q && !(login?.handoffId && q.type === "manual_code") && (
 					<form
 						className="space-y-2"
 						onSubmit={(e) => {

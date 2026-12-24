@@ -37,6 +37,12 @@
 		"notice": "{{site}}: the assistant signed in",
 		"notice_body": "The usual sign-in steps did not fit the site's page, so the assistant did it in the browser. If this keeps happening, the site changed and its steps need fixing."
 	},
+	"browser_login": {
+		"title": "Sign in to {{site}}",
+		"body": "Sign in inside the browser window, then click Done so Reelix can verify your session.",
+		"not_signed_in": "The site still looks signed out. Complete sign-in and try again.",
+		"unsupported": "Automatic login verification is not supported for this site software yet."
+	},
 	"alert": {
 		"login": "{{site}}: could not sign in",
 		"ratio": "{{site}}: ratio {{ratio}}",
@@ -88,6 +94,7 @@
 		"add_site": "Add a site",
 		"edit": "Edit",
 		"edit_login": "Edit login",
+		"browser_login": "Sign in in browser",
 		"open_site": "Open {{site}}",
 		"summary": {
 			"sites_one": "{{count}} site",

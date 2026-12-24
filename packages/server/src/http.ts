@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
@@ -28,6 +30,11 @@ import {
 import type { OpCtx } from "@reelix/core";
 import { type AgentHost, QUESTION_WAITING, threadTitleFromMessage } from "./agent/host.ts";
 import { AttemptLimit, COOKIE, clearCookie, hashPassword, makeSessionCookie, validSession, verifyPassword } from "./auth.ts";
+import { browserGrantCookie, browserOwner, browserRequestProblem } from "./browser/auth.ts";
+import type { BrowserHandoffManager } from "./browser/handoff.ts";
+import { browserRoutes, browserSse } from "./browser/routes.ts";
+import type { BrowserService } from "./browser/service.ts";
+import { BrowserStreamError, type BrowserStreamHub } from "./browser/stream.ts";
 import type { JobRunner } from "./jobs.ts";
 import { MAX_IMAGE_BYTES, cleanupExpiredChatAttachments, imageMimeType, isAllowedArtifactPath, makeThumb, readChatAttachment, saveChatAttachment } from "./media.ts";
 import type { McpAsks } from "./mcp-ask.ts";
@@ -38,12 +45,9 @@ import { currentSuggestions } from "./suggestions.ts";
 
 /** `devPlugin`: the folder `reelix plugin dev` loads; the web UI shows a banner while it is set. */
 /** `asks`: outside agents' asks through `/mcp` (docs/mcp-server.md §5). */
-export type ServerDeps = { app: Reelix; host: AgentHost; jobs: JobRunner; webDir?: string; routes?: PluginRoutes; devPlugin?: string; asks?: McpAsks };
+export type ServerDeps = { app: Reelix; host: AgentHost; jobs: JobRunner; webDir?: string; routes?: PluginRoutes; devPlugin?: string; asks?: McpAsks; browser?: BrowserService; streamHub?: BrowserStreamHub; handoffs?: BrowserHandoffManager };
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
-
-/** What `Sec-Fetch-Dest` says for a document loaded into a frame. */
-const FRAME_DESTINATIONS = ["iframe", "frame", "embed", "object", "fencedframe"];
 
 function opError(c: Context, e: unknown) {
 	const code = e instanceof ReelixError ? e.code : "error";
@@ -84,7 +88,7 @@ function opRoutes(api: Hono, d: ServerDeps, actorOf: (c: Context) => string, req
 	api.get("/api/ops", (c) => c.json(d.app.operations.list().map(operationInfo)));
 	api.post("/api/op/:name", async (c) => {
 		const name = c.req.param("name");
-		if (name === "mcp.client_add") c.header("cache-control", "no-store");
+		if (name === "mcp.client_add" || name.startsWith("model.login")) c.header("cache-control", "no-store");
 		const input = await c.req.json().catch(() => ({}));
 		try {
 			const r = await runOperation(d.app, name, input, { actor: actorOf(c), requestId: c.req.header("x-request-id") ?? newId("web_"), request: requestOf(c) });
@@ -117,6 +121,55 @@ export function agentSocketApp(d: ServerDeps): Hono {
 	return api;
 }
 
+/** The original browser API, served by the platform during the UI transition. */
+export function legacyBrowserRoutes(api: Hono, browser: BrowserService, streamHub: BrowserStreamHub, owner: (c: Context) => ReturnType<typeof browserOwner>) {
+	const prefix = "/api/plugins/browser";
+	const tabOf = (c: Context) => {
+		const actor = owner(c);
+		if (!actor) throw new ReelixError("owner_only", "Sign in to use the browser.");
+		// This legacy URL is outside the path of the OAuth view-grant cookie.
+		return browser.authorization.authorizeTabAccess(actor, c.req.param("tab") ?? "");
+	};
+	const failed = (c: Context, error: unknown) => {
+		if (error instanceof ReelixError && error.code === "not_found") return c.json({ error: "no such tab", code: "not_found" }, 400);
+		return opError(c, error instanceof ReelixError ? error : new ReelixError("error", browser.app.redact(errorMessage(error))));
+	};
+	api.get(prefix + "/tabs", (c) => {
+		const actor = owner(c);
+		if (!actor) return c.json({ error: "not signed in" }, 401);
+		c.header("cache-control", "no-store");
+		return c.json(browser.list({ ...actor, diagnostic: c.req.query("diagnostic") === "true" }));
+	});
+	api.post(prefix + "/open", async (c) => {
+		if (!owner(c)) return c.json({ error: "not signed in" }, 401);
+		try {
+			const body = await c.req.json().catch(() => ({}));
+			return c.json(await browser.openOwner(String(body.url ?? ""), c.req.raw.signal));
+		} catch (error) {
+			return failed(c, error);
+		}
+	});
+	api.get(prefix + "/:tab/stream", (c) => {
+		const actor = owner(c);
+		if (!actor) return c.json({ error: "not signed in" }, 401);
+		try {
+			return browserSse(c, browser, streamHub, actor, c.req.param("tab") ?? "", true, () => !!owner(c));
+		} catch (error) {
+			if (error instanceof BrowserStreamError) return c.json({ error: error.message }, error.status);
+			return failed(c, error);
+		}
+	});
+	api.post(prefix + "/:tab/input", async (c) => {
+		try {
+			const tab = tabOf(c);
+			const body = await c.req.json().catch(() => ({}));
+			return c.json(await browser.legacyInput(tab, body, c.req.raw.signal));
+		} catch (error) {
+			return failed(c, error);
+		}
+	});
+}
+
 export function webApp(d: ServerDeps): Hono {
 	const { app, host } = d;
 	const api = new Hono();
@@ -124,20 +177,26 @@ export function webApp(d: ServerDeps): Hono {
 	// Other agents (docs/mcp-server.md §4.3): a door of its own, outside /api, with its own network, origin and token checks.
 	mcpRoutes(api, app, d.asks);
 
+	// Narrow session-free OAuth callback endpoint for plugins (docs/browser.md §4.4).
+	const FRAME_DESTS = new Set(["iframe", "frame", "embed", "object", "fencedframe"]);
+	const CALLBACK_PATH = /^\/api\/browser\/handoffs\/[^/]+\/callback$/;
+	api.get("/api/browser/handoffs/:id/callback", (c) => {
+		c.header("cache-control", "no-store");
+		c.header("referrer-policy", "no-referrer");
+		c.header("content-security-policy", "default-src 'none'");
+		c.header("x-content-type-options", "nosniff");
+		if (FRAME_DESTS.has(c.req.header("sec-fetch-dest") ?? "")) return c.text("Callbacks cannot load inside a frame.", 403);
+		if (!d.handoffs) return c.text("Unknown callback.", 404);
+		const result = d.handoffs.handleCallback(c.req.param("id") ?? "", c.req.query());
+		return c.text(result.body, result.status);
+	});
+
 	// ---------------------------------------------------------------- protection (§7.3)
 	api.use("/api/*", async (c, next) => {
 		const path = c.req.path;
-		// Requests from other sites are refused, for every method and the event streams.
-		const origin = c.req.header("origin");
-		const host_ = c.req.header("host");
-		if (origin) {
-			if (!originAllowed(app, origin, host_)) return c.json({ error: "cross-site request refused" }, 403);
-		} else if (c.req.method !== "GET" && c.req.header("sec-fetch-site") && c.req.header("sec-fetch-site") !== "same-origin") {
-			return c.json({ error: "cross-site request refused" }, 403);
-		}
-		// Reelix's API is never shown inside a frame. A plugin's screen can navigate its own sandboxed frame,
-		// and the browser would send the owner's cookie with that (docs/plugins.md §16, phase 8).
-		if (FRAME_DESTINATIONS.includes(c.req.header("sec-fetch-dest") ?? "")) return c.json({ error: "Reelix's API is not shown inside a frame" }, 403);
+		if (c.req.method === "GET" && CALLBACK_PATH.test(path)) return next();
+		const problem = browserRequestProblem(app, (name) => c.req.header(name), c.req.method);
+		if (problem) return c.json({ error: problem }, 403);
 		if (path === "/api/session" || path === "/api/login" || path === "/api/setup-password" || path === "/api/themes" || path.startsWith("/api/themes/")) return next(); // themes: public, the sign-in page is themed
 		if (!validSession(app, c.req.header("cookie"))) return c.json({ error: "not signed in" }, 401);
 		return next();
@@ -167,7 +226,10 @@ export function webApp(d: ServerDeps): Hono {
 		return c.json({ ok: true });
 	});
 	api.post("/api/logout", (c) => {
+		const owner = browserOwner(app, c.req.header("cookie"));
+		if (owner) d.browser?.authorization.revokeSession(owner.sessionHash); // Also disconnects this session through the hub subscription.
 		c.header("set-cookie", clearCookie());
+		if (d.browser) c.header("set-cookie", browserGrantCookie("", 0, c.req.url.startsWith("https")), { append: true });
 		return c.json({ ok: true });
 	});
 	api.post("/api/password", async (c) => {
@@ -175,7 +237,9 @@ export function webApp(d: ServerDeps): Hono {
 		if (!verifyPassword(String(current ?? ""), app.secrets["web.password_hash"])) return c.json({ error: "wrong current password", code: "wrong_current_password" }, 401);
 		if (typeof password !== "string" || password.length < 8) return c.json({ error: "use at least 8 characters", code: "too_short" }, 400);
 		app.setSecret("web.password_hash", hashPassword(password));
+		d.browser?.authorization.clear(); // Also revokes all streams through the hub subscription.
 		c.header("set-cookie", makeSessionCookie(app, c.req.url.startsWith("https")));
+		if (d.browser) c.header("set-cookie", browserGrantCookie("", 0, c.req.url.startsWith("https")), { append: true });
 		return c.json({ ok: true });
 	});
 
@@ -309,10 +373,16 @@ export function webApp(d: ServerDeps): Hono {
 					await stream.writeSSE({ id: String(e.seq), event: "ui", data: JSON.stringify(e) });
 				}
 				await new Promise<void>((r) => {
-					wake = r;
-					setTimeout(r, 15_000);
+					const ping = setTimeout(() => {
+						wake = undefined;
+						r();
+					}, 15_000);
+					wake = () => {
+						clearTimeout(ping);
+						wake = undefined;
+						r();
+					};
 				});
-				wake = undefined;
 				if (!queue.length && !stream.aborted) await stream.writeSSE({ event: "ping", data: "" });
 			}
 			unsubscribe();
@@ -340,10 +410,16 @@ export function webApp(d: ServerDeps): Hono {
 			while (!stream.aborted) {
 				while (queue.length) await stream.writeSSE({ event: "app", data: JSON.stringify(queue.shift()) });
 				await new Promise<void>((r) => {
-					wake = r;
-					setTimeout(r, 15_000);
+					const ping = setTimeout(() => {
+						wake = undefined;
+						r();
+					}, 15_000);
+					wake = () => {
+						clearTimeout(ping);
+						wake = undefined;
+						r();
+					};
 				});
-				wake = undefined;
 				if (!queue.length && !stream.aborted) await stream.writeSSE({ event: "ping", data: "" });
 			}
 			app.events.off("event", onApp);
@@ -505,7 +581,12 @@ export function webApp(d: ServerDeps): Hono {
 		mkdirSync(dir, { recursive: true });
 		const name = `${randomBytes(3).toString("hex")}-${basename(f.name).replace(/[^\w.\-一-鿿 ]/g, "_")}`;
 		const path = join(dir, name);
-		writeFileSync(path, Buffer.from(await f.arrayBuffer()));
+		try {
+			await pipeline(Readable.fromWeb(f.stream() as any), createWriteStream(path));
+		} catch (e) {
+			try { rmSync(path, { force: true }); } catch {}
+			throw e;
+		}
 		return c.json({ path, name: f.name, size: f.size, type: f.type });
 	});
 
@@ -562,6 +643,10 @@ export function webApp(d: ServerDeps): Hono {
 	});
 
 	// Plugins' routes (docs/plugins.md §6, §11.5): one route for all of them, behind the sign-in above.
+	if (d.browser && d.streamHub) {
+		browserRoutes(api, { app, browser: d.browser, streamHub: d.streamHub, handoffs: d.handoffs });
+		legacyBrowserRoutes(api, d.browser, d.streamHub, (c) => browserOwner(app, c.req.header("cookie")));
+	}
 	const routes = d.routes;
 	if (routes) api.all("/api/plugins/:plugin/*", (c) => routes.dispatch(c));
 

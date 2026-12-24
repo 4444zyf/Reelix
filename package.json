@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-concurrency=1 'packages/*/test/**/*.test.ts' 'plugins/**/test/**/*.test.ts' 'website/*.test.ts' && node packages/web/scripts/check-locales.mjs",
     "reelix": "node --disable-sigusr1 packages/cli/src/main.ts",
-    "server": "node --disable-sigusr1 packages/server/src/main.ts",
+    "server": "node --disable-sigusr1 --max-old-space-size=768 packages/server/src/main.ts",
     "plugin-reference": "node scripts/plugin-reference.ts",
     "site:build": "node website/build.ts",
     "web:build": "npm -w @reelix/web run build",

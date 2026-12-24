@@ -29,6 +29,7 @@ export function dataPaths(root = dataDir()) {
 		pi: join(root, "pi"),
 		/** Plugins' own folders for larger files, one per plugin id (docs/plugins.md §6). */
 		pluginData: join(root, "plugin-data"),
+		browser: join(root, "browser"),
 		workspace: join(root, "workspace"),
 		backups: join(root, "backups"),
 		/** The owner's socket: Reelix's user only (docs/plugins.md §11.3). */
@@ -47,12 +48,8 @@ export function ensureDataDirs(p: DataPaths): void {
 	for (const d of [p.root, p.notes, p.skills, p.themes, p.sessions, p.pi, p.workspace, p.backups, p.cache]) mkdirSync(d, { recursive: true });
 	// HOME in the image (the container user has no home of its own)
 	mkdirSync(join(p.root, "home"), { recursive: true });
-	// The agent's browser became the plugin `browser`: its Chromium profile moves into that plugin's folder, once.
-	const profile = join(p.root, "browser-profile");
-	if (existsSync(profile) && !existsSync(join(p.pluginData, "browser"))) {
-		mkdirSync(join(p.pluginData, "browser"), { recursive: true });
-		renameSync(profile, join(p.pluginData, "browser", "chromium-profile"));
-	}
+	mkdirSync(p.browser, { recursive: true, mode: 0o700 });
+	chmodSync(p.browser, 0o700);
 }
 
 const PathMap = Type.Object({ theirs: Type.String(), ours: Type.String() });
@@ -200,11 +197,24 @@ export const ConfigSchema = Type.Object({
 		},
 		{ default: {} },
 	),
+	browser: Type.Object(
+		{
+			provider: Type.String({ default: "builtin" }),
+			chromium: Type.String({ default: "" }),
+			headed: Type.Boolean({ default: false }),
+			cdp: Type.String({ default: "" }),
+			idle_minutes: Type.Integer({ default: 10, minimum: 1, maximum: 240 }),
+			max_contexts: Type.Integer({ default: 6, minimum: 1, maximum: 32 }),
+			allow_disk_ephemeral_oauth: Type.Boolean({ default: false }),
+		},
+		{ default: {}, additionalProperties: false },
+	),
 	web: Type.Object(
 		{
 			host: Type.String({ default: "0.0.0.0" }),
 			port: Type.Number({ default: 7878 }),
 			allowed_origins: Type.Array(Type.String(), { default: [] }),
+			public_url: Type.Optional(Type.String({ description: "Public HTTP or HTTPS origin" })),
 			/** The film night guests' own listener (docs/film-night.md §5.2): its port, and the address invitations carry (empty: the owner's host with this port). */
 			guest_port: Type.Integer({ default: 7879, minimum: 1, maximum: 65535 }),
 			guest_url: Type.Optional(Type.String({ description: "the address guests reach the vote at, e.g. https://vote.example.com; empty: the host the owner's browser uses, with the guest port" })),
@@ -403,7 +413,17 @@ export function parseConfig(raw: unknown): Config {
 	const v = Value.Default(ConfigSchema, migrateConfig(Value.Clone(raw ?? {})));
 	const errors: { instancePath?: string; message: string }[] = [...Value.Errors(ConfigSchema, v)];
 	if (!errors.length) {
-		const guestUrl = (v as Config).web.guest_url?.trim();
+		const config = v as Config;
+		const publicUrl = config.web.public_url;
+		if (publicUrl !== undefined) {
+			if (!validGuestOrigin(publicUrl) || !/^https?:\/\/[^/?#\\\s]+\/?$/i.test(publicUrl)) {
+				errors.push({ instancePath: "/web/public_url", message: "must be an HTTP or HTTPS origin without credentials, path, query or fragment" });
+			} else config.web.public_url = new URL(publicUrl).origin;
+		}
+		if (config.browser.cdp && !validCdpAddress(config.browser.cdp)) {
+			errors.push({ instancePath: "/browser/cdp", message: "must be an absolute HTTP, HTTPS, WS or WSS address" });
+		}
+		const guestUrl = config.web.guest_url?.trim();
 		if (guestUrl && !validGuestOrigin(guestUrl)) errors.push({ instancePath: "/web/guest_url", message: "must be an HTTP or HTTPS origin without credentials, path, query or fragment" });
 		for (const [k, folders] of Object.entries((v as Config).library)) {
 			if (folders.filter((f) => f.default).length > 1) errors.push({ instancePath: `/library/${k}`, message: "has more than one default folder" });
@@ -451,6 +471,29 @@ function validGuestOrigin(s: string): boolean {
 	}
 }
 
+function validCdpAddress(address: string): boolean {
+	try {
+		return /^(?:https?|wss?):\/\//i.test(address) && !/[\s\\]/.test(address) && !!new URL(address).hostname;
+	} catch {
+		return false;
+	}
+}
+
+function moveBrowserSettings(raw: Record<string, any>): boolean {
+	const legacy = raw?.plugins?.browser;
+	if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return false;
+	const keys = Object.keys(ConfigSchema.properties.browser.properties).filter((key) => Object.hasOwn(legacy, key));
+	if (!keys.length) return false;
+	const browser = Object.hasOwn(raw, "browser") ? raw.browser : (raw.browser = {});
+	if (!browser || typeof browser !== "object" || Array.isArray(browser)) return false;
+	for (const key of keys) {
+		if (!Object.hasOwn(browser, key)) browser[key] = legacy[key];
+		delete legacy[key];
+	}
+	if (!Object.keys(legacy).length) delete raw.plugins.browser;
+	return true;
+}
+
 /** `keepOwner` stores an owner found in old settings; it runs before the old file is replaced. */
 export function loadConfig(p: DataPaths, keepOwner: (o: MovedOwner) => void): { config: Config; warning?: string } {
 	if (!existsSync(p.config)) return { config: parseConfig({}) };
@@ -458,7 +501,8 @@ export function loadConfig(p: DataPaths, keepOwner: (o: MovedOwner) => void): { 
 	const read = (yaml: string) => {
 		const raw = YAML.parse(yaml) ?? {};
 		const owners: MovedOwner[] = [];
-		const moved = moveSettingsToPlugins(raw, owners);
+		const browserMoved = moveBrowserSettings(raw);
+		const moved = moveSettingsToPlugins(raw, owners) || browserMoved;
 		const config = parseConfig(raw);
 		owners.forEach(keepOwner);
 		return { config, moved };
@@ -493,7 +537,7 @@ export function saveConfig(p: DataPaths, config: Config): void {
 /** The web app's own address, or one the owner listed: the only pages that may talk to this Reelix. */
 export function originAllowed(app: { config: Config }, origin: string, host: string | undefined): boolean {
 	try {
-		return new URL(origin).host === host || app.config.web.allowed_origins.includes(origin);
+		return new URL(origin).host === host || app.config.web.allowed_origins.includes(origin) || app.config.web.public_url === origin;
 	} catch {
 		return false;
 	}
@@ -561,7 +605,7 @@ type ConfigAndSecrets = { config: Config; secrets: Secrets };
  * Settings that are the owner's even within `config.set`: where Reelix and its plugins connect (changing
  * one can send a secret elsewhere), and the agent's own spending and time limits.
  */
-const OWNER_SETTINGS = new Set(["plugins", "proxy", "web", "mcp", "limits", "downloader", "media_server", "translator", "speech", "library", "strategy"]);
+const OWNER_SETTINGS = new Set(["plugins", "proxy", "browser", "web", "mcp", "limits", "downloader", "media_server", "translator", "speech", "library", "strategy"]);
 /** A service's address, and the secrets Reelix sends to it. */
 const SERVICE_SECRETS: [url: string, secrets: string[]][] = [
 	["magpie.url", ["magpie.api_key", "magpie.admin_key", "magpie.new_provider_key"]],
@@ -587,7 +631,7 @@ export function configChange(c: ConfigAndSecrets & { plugins?: { list(): { secre
 	const value = i.value === "" || i.value === null ? undefined : typeof i.value === "string" ? parseLooseValue(i.value) : i.value;
 	if (i.path === "proxy.models" || i.path.startsWith("proxy.models.")) {
 		const entries = i.path === "proxy.models" ? Object.entries((value ?? {}) as Record<string, unknown>) : value === undefined ? [] : [[i.path.slice(13), value] as const];
-		for (const [provider, v] of entries) if (v !== "default" && !isProxyAddress(v)) throw new ReelixError("bad_value", `The proxy for model provider "${provider}" must be "default" or an address such as http://192.168.1.2:7890.`);
+		for (const [provider, v] of entries) if (v !== "default" && v !== "none" && !isProxyAddress(v)) throw new ReelixError("bad_value", `The proxy for model provider "${provider}" must be "default", "none", or an address such as http://192.168.1.2:7890.`);
 	}
 	return { value, needsOwner: settingNeedsOwner(c, i.path, value) };
 }
@@ -744,6 +788,21 @@ export function toTheirs(maps: PathMapEntry[], ours: string): string {
 /** A proxy address as the summary shows it: a name and password written into it (`http://name:password@host`) are left out. */
 const withoutLogin = (address: string) => address.replace(/\/\/[^/@\s]*@/, "//[login]@");
 
+/** Project settings for read responses and ledger entries without exposing CDP credentials. */
+export function redactBrowserSetting(path: string | undefined, value: unknown): unknown {
+	if (path === "browser.cdp") return typeof value === "string" ? withoutLogin(value) : value;
+	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+	if (path === "browser") {
+		const browser = value as Record<string, unknown>;
+		return Object.hasOwn(browser, "cdp") ? { ...browser, cdp: redactBrowserSetting("browser.cdp", browser.cdp) } : value;
+	}
+	if (path === undefined && Object.hasOwn(value, "browser")) {
+		const config = value as Record<string, unknown>;
+		return { ...config, browser: redactBrowserSetting("browser", config.browser) };
+	}
+	return value;
+}
+
 /**
  * Summary of settings for the system prompt and `reelix config show`. Never includes secrets. Each running
  * plugin describes itself in one line (its manifest's `describe`), marked as outside text (docs/plugins.md §10.7).
@@ -762,6 +821,7 @@ export function describeConfig(app: Reelix): string {
 		`proxy: ${c.proxy.default ? withoutLogin(c.proxy.default) : "none"} for [${c.proxy.use_for.join(", ")}]${Object.keys(c.proxy.models).length ? `; models: ${Object.entries(c.proxy.models).map(([p, v]) => `${p} → ${withoutLogin(v)}`).join(", ")}` : ""}`,
 		`subtitles: sources ${c.subtitles.sources.join(" > ")}; languages ${(c.subtitles.languages?.length ? c.subtitles.languages : ["(from the owner's language)"]).join(" > ")}`,
 		`models: ${MODEL_ROLES.map((r) => `${r}=${c.models.roles[r].length ? c.models.roles[r].join(" > ") : ROLE_PARENT[r] ? `(as ${ROLE_PARENT[r]})` : "(pi default)"}`).join("; ")}${c.magpie.url ? `; magpie at ${c.magpie.url} (key ${has("magpie.api_key")}, admin key ${has("magpie.admin_key")})` : ""}`,
+		`browser: ${c.browser.provider || "builtin"}${c.browser.cdp ? ` (owner CDP: ${withoutLogin(c.browser.cdp)})` : ""}`,
 		`translator: ${c.translator}`,
 		`speech (listening to the owner's voice): ${c.speech || "none"}`,
 		`tracker strategy: ${c.strategy.folder && c.strategy.budget_gb && c.strategy.keep_free_gb !== undefined ? `folder ${c.strategy.folder}, budget ${c.strategy.budget_gb} GB, keep ${c.strategy.keep_free_gb} GB free, at most ${c.strategy.max_torrents} torrents, upload ${c.strategy.upload_kib ? `${c.strategy.upload_kib} KiB/s` : "unlimited"}` : "off (the owner sets its folder, budget and free space in Settings)"}`,

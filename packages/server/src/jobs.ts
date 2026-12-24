@@ -1,7 +1,7 @@
 import { type InboxItem, type Reelix, ReelixError, WEEKDAYS, type Weekday, addInbox, answeredByOwner, capText, errorMessage, json, newId, nextMidnight, nowIso, spendDay, tr } from "@reelix/core";
 import type { AgentHost, ThreadRow } from "./agent/host.ts";
 import type { ModelFailure } from "./models.ts";
-import type { BrowserGrant } from "@reelix/plugin";
+import type { InternalBrowserGrant } from "./browser/service.ts";
 
 /** `due_at`: the time a scheduled run was due, which may be long before it starts (the NAS was off). */
 export type JobRun = { id: string; job_id: string | null; kind: string; due_at: string | null; payload_json: string; state: string; lease_until: string | null; session_file: string | null; attempts: number; summary: string | null; models_json: string | null; created_at: string; started_at: string | null; finished_at: string | null };
@@ -16,7 +16,7 @@ export type JobContext = {
 	payload: any;
 	app: Reelix;
 	/** Run (or continue) the job's agent conversation. Throws CapReached at the spending cap. */
-	agent: (prompt: string, title?: string, browser?: BrowserGrant, signal?: AbortSignal) => Promise<AgentOutcome>;
+	agent: (prompt: string, title?: string, browser?: InternalBrowserGrant, signal?: AbortSignal) => Promise<AgentOutcome>;
 	log: (line: string) => void;
 };
 
@@ -183,12 +183,25 @@ export class JobRunner {
 				// A run of this job still waits or works: no second one, and the schedule moves on.
 				if (!queued) advance();
 			}
-			const queued = this.app.db.prepare("SELECT * FROM job_runs WHERE state = 'queued' AND (lease_until IS NULL OR lease_until <= ?) ORDER BY created_at").all(nowIso()) as JobRun[];
-			for (const r of queued.filter((q) => !this.waitsForPlugin(q.kind)).slice(0, STARTED_AT_ONCE)) {
-				if (this.active.has(r.id)) continue;
-				// Long direct-model jobs (translation) queue among themselves and do not hold an agent slot.
-				if (!this.unmetered.has(r.kind) && [...this.active].filter((id) => !this.activeUnmetered.has(id)).length >= MAX_AGENT_RUNS) continue;
-				void this.execute(r);
+			const now = nowIso();
+			let projectedAgentRuns = [...this.active].filter((id) => !this.activeUnmetered.has(id)).length;
+			const selectedIds: string[] = [];
+			for (let offset = 0; selectedIds.length < STARTED_AT_ONCE; offset += 64) {
+				const page = this.app.db.prepare("SELECT id, kind FROM job_runs WHERE state = 'queued' AND (lease_until IS NULL OR lease_until <= ?) ORDER BY created_at LIMIT 64 OFFSET ?").all(now, offset) as { id: string; kind: string }[];
+				if (!page.length) break;
+				for (const q of page) {
+					if (selectedIds.length >= STARTED_AT_ONCE) break;
+					if (this.waitsForPlugin(q.kind) || this.active.has(q.id)) continue;
+					// Long direct-model jobs (translation) queue among themselves and do not hold an agent slot.
+					if (!this.unmetered.has(q.kind) && projectedAgentRuns >= MAX_AGENT_RUNS) continue;
+					selectedIds.push(q.id);
+					if (!this.unmetered.has(q.kind)) projectedAgentRuns++;
+				}
+				if (page.length < 64) break;
+			}
+			for (const id of selectedIds) {
+				const r = this.app.db.prepare("SELECT * FROM job_runs WHERE id = ?").get(id) as JobRun | undefined;
+				if (r) void this.execute(r);
 			}
 		} finally {
 			this.ticking = false;
@@ -260,7 +273,7 @@ export class JobRunner {
 		return existing ?? this.host.createThread(title.slice(0, 80), kind, { job_run_id: r.id });
 	}
 
-	private async agentTurn(r: JobRun, prompt: string, title: string, browser?: BrowserGrant, signal?: AbortSignal): Promise<AgentOutcome> {
+	private async agentTurn(r: JobRun, prompt: string, title: string, browser?: InternalBrowserGrant, signal?: AbortSignal): Promise<AgentOutcome> {
 		if (this.host.spendToday().reached) throw new CapReached();
 		if (!this.host.runtime) throw new Error("the agent is not available");
 		const t = this.jobThread(r, title);

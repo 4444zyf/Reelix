@@ -37,6 +37,7 @@
         "status": "read",
         "visit": "write",
         "visit_all": "write",
+        "browser_login": "write",
         "add": "admin",
         "change": "admin",
         "remove": "destructive",

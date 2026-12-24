@@ -131,7 +131,8 @@
 			"code": "验证码",
 			"codeSent": "验证码已发送。还有一个？",
 			"send": "发送",
-			"liveView": "打开实时画面"
+			"liveView": "打开实时画面",
+			"openHandoff": "完成验证"
 		},
 		"plan": {
 			"title_other": "方案：{{count}} 项",

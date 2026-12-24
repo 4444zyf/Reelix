@@ -39,11 +39,36 @@ function initial(): Lang {
 	return "en";
 }
 
-const files = import.meta.glob("../locales/*/*.json", { eager: true, import: "default" }) as Record<string, Record<string, unknown>>;
-const resources: Record<string, Record<string, Record<string, unknown>>> = {};
-for (const [path, data] of Object.entries(files)) {
-	const m = /locales\/([^/]+)\/([^/]+)\.json$/.exec(path);
-	if (m) (resources[m[1]!] ??= {})[m[2]!] = data;
+const enFiles = import.meta.glob("../locales/en/*.json", { eager: true, import: "default" }) as Record<string, Record<string, unknown>>;
+const lazyFiles = import.meta.glob(["../locales/*/*.json", "!../locales/en/*.json"], { import: "default" }) as Record<string, () => Promise<Record<string, unknown>>>;
+const loadedLangs = new Set<Lang>(["en"]);
+const loadingLangs = new Map<Lang, Promise<void>>();
+const resources: { en: Record<string, Record<string, unknown>> } = { en: {} };
+for (const [path, data] of Object.entries(enFiles)) {
+	const m = /locales\/en\/([^/]+)\.json$/.exec(path);
+	if (m) resources.en[m[1]!] = data;
+}
+
+export async function ensureLanguage(l: Lang): Promise<void> {
+	if (loadedLangs.has(l)) return;
+	const pending = loadingLangs.get(l);
+	if (pending) return pending;
+	const task = (async () => {
+		const prefix = `/locales/${l}/`;
+		const entries = Object.entries(lazyFiles).filter(([path]) => path.includes(prefix));
+		await Promise.all(
+			entries.map(async ([path, load]) => {
+				const m = /locales\/[^/]+\/([^/]+)\.json$/.exec(path);
+				if (!m) return;
+				const data = await load();
+				i18n.addResourceBundle(l, m[1]!, data, true, true);
+			}),
+		);
+		loadedLangs.add(l);
+		loadingLangs.delete(l);
+	})();
+	loadingLangs.set(l, task);
+	return task;
 }
 
 export const langInfo = (l: string) => LANGUAGES.find((x) => x.id === l) ?? LANGUAGES[0];
@@ -52,9 +77,10 @@ function reflect(l: string) {
 	document.documentElement.lang = langInfo(l).html;
 }
 
+const initialLang = initial();
 void i18n.use(initReactI18next).init({
 	resources,
-	lng: initial(),
+	lng: "en",
 	fallbackLng: "en",
 	supportedLngs: ids,
 	ns: [...NAMESPACES],
@@ -65,6 +91,9 @@ void i18n.use(initReactI18next).init({
 });
 reflect(i18n.language);
 i18n.on("languageChanged", reflect);
+if (initialLang !== "en") {
+	void ensureLanguage(initialLang).then(() => i18n.changeLanguage(initialLang));
+}
 
 /** Switch this browser's language (the server-side setting is saved by the caller). */
 export function setLanguage(l: Lang) {
@@ -73,7 +102,7 @@ export function setLanguage(l: Lang) {
 	} catch {
 		/* private mode */
 	}
-	void i18n.changeLanguage(l);
+	void ensureLanguage(l).then(() => i18n.changeLanguage(l));
 }
 
 /** The Intl locale for dates and numbers. */

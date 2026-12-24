@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { once } from "node:events";
@@ -12,16 +12,13 @@ import { findChromium } from "../src/chromium.ts";
 
 const DIR = new URL("..", import.meta.url).pathname;
 
-/** Chromium processes using this profile folder. */
-const chromiumsOf = (profile: string) => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((l) => l.includes(profile) && !l.startsWith("ps ")).length;
-
-test("the browser: tools in a session, the live view's routes and stream, the tab released at session end, Chromium closed when the plugin stops", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
+test("the browser: tools in a session, the live view's routes and stream, the tab released at session end, the platform owns the browser", { skip: !findChromium() && "no Chromium on this machine" }, async () => {
 	const page = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<title>Local page</title><h1>Hello from a test page</h1><a href='/next'>Next</a>"));
 	await new Promise<void>((r) => page.listen(0, "127.0.0.1", r));
 	const url = `http://127.0.0.1:${(page.address() as any).port}/`;
-	const t = await startPlugins([DIR], { settings: { browser: { chromium: findChromium() } } });
+	const t = await startPlugins([DIR], { browser: { chromium: findChromium() } });
 	const cwd = mkdtempSync(join(tmpdir(), "reelix-browser-cwd-"));
-	const profile = join(t.app.paths.pluginData, "browser", "chromium-profile");
+	const profile = join(t.app.paths.browser, "profiles", "system", "default");
 	try {
 		assert.equal(t.info("browser").state, "active");
 		const s = await t.piSession({ threadId: "t_chat", kind: "chat", cwd });
@@ -31,7 +28,7 @@ test("the browser: tools in a session, the live view's routes and stream, the ta
 		assert.match(s.notices[0]!, /Browser \(tab1\) at http:\/\/127\.0\.0\.1/);
 		const shot = await s.call("browser_screenshot");
 		assert.ok(existsSync(shot.details.path) && shot.details.path.startsWith(join(cwd, "screenshots")), "files land in the session's folder");
-		assert.ok(existsSync(profile), "the profile is in the plugin's own folder");
+		assert.ok(existsSync(profile), "the profile is in the platform folder");
 
 		const tabs = await (await t.route("browser", "GET", "/tabs")).json();
 		assert.deepEqual(tabs.map((x: any) => [x.id, x.owner, x.url]), [["tab1", "t_chat", url]]);
@@ -53,16 +50,14 @@ test("the browser: tools in a session, the live view's routes and stream, the ta
 
 		// The session ends: its tab goes.
 		t.app.pluginEvents.emit("session.ended", { threadId: "t_chat", kind: "chat" });
-		for (let i = 0; i < 50 && (await (await t.route("browser", "GET", "/tabs")).json()).length; i++) await new Promise((r) => setTimeout(r, 20));
+		for (let i = 0; i < 50 && !existsSync(join(profile, "storageState.json")); i++) await new Promise((r) => setTimeout(r, 20));
 		assert.deepEqual(await (await t.route("browser", "GET", "/tabs")).json(), []);
-		assert.ok(chromiumsOf(profile) > 0, "Chromium still runs until it is idle");
+		assert.ok(existsSync(join(profile, "storageState.json")), "closing the tab saves the profile");
 		assert.equal(t.info("browser").failures, 0);
 	} finally {
 		await t.close();
 		page.close();
 	}
-	for (let i = 0; i < 100 && chromiumsOf(profile) > 0; i++) await new Promise((r) => setTimeout(r, 50));
-	assert.equal(chromiumsOf(profile), 0, "Chromium closed when the plugin stopped");
 	rmSync(cwd, { recursive: true, force: true });
 });
 
@@ -82,16 +77,16 @@ test("ordinary browsing uses the owner's CDP browser and leaves it running", { s
 		if (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.ok, () => false)) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}
-	const t = await startPlugins([DIR], { settings: { browser: { chromium: "", headed: false, cdp: `http://127.0.0.1:${port}` } } });
+	const t = await startPlugins([DIR], { browser: { chromium: "", headed: false, cdp: `http://127.0.0.1:${port}` } });
 	try {
-		const p = t.app.seams.provider("reelix:browser@1", "browser")!;
-		assert.equal(p.impl.external, true);
-		assert.match(p.label, /^Browser \(yours\)/);
+		const p = t.app.seams.provider("reelix:browser@1", "builtin")!;
+		assert.equal(p.impl.external, false);
+		assert.equal(t.browser.ownerUsesCdp(), true);
 		const session = await t.piSession({ threadId: "cdp", kind: "chat", cwd: data });
 		await session.call("browser_open", { url });
 		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { url: string }[];
 		assert.ok(targets.some((tab) => tab.url === url), "the page is in the owner's browser");
-		assert.ok(!existsSync(join(t.app.paths.pluginData, "browser", "chromium-profile")), "ordinary browsing uses CDP");
+		assert.ok(!existsSync(join(t.app.paths.browser, "profiles", "system", "default")), "ordinary browsing uses CDP");
 
 	} finally {
 		await t.close();
@@ -123,9 +118,9 @@ test("plugin profiles use persistent local Chromium even when CDP is configured"
 	});
 	for (const server of [endpoint, tracker]) await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = (server: typeof endpoint) => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-	const t = await startPlugins([DIR], { settings: { browser: { chromium: findChromium(), cdp: address(endpoint) } } });
+	const t = await startPlugins([DIR], { browser: { chromium: findChromium(), cdp: address(endpoint) } });
 	try {
-		const provider = t.app.seams.provider("reelix:browser@1", "browser")!;
+		const provider = t.app.seams.provider("reelix:browser@1", "builtin")!;
 		const profile = { plugin: "sites", profile: "tracker.example" };
 		const first = await provider.call("open", [profile]);
 		await provider.call("act", [first.page, { do: "goto", url: address(tracker) + "/login" }]);
@@ -134,7 +129,7 @@ test("plugin profiles use persistent local Chromium even when CDP is configured"
 		await provider.call("act", [next.page, { do: "goto", url: address(tracker) }]);
 		assert.equal((await provider.call("act", [next.page, { do: "eval", expression: "document.cookie" }])).value, "test_session=1");
 		await provider.call("removeProfile", [profile]);
-		assert.equal(existsSync(join(t.app.paths.pluginData, "browser", "profiles", "sites", "tracker.example")), false);
+		assert.equal(existsSync(join(t.app.paths.browser, "profiles", "plugins", "sites", "tracker.example")), false);
 		assert.equal(cdpRequests, 0);
 	} finally {
 		await t.close();

@@ -274,7 +274,7 @@ test("Settings lists: players with what they need, the proxy's services by name,
 			"in the owner's order; without a media server, the ones that need it say so",
 		);
 		const services = (await runOperation(t.app, "proxy.services", {}, { actor: "owner:web" })).output as { id: string; label: string }[];
-		assert.deepEqual(services.map((s) => s.id).sort(), ["assrt", "douban", "gestdown", "jimaku", "opensubtitles", "subdl", "subhd", "tmdb"].sort(), "a site per subtitle source, a plugin by its id; players make no requests");
+		assert.deepEqual(services.map((s) => s.id).sort(), ["assrt", "browser", "douban", "gestdown", "jimaku", "opensubtitles", "subdl", "subhd", "tmdb"].sort(), "a site per subtitle source, a plugin by its id; players make no requests");
 		assert.equal(((await runOperation(t.app, "preferences.show", {}, { actor: "owner:web" })).output as { text: string }).text, "");
 		await runOperation(t.app, "preferences.set", { text: "  Films in 1080p.\n" }, { actor: "owner:web" });
 		assert.equal(((await runOperation(t.app, "preferences.show", {}, { actor: "owner:web" })).output as { text: string }).text, "Films in 1080p.\n");

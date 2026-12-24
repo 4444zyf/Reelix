@@ -139,7 +139,8 @@
 			"code": "Code",
 			"codeSent": "Code envoyé. Un autre ?",
 			"send": "Envoyer",
-			"liveView": "Ouvrir la vue en direct"
+			"liveView": "Ouvrir la vue en direct",
+			"openHandoff": "Terminer la vérification"
 		},
 		"plan": {
 			"title_one": "Plan : {{count}} élément",

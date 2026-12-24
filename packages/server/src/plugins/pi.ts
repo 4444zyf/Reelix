@@ -1,11 +1,13 @@
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { AgentSessionInfo, PiExtension } from "@reelix/plugin";
+import type { AgentSessionInfo, BrowserGrant, PiExtension } from "@reelix/plugin";
 import { withProviderCompatibleSchema } from "../agent/tools.ts";
+import { type AgentBrowserCapability, publicBrowserGrant } from "../browser/service.ts";
 
 /** One plugin's raw pi extension (docs/plugins.md §10.4), as the kernel registered it. */
 export type PluginExtension = {
 	plugin: string;
 	extension: PiExtension;
+	agentBrowser?: (threadId: string) => AgentBrowserCapability;
 	/** Whether the plugin still runs; its tools and handlers do nothing once it has stopped. */
 	isOpen(): boolean;
 	/** Run its code so that stopping the plugin waits for it. */
@@ -53,7 +55,7 @@ const piToolPrefix = (plugin: string) => `${plugin}_`;
  * and handlers stop working when the plugin stops. `taken` holds the session's tool names so far and grows.
  * `describe`: what gives each tool the field for the model's own line about the step (agent/tools.ts, `withStepNote`).
  */
-export function sessionExtensions(list: PluginExtension[], session: AgentSessionInfo, taken: Set<string>, describe?: <T extends Parameters<ExtensionAPI["registerTool"]>[0]>(tool: T) => T): { name: string; factory: ExtensionFactory }[] {
+export function sessionExtensions(list: PluginExtension[], session: AgentSessionInfo & { browser(): BrowserGrant | undefined }, taken: Set<string>, describe?: <T extends Parameters<ExtensionAPI["registerTool"]>[0]>(tool: T) => T): { name: string; factory: ExtensionFactory }[] {
 	return list.map((e) => ({
 		name: `plugin:${e.plugin}`,
 		factory: (pi: ExtensionAPI) => {
@@ -92,7 +94,11 @@ export function sessionExtensions(list: PluginExtension[], session: AgentSession
 				},
 			});
 			try {
-				e.extension(guarded, session);
+				const metadata = { ...session, browser: () => publicBrowserGrant(session.browser()) };
+				if (e.agentBrowser) {
+					const extension = e.extension as (pi: ExtensionAPI, session: AgentSessionInfo, browser: AgentBrowserCapability) => void;
+					extension(guarded, metadata, e.agentBrowser(session.threadId));
+				} else e.extension(guarded, metadata);
 			} catch (error) {
 				e.onFailure(error);
 			}

@@ -41,6 +41,13 @@ class Window {
 	}
 	/** Count one; false once the key has reached its limit in the window. */
 	take(key: string, now = Date.now()): boolean {
+		if (this.hits.size > 64) {
+			for (const [k, list] of this.hits) {
+				const fresh = list.filter((t) => now - t < this.ms);
+				if (fresh.length) this.hits.set(k, fresh);
+				else this.hits.delete(k);
+			}
+		}
 		const kept = (this.hits.get(key) ?? []).filter((t) => now - t < this.ms);
 		if (kept.length >= this.max) {
 			this.hits.set(key, kept);

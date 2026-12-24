@@ -1,6 +1,9 @@
 import type { AuthEvent, AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
-import { type Operation, type Reelix, ReelixError, type ThinkingLevel, configChange, errorMessage, newId, tr } from "@reelix/core";
+import { type Operation, type Reelix, ReelixError, type ThinkingLevel, configChange, errorMessage, modelProxy, newId, tr } from "@reelix/core";
 import { Type } from "typebox";
+import type { BrowserHandoffManager, ExternalCallbackSpec } from "./browser/handoff.ts";
+import { LOOPBACK_BYPASS, browserProxy } from "./browser/proxy.ts";
+import type { SignInOptions } from "./model-proxy.ts";
 import { supportedThinkingLevels } from "./models.ts";
 
 /**
@@ -28,21 +31,99 @@ type ModelRecord = { id: string; name?: string; provider: string; api?: string; 
 export type ModelView = { id: string; provider: string; name: string; context?: number; images: boolean; reasoning: boolean; thinkingLevels?: ThinkingLevel[]; price?: { input: number; output: number } };
 
 type Question = { id: string; type: AuthPrompt["type"]; message: string; placeholder?: string; options?: { id: string; label: string; description?: string }[] };
-export type LoginView = { id: string; provider: string; type: "api_key" | "oauth"; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string };
+export type LoginView = { id: string; provider: string; type: "api_key" | "oauth"; status: "running" | "asking" | "done" | "failed" | "cancelled"; events: AuthEvent[]; question?: Question; error?: string; syncing?: boolean; handoffId?: string };
 
-type Login = LoginView & { abort: AbortController; answer?: (value: string) => void; reject?: (e: Error) => void; timer: NodeJS.Timeout };
+type HandoffState = {
+	id?: string;
+	authUrl?: string;
+	instructions?: string;
+	deviceCode?: { userCode: string; verificationUri: string };
+	infos: string[];
+	manualPrompt?: Question;
+	providerName: string;
+	ephemeralProxy: ReturnType<typeof browserProxy> | null | undefined;
+	done: boolean;
+};
+
+type Login = LoginView & {
+	abort: AbortController;
+	answer?: (value: string) => void;
+	reject?: (e: Error) => void;
+	timer: NodeJS.Timeout;
+	handoffState?: HandoffState;
+};
+
+/** Strip URLs, query parameters, and tokens from free-form provider progress/error messages. */
+export function sanitizeLoginText(text: string): string {
+	return text
+		.replace(/(?:https?|wss?):\/\/[^\s"'<>]+/gi, "[url]")
+		.replace(/([?&](?:code|state|token|access_token|refresh_token|id_token|client_secret|apikey|api_key)=)[^&\s"']+/gi, "$1[redacted]")
+		.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]");
+}
+
+function sanitizeEvent(event: AuthEvent): AuthEvent {
+	if (event.type === "progress") return { ...event, message: sanitizeLoginText(event.message) };
+	return event;
+}
 
 /** A login nobody answers is given up after this long. */
 const LOGIN_TTL_MS = 15 * 60_000;
 
+function isTerminalStatus(status: LoginView["status"]): boolean {
+	return status === "done" || status === "failed" || status === "cancelled";
+}
+
+function buildCallbacks(hs: HandoffState): ExternalCallbackSpec[] {
+	const callbacks: ExternalCallbackSpec[] = [];
+	if (hs.deviceCode) {
+		callbacks.push({
+			kind: "device_code",
+			userCode: hs.deviceCode.userCode,
+			verificationUri: hs.deviceCode.verificationUri,
+		});
+	}
+	if (hs.manualPrompt) {
+		const isUrl = /url|redirect/i.test(`${hs.manualPrompt.message} ${hs.manualPrompt.placeholder ?? ""}`);
+		callbacks.push({
+			kind: "manual_input",
+			label: hs.manualPrompt.message,
+			...(hs.manualPrompt.placeholder ? { placeholder: hs.manualPrompt.placeholder } : {}),
+			secret: true,
+			hint: isUrl ? "redirect_url" : "code",
+		});
+	}
+	if (hs.authUrl && !hs.deviceCode) {
+		callbacks.push({
+			kind: "http_callback",
+			callbackId: "loopback",
+			callbackUrl: "http://127.0.0.1",
+			loopback: true,
+		});
+	}
+	return callbacks;
+}
+
+function buildInstructions(hs: HandoffState): string | undefined {
+	const parts = [hs.instructions, ...hs.infos].filter((s): s is string => !!s?.trim());
+	return parts.length ? parts.join("\n").slice(0, 1000) : undefined;
+}
+
 export class ProviderLogins {
 	private logins = new Map<string, Login>();
 	private runtime: () => LoginRuntime | undefined;
-	private signIn: (provider: string, type: LoginView["type"], interaction: AuthInteraction) => Promise<void>;
+	private signIn: (provider: string, type: LoginView["type"], interaction: AuthInteraction, options?: SignInOptions) => Promise<void>;
+	private app?: Reelix;
+	private handoffs?: BrowserHandoffManager;
 
-	constructor(runtime: () => LoginRuntime | undefined, signIn: ProviderLogins["signIn"]) {
+	constructor(
+		runtime: () => LoginRuntime | undefined,
+		signIn: (provider: string, type: LoginView["type"], interaction: AuthInteraction, options?: SignInOptions) => Promise<void>,
+		options?: { app?: Reelix; handoffs?: BrowserHandoffManager },
+	) {
 		this.signIn = signIn;
 		this.runtime = runtime;
+		this.app = options?.app;
+		this.handoffs = options?.handoffs;
 	}
 
 	private rt(): LoginRuntime {
@@ -88,6 +169,80 @@ export class ProviderLogins {
 			});
 	}
 
+	private syncHandoff(login: Login): void {
+		const handoffs = this.handoffs;
+		const hs = login.handoffState;
+		if (!handoffs || !hs || hs.done || isTerminalStatus(login.status)) return;
+		const url = hs.authUrl ?? hs.deviceCode?.verificationUri;
+		if (!url) return;
+		const instructions = buildInstructions(hs);
+		const callbacks = buildCallbacks(hs);
+		const recommendedMode = login.provider === "radius" && !hs.deviceCode ? "builtin" : undefined;
+		const external = { url, ...(instructions ? { instructions } : {}), callbacks };
+		if (!hs.id) {
+			try {
+				const created = handoffs.startHandoff(
+					"system:model-login",
+					{
+						title: `Sign in to ${hs.providerName}`,
+						...(instructions ? { description: instructions } : {}),
+						dedupeKey: `model-login:${login.provider}`,
+						presentation: "foreground",
+						ttlSeconds: Math.floor(LOGIN_TTL_MS / 1000),
+						builtin: {
+							url,
+							ephemeral: true,
+							viewport: "auto",
+							completion: [{ kind: "signal" }],
+							allowManualConfirm: false,
+						},
+						external,
+					},
+					{
+						signal: login.abort.signal,
+						ephemeralProxy: hs.ephemeralProxy,
+						recommendedMode,
+						onCandidate: (candidate) => {
+							if (candidate.input !== undefined && login.question?.type === "manual_code" && login.answer && hs.id) {
+								handoffs.markIrreversible(hs.id);
+								login.answer(candidate.input);
+							} else if (candidate.input !== undefined && hs.id) {
+								handoffs.rejectCandidate("system:model-login", hs.id, candidate.attemptGen, "That prompt is no longer waiting for a code.");
+							}
+						},
+						onFinalize: (result) => {
+							if (result.status === "cancelled" && !isTerminalStatus(login.status)) {
+								hs.done = true;
+								this.cancel(login.id);
+							}
+						},
+					},
+				);
+				hs.id = created.id;
+				login.handoffId = created.id;
+			} catch {
+				// Leave LoginView usable even if handoff creation fails (e.g. invalid URL).
+			}
+			return;
+		}
+		try {
+			handoffs.updateExternal(hs.id, external);
+			if (recommendedMode) handoffs.setRecommendedMode(hs.id, recommendedMode);
+			handoffs.updateDescription(hs.id, instructions);
+		} catch {
+			// Ignore updates after handoff finalization.
+		}
+	}
+
+	private closeHandoff(login: Login, outcome: { ok: true } | { ok: false; error: string } | "cancel"): void {
+		const hs = login.handoffState;
+		if (!this.handoffs || !hs?.id || hs.done) return;
+		hs.done = true;
+		const id = hs.id;
+		if (outcome === "cancel") void this.handoffs.cancelByOwner("system:model-login", id).catch(() => undefined);
+		else void this.handoffs.resolveSignal(id, outcome).catch(() => undefined);
+	}
+
 	start(provider: string, type: LoginView["type"], choice?: { app: Reelix; proxy: string | null }): LoginView {
 		const p = this.rt()
 			.getProviders()
@@ -103,26 +258,69 @@ export class ProviderLogins {
 			if (app.config.proxy.models[provider] !== (proxy ?? undefined)) app.setConfig("proxy.models", value);
 		}
 		for (const l of this.logins.values()) if (l.provider === provider && (l.status === "running" || l.status === "asking")) this.cancel(l.id);
+		const app = choice?.app ?? this.app;
+		const proxySnapshot = app ? (modelProxy(app.config, provider) ?? null) : undefined;
+		const ephemeralProxy = app ? (browserProxy(app.config, { model: provider, bypass: LOOPBACK_BYPASS }) ?? null) : undefined;
 		const id = newId();
 		const timer = setTimeout(() => {
 			if (login.status === "running" || login.status === "asking") this.cancel(id);
 			else this.logins.delete(id);
 		}, LOGIN_TTL_MS).unref();
-		const login: Login = { id, provider, type, status: "running", events: [], abort: new AbortController(), timer };
+		const login: Login = {
+			id,
+			provider,
+			type,
+			status: "running",
+			events: [],
+			abort: new AbortController(),
+			timer,
+			handoffState: type === "oauth" && this.handoffs
+				? { providerName: p.name, infos: [], ephemeralProxy, done: false }
+				: undefined,
+		};
 		this.logins.set(login.id, login);
 		const interaction: AuthInteraction = {
 			signal: login.abort.signal,
 			notify: (e) => {
-				login.events.push(e);
+				if (isTerminalStatus(login.status)) return;
+				login.events.push(sanitizeEvent(e));
 				login.timer.refresh();
+				if (login.handoffState) {
+					if (e.type === "auth_url") {
+						login.handoffState.authUrl = e.url;
+						login.handoffState.instructions = e.instructions;
+						this.syncHandoff(login);
+					} else if (e.type === "device_code") {
+						login.handoffState.deviceCode = { userCode: e.userCode, verificationUri: e.verificationUri };
+						this.syncHandoff(login);
+					} else if (e.type === "info") {
+						login.handoffState.infos.push(e.message);
+						this.syncHandoff(login);
+					}
+				}
 			},
 			prompt: (q) =>
 				new Promise<string>((resolve, reject) => {
-					login.question = { id: newId(), type: q.type, message: q.message, ...("placeholder" in q && q.placeholder ? { placeholder: q.placeholder } : {}), ...(q.type === "select" ? { options: q.options.map((o) => ({ ...o })) } : {}) };
+					const question: Question = {
+						id: newId(),
+						type: q.type,
+						message: q.message,
+						...("placeholder" in q && q.placeholder ? { placeholder: q.placeholder } : {}),
+						...(q.type === "select" ? { options: q.options.map((o) => ({ ...o })) } : {}),
+					};
+					login.question = question;
 					login.status = "asking";
 					login.timer.refresh();
+					if (login.handoffState && q.type === "manual_code") {
+						login.handoffState.manualPrompt = question;
+						this.syncHandoff(login);
+					}
 					const done = () => {
 						login.timer.refresh();
+						if (login.handoffState && login.handoffState.manualPrompt?.id === question.id) {
+							login.handoffState.manualPrompt = undefined;
+							this.syncHandoff(login);
+						}
 						login.question = undefined;
 						login.answer = login.reject = undefined;
 						if (login.status === "asking") login.status = "running";
@@ -136,17 +334,32 @@ export class ProviderLogins {
 					}, { once: true });
 				}),
 		};
-		void this.signIn(provider, type, interaction)
+		const signInOptions: SignInOptions = {
+			...(proxySnapshot !== undefined ? { proxy: proxySnapshot } : {}),
+			onPhase: (phase) => {
+				if (phase === "syncing" && !isTerminalStatus(login.status)) {
+					login.syncing = true;
+					this.closeHandoff(login, { ok: true });
+				}
+			},
+		};
+		void this.signIn(provider, type, interaction, signInOptions)
 			.then(() => {
-				if (login.status !== "cancelled") login.status = "done";
+				if (login.status !== "cancelled") {
+					login.status = "done";
+					this.closeHandoff(login, { ok: true });
+				}
 			})
 			.catch((e) => {
 				if (login.status === "cancelled") return;
 				login.status = "failed";
-				login.error = errorMessage(e);
+				login.error = sanitizeLoginText(errorMessage(e));
+				this.closeHandoff(login, { ok: false, error: login.error });
 			})
 			.finally(() => {
 				login.question = undefined;
+				login.syncing = undefined;
+				login.events = [];
 				login.timer.refresh();
 			});
 		return this.view(login);
@@ -167,8 +380,11 @@ export class ProviderLogins {
 		const l = this.get(id);
 		if (l.status === "running" || l.status === "asking") {
 			l.status = "cancelled";
+			l.syncing = undefined;
+			l.events = [];
 			l.reject?.(new Error("cancelled"));
 			l.abort.abort();
+			this.closeHandoff(l, "cancel");
 		}
 		return this.view(l);
 	}
@@ -184,7 +400,17 @@ export class ProviderLogins {
 	}
 
 	private view(l: Login): LoginView {
-		return { id: l.id, provider: l.provider, type: l.type, status: l.status, events: l.events, ...(l.question ? { question: l.question } : {}), ...(l.error ? { error: l.error } : {}) };
+		return {
+			id: l.id,
+			provider: l.provider,
+			type: l.type,
+			status: l.status,
+			events: l.events,
+			...(l.question ? { question: l.question } : {}),
+			...(l.error ? { error: l.error } : {}),
+			...(l.syncing ? { syncing: true } : {}),
+			...(l.handoffId ? { handoffId: l.handoffId } : {}),
+		};
 	}
 }
 

@@ -108,6 +108,9 @@
 			"gateway": "一个地址连通多个模型，或你自己运行的模型服务。"
 		},
 		"magpieHelp": "运行在你自己网络中的模型路由。",
-		"magpieOpen": "设置 magpie"
+		"magpieOpen": "设置 magpie",
+		"syncingModels": "正在从 {{name}} 同步模型…",
+		"builtinUnavailable": "当前服务器没有内存 tmpfs，已默认禁用内置浏览器登录。请改用你自己的浏览器完成授权。",
+		"openBuiltin": "打开内置登录浏览器"
 	}
 }

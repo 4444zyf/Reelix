@@ -293,7 +293,7 @@ export class HookHub {
 	private async call<H extends HookId>(name: H, h: Handler, input: PluginHooks[H]["input"]): Promise<PluginHooks[H]["item"] | undefined> {
 		const registration = `hook ${name}`;
 		const limit = this.limitMs ?? HANDLER_LIMIT_MS;
-		const startedAt = Date.now();
+		const startedAt = this.app.seams.noteCallStart();
 		let timer!: NodeJS.Timeout;
 		let timedOut = false;
 		const timeout = new Promise<never>((_, reject) => {

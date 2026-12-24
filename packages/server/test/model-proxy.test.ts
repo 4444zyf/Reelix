@@ -244,8 +244,19 @@ test("pi device login, locked OAuth renewal and a catalogue update use the saved
 		const { question } = await waitForLogin(logins, id, "asking");
 		assert.equal(question?.type, "select");
 		logins.answer(id, question!.id, "device-code");
-		const done = await waitForLogin(logins, id, "done");
-		assert.ok(done.events.some((event) => event.type === "device_code"));
+		let sawDeviceCode = false;
+		const done = await (async () => {
+			for (let i = 0; i < 400; i++) {
+				const state = logins.state(id);
+				if (state.events.some((event) => event.type === "device_code")) sawDeviceCode = true;
+				if (state.status === "done") return state;
+				if (state.status === "failed" || state.status === "cancelled") throw new Error(state.error ?? state.status);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+			throw new Error("timed out waiting for login completion");
+		})();
+		assert.ok(sawDeviceCode);
+		assert.deepEqual(done.events, []);
 		assert.ok(runtime.isUsingOAuth("local"), "the parent sees the child's stored sign-in");
 		await runOperation(app, "model.login_state", { id }, { actor: "owner:web" });
 		const ledger = app.db.prepare("SELECT input_json, output_json FROM actions WHERE op LIKE 'model.login%'").all();

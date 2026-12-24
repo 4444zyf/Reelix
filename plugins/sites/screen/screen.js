@@ -127,6 +127,11 @@ function loginButton(s) {
 	return h("button", { type: "button", class: "rx-button", onclick: (e) => (e.stopPropagation(), reelix.setup(s.id, "login")) }, t("edit_login"));
 }
 
+function browserLoginButton(s) {
+	if (s.problem?.code === "duplicate") return undefined;
+	return h("button", { type: "button", class: "rx-button", onclick: (e) => (e.stopPropagation(), reelix.setup(s.id, "browser_login")) }, t("browser_login"));
+}
+
 /** A card that opens the site's page on a click or Enter, like a link. */
 function linkCard(s, cls, ...children) {
 	return h("article", { class: `rx-card ${cls}`, role: "link", tabindex: "0", "aria-label": t("open_site", { site: s.site }), onclick: () => open(s), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && open(s) }, ...children);
@@ -148,7 +153,7 @@ function needsCard(s, j) {
 		h("p", { class: "foot-text" }, searchLine(s)),
 		advice(s) && h("p", { class: "advice" }, advice(s)),
 		h("div", { class: "rx-stats" }, ...figures),
-		h("div", { class: "buttons" }, visitButton(s, "rx-button primary"), loginButton(s), h("button", { type: "button", class: "rx-button quiet", onclick: (e) => (e.stopPropagation(), open(s)) }, t("see_site"))),
+		h("div", { class: "buttons" }, visitButton(s, "rx-button primary"), loginButton(s), browserLoginButton(s), h("button", { type: "button", class: "rx-button quiet", onclick: (e) => (e.stopPropagation(), open(s)) }, t("see_site"))),
 	);
 }
 
@@ -336,7 +341,7 @@ function sitePage(host) {
 	const yes = (v) => (v === true ? "✓" : v === false ? "—" : "");
 	return [
 		(j.needs.length > 0 || j.warns.length > 0) &&
-			h("section", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("what_is_wrong")), badge(s, j)), h("ul", { class: "reasons" }, ...[...j.needs, ...j.warns].map((r) => h("li", {}, r))), s.problem?.detail && h("p", { class: "advice" }, s.problem.detail), advice(s) && h("p", {}, advice(s)), loginButton(s) && h("div", { class: "buttons" }, loginButton(s))),
+			h("section", { class: "rx-card" }, h("div", { class: "rx-card-head" }, h("strong", {}, t("what_is_wrong")), badge(s, j)), h("ul", { class: "reasons" }, ...[...j.needs, ...j.warns].map((r) => h("li", {}, r))), s.problem?.detail && h("p", { class: "advice" }, s.problem.detail), advice(s) && h("p", {}, advice(s)), h("div", { class: "buttons" }, loginButton(s), browserLoginButton(s))),
 		h("section", { class: "rx-section site-figures" }, h("h2", {}, t("figures_title")), ch.since && h("p", {}, t("since", { date: f.date(ch.since) })), h("div", { class: "rx-grid" }, ...figures)),
 		strategySection(s),
 		h("section", { class: "rx-section" }, h("header", {}, h("h2", {}, t("account_title")), h("button", { type: "button", class: "rx-button", onclick: () => reelix.setup(s.id) }, t("edit"))), h("p", {}, t("switches_hint")), h("dl", { class: "facts" }, ...facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),

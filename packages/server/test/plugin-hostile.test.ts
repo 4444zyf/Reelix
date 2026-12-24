@@ -277,7 +277,7 @@ test("a symbolic link out of a folder the process may read stops it from startin
 
 test("every way Reelix starts closes SIGUSR1, so no process of its user can open Node's debugger in it", () => {
 	const read = (f: string) => readFileSync(join(REPO, f), "utf8");
-	assert.match(read("Dockerfile"), /^CMD \["node", "--no-warnings", "--disable-sigusr1", "packages\/server\/src\/main\.ts"\]$/m);
+	assert.match(read("Dockerfile"), /^CMD \["node", "--no-warnings", "--disable-sigusr1", (?:"--max-old-space-size=\d+", )?"packages\/server\/src\/main\.ts"\]$/m);
 	assert.match(read("bin/reelix"), /^exec node --no-warnings --disable-sigusr1 /m, "reelix serve and reelix plugin dev");
 	const scripts = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
 	for (const s of ["reelix", "server"]) assert.match(scripts[s]!, /^node --disable-sigusr1 /, s);

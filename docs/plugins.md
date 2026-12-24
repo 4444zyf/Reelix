@@ -235,7 +235,7 @@ What a plugin **calls**:
 | `ctx.model.complete({ role, system, user })` | The owner's model, metered (§10.2) | 6 |
 | `ctx.inbox.add(item)` | Put a notice or a question in the Inbox; the dispatcher (§7.3) sends it on | 2 |
 | `ctx.inbox.add({ ..., ask, options, image, urgent })` | **[new, docs/sites.md]** A question for the owner: `ask` is `text` or `choice` (with `options`), `image` a picture (PNG bytes, a captcha), `urgent` sends it to the owner's devices; returns its `id`, and `ctx.reelix.read.answer(id)` reads the answer. Only the owner answers it, in the web Inbox or by replying in a chat app; a new question with the same `key` replaces the open one. Needs `uses.inbox`. | 9 |
-| `ctx.browser.open(profile)`, `.act(page, action)`, `.close(page)`, `.removeProfile(profile)` | **[new, docs/sites.md]** The browser (§7.12) in one of the plugin's own profiles. Needs `uses.browser`. | 9 |
+| `ctx.browser.open(profile)`, `.act(page, action)`, `.close(page)`, `.removeProfile(profile)`, `.prepareCallback(opts)`, `.handoffStart(spec)`, `.handoffWait(id, opts)`, `.handoffComplete(id, attemptGen)`, `.handoffReject(id, attemptGen, error)`, `.handoffFail(id, attemptGen, error)`, `.handoff(spec, opts)` | **[new, docs/sites.md, docs/browser.md]** The browser (§7.12) in one of the plugin's own profiles, plus dual-mode human handoff and callback preparation. Needs `uses.browser`. | 9 |
 | `ctx.owner.pair()`, `ctx.owner.of(channel)`, `ctx.inbox.answer(...)`, `ctx.chat.receive(...)` | For chat apps (§7.4) | 2 |
 | `ctx.propose(proposal)` | Ask the owner to approve a list of operations (§10.3) | 3 |
 

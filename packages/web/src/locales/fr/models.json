@@ -111,6 +111,9 @@
 			"gateway": "Une adresse qui donne accès à de nombreux modèles, ou un serveur de modèles que vous faites tourner."
 		},
 		"magpieHelp": "Un routeur de modèles sur votre propre réseau.",
-		"magpieOpen": "Configurer magpie"
+		"magpieOpen": "Configurer magpie",
+		"syncingModels": "Synchronisation des modèles depuis {{name}}…",
+		"builtinUnavailable": "La connexion via le navigateur intégré est désactivée sur ce serveur faute de tmpfs en mémoire. Utilisez votre propre navigateur.",
+		"openBuiltin": "Ouvrir le navigateur de connexion"
 	}
 }

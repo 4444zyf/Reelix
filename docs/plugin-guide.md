@@ -15,6 +15,7 @@ Every recipe below is a real plugin in this repository. When this guide and a pl
 | Downloader | Drives a torrent client; the owner picks one. Provisional. | read `plugins/qbittorrent` |
 | Translator | Translates chunks of subtitle lines; the owner picks one. Provisional. | read `plugins/model-translator` |
 | Tools in the agent's session | A raw pi extension: tools, handlers, a live view through routes. Advanced. | read `plugins/browser` |
+| Interactive browser handoff | Declarative built-in / external browser sign-in or verification (`ctx.browser.prepareCallback`, `handoffStart`, `handoffWait`). | read `docs/browser.md` §7.3, `plugins/sites`, `plugins/examples/scene-browser-search` |
 | Hook | Takes part in a decision: hide releases, order them, refuse a download, name files, word notices, add to the agent's prompt, block a tool call. | `--kind filter`, `rank`, `name`, `notice`; read `plugins/examples/max-size`, `no-delete-without-ask` |
 | Job, event listener, operation | Does work on a schedule or when something happens, or adds a command that the agent, the command line and the web UI can all run. | read `plugins/examples/low-space`, `finished-cleanup` |
 | Skill pack | Instructions (`SKILL.md`) and scripts for the agent. No code runs inside Reelix. | `--kind skills` |
@@ -474,15 +475,15 @@ const { page } = await ctx.browser.open("hdsky.me");            // a profile of 
 await ctx.browser.act(page, { do: "goto", url: "https://hdsky.me/login.php" });
 await ctx.browser.act(page, { do: "fill", target: { selector: "input[name=password]" }, secret: "sites.0.password", origin: "https://hdsky.me" });
 const shot = await ctx.browser.act(page, { do: "screenshot", target: { selector: "img.captcha" } });
-const q = await ctx.inbox.add({ title: "Type the captcha", ask: "text", image: shot.image, key: "captcha" });
+const q = await ctx.inbox.add({ title: "Type the captcha", ask: "text", image: shot.image, key: "captcha", holdBrowserPage: page });
 const a = await ctx.reelix.read.answer(q.id!);                    // poll until a?.status === "answered"
 await ctx.browser.close(page);
 ```
 
-- `uses.browser: true`, and `"requires": { "seams": ["reelix:browser@1"] }` so you wait while the browser plugin is off. Actions: `goto`, `snapshot` (the page as text with numbered elements), `click`, `fill`, `press`, `wait`, `screenshot` (PNG bytes), `download` (click a target and get file bytes), `eval` (a JSON value). A target is a `ref` from a snapshot, visible `text`, a CSS `selector`, or `x` and `y`.
-- A `fill` with `secret` types one of your own secrets, and only while the page is on `origin`; the value never comes back to you through the browser. Your pages close when your plugin stops.
-- `ask: "text"` or `ask: "choice"` (with `options`) makes an Inbox item a question only the owner answers, on the web or by replying in a chat app; it always reaches their devices. A new question with the same `key` replaces the open one.
-- Use `ctx.browser.removeProfile(profile)` to delete your plugin’s saved browser profile. CDP applies to ordinary browsing. Plugin profiles use local Chromium.
+- `uses.browser: true`, and `"requires": { "seams": ["reelix:browser@1"] }` to require a browser provider. Reelix supplies the default provider even when the agent browser tools are disabled. Actions: `goto`, `snapshot` (the page as text with numbered elements), `click`, `fill`, `press`, `wait`, `screenshot` (PNG bytes), `download` (click a target and get file bytes), `eval` (a JSON value). A target is a `ref` from a snapshot, visible `text`, a CSS `selector`, or `x` and `y`.
+- On the platform provider, a `fill` with `secret` types one of your own secrets into a document on `origin`. Your pages close when your plugin stops.
+- `ask: "text"` or `ask: "choice"` (with `options`) makes an Inbox item a question only the owner answers, on the web or by replying in a chat app; it always reaches their devices. A new question with the same `key` replaces the open one. Use `holdBrowserPage` to keep a page open while waiting for an answer, for up to 35 minutes.
+- Use `ctx.browser.removeProfile(profile)` to delete your plugin’s saved browser profile. With the built-in provider, CDP applies to ordinary browsing and plugin profiles use local Chromium. `ctx.browser.isExternal()` describes the selected provider for plugin profiles.
 - Use `ctx.inbox.jobHasOpenQuestion(jobRunId)` to check for an open question from one of your own job runs.
 - Inside a job, `ctx.agent.run({ prompt, browser: { profile, secrets: [{ name, origin }] } })` lets the agent work in that profile and type those secrets by name (`browser_type` with `secret`), never seeing them.
 

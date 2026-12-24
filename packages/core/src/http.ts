@@ -18,7 +18,7 @@ export function proxyFor(config: Config, service: string): string | undefined {
 /** The proxy for a model provider's requests (docs/models.md, "Through a proxy"): `default` is proxy.default. */
 export function modelProxy(config: Config, provider: string): string | undefined {
 	const v = config.proxy.models[provider];
-	if (!v) return undefined;
+	if (!v || v === "none") return undefined;
 	return v === "default" ? config.proxy.default : v;
 }
 

@@ -136,6 +136,7 @@ export function answerInbox(app: Reelix, id: string, answer: string, by: string)
 	if (it.status !== "open") return it;
 	// Another agent never answers the Inbox, whatever the item (docs/mcp-server.md §5.3).
 	if (by.startsWith("mcp:")) throw new ReelixError("owner_only", "Another agent cannot answer the Inbox.");
+	if (it.payload?.handoffId) throw new ReelixError("use_handoff", `This item uses a browser handoff (${it.payload.handoffId}): finish it from the handoff view.`);
 	if (it.payload?.pluginProposal) throw new ReelixError("use_proposal", `This is a proposed plugin: the owner approves or declines it on its screen, or with plugin.proposal_decide ${it.payload.pluginProposal}.`);
 	// A tracker strategy plan is decided in the web app only (docs/tracker-strategy.md §7.1).
 	if (it.payload?.strategyPlan) throw new ReelixError("use_strategy", `This is a tracker strategy plan: the owner decides it in its card in the web app (strategy.decide ${it.payload.strategyPlan}).`);
@@ -155,6 +156,87 @@ export function recordAnswer(app: Reelix, id: string, answer: string, by: string
 export function dismissInbox(app: Reelix, id: string): void {
 	app.db.prepare("UPDATE inbox SET status = 'dismissed', answered_at = ? WHERE id = ? AND status = 'open'").run(nowIso(), id);
 	app.emit({ type: "inbox", id, status: "dismissed" });
+}
+
+/**
+ * Create a sanitized Inbox item backed by a Browser Handoff (docs/browser.md §7.2).
+ * Unlike `addInbox`, a matching open `(owner, dedupeKey)` item is dismissed and replaced so urgent push fires once.
+ */
+export function upsertHandoffInbox(
+	app: Reelix,
+	item: {
+		handoffId: string;
+		handoffState: string;
+		owner: string;
+		title: string;
+		body?: string;
+		summary?: string;
+		image_path?: string;
+		source?: string;
+		job_run_id?: string;
+		dedupeKey?: string;
+		urgent?: boolean;
+		forPlugin?: string;
+		modes: ("builtin" | "external")[];
+	},
+): InboxItem {
+	const payload = {
+		handoffId: item.handoffId,
+		handoffState: item.handoffState,
+		owner: item.owner,
+		urgent: item.urgent ?? true,
+		...(item.forPlugin ? { forPlugin: item.forPlugin } : {}),
+		...(item.dedupeKey ? { dedupeKey: item.dedupeKey } : {}),
+		modes: [...new Set(item.modes)],
+	};
+	if (item.dedupeKey) {
+		const prior = app.db
+			.prepare("SELECT id FROM inbox WHERE status = 'open' AND json_extract(payload_json, '$.handoffId') IS NOT NULL AND json_extract(payload_json, '$.owner') = ? AND json_extract(payload_json, '$.dedupeKey') = ?")
+			.all(item.owner, item.dedupeKey) as { id: string }[];
+		for (const row of prior) dismissInbox(app, row.id);
+	}
+	const id = newId("in_");
+	app.db
+		.prepare("INSERT INTO inbox (id, kind, title, body, summary, options_json, image_path, payload_json, source, job_run_id, created_at) VALUES (?, 'verification', ?, ?, ?, '[]', ?, ?, ?, ?, ?)")
+		.run(id, app.redact(item.title), app.redact(item.body ?? ""), item.summary ? app.redact(item.summary) : null, item.image_path ?? null, JSON.stringify(payload), item.source ?? item.owner, item.job_run_id ?? null, nowIso());
+	const created = getInbox(app, id)!;
+	app.emit({ type: "inbox", id, status: "open", item: created });
+	return created;
+}
+
+/** Update or settle a handoff-backed Inbox item using sanitized status text only (never URLs, codes, or tokens). */
+export function settleHandoffInbox(
+	app: Reelix,
+	id: string,
+	state: "pending" | "starting_builtin" | "active_builtin" | "active_external" | "completing" | "completed" | "cancelled" | "expired" | "failed",
+): InboxItem | undefined {
+	const it = getInbox(app, id);
+	if (!it || !it.payload?.handoffId) return undefined;
+	const payload = { ...it.payload, handoffState: state };
+	if (it.status !== "open") return it;
+	if (state === "completed") {
+		app.db.prepare("UPDATE inbox SET status = 'answered', answer = ?, payload_json = ?, answered_at = ? WHERE id = ? AND status = 'open'").run("completed", JSON.stringify(payload), nowIso(), id);
+		const updated = getInbox(app, id)!;
+		app.emit({ type: "inbox", id, status: "answered", item: updated, by: "system:handoff" });
+		return updated;
+	}
+	if (state === "cancelled" || state === "expired" || state === "failed") {
+		app.db.prepare("UPDATE inbox SET status = 'dismissed', answer = ?, payload_json = ?, answered_at = ? WHERE id = ? AND status = 'open'").run(state, JSON.stringify(payload), nowIso(), id);
+		const updated = getInbox(app, id)!;
+		app.emit({ type: "inbox", id, status: "dismissed", item: updated, by: "system:handoff" });
+		return updated;
+	}
+	app.db.prepare("UPDATE inbox SET payload_json = ? WHERE id = ? AND status = 'open'").run(JSON.stringify(payload), id);
+	const updated = getInbox(app, id)!;
+	app.emit({ type: "inbox", id, status: "open", item: updated });
+	return updated;
+}
+
+/** Startup reconciliation: expire any open handoff-backed Inbox items left behind by a prior server process. */
+export function expireOpenHandoffInbox(app: Reelix): number {
+	const rows = app.db.prepare("SELECT id FROM inbox WHERE status = 'open' AND json_extract(payload_json, '$.handoffId') IS NOT NULL").all() as { id: string }[];
+	for (const row of rows) settleHandoffInbox(app, row.id, "expired");
+	return rows.length;
 }
 
 defineOperation({

@@ -107,6 +107,23 @@ async function searchEngine(ctx: PluginContext, engine: Engine, bytes: Uint8Arra
 			if (status !== "needs_verification") return;
 			let image: Uint8Array | undefined;
 			try { image = (await act({ do: "screenshot" })).image; } catch { call.signal.throwIfAborted(); }
+			if (typeof browser.handoffStart === "function") {
+				try {
+					await browser.handoffStart({
+						title: ctx.t("verificationTitle", { engine: engine.name }),
+						description: ctx.t("verificationBody", { engine: engine.name }),
+						dedupeKey: `verification:${engine.name}`,
+						presentation: "background",
+						transferPage: tab,
+						builtin: { url: state.url, profile: ID, viewport: "auto", allowManualConfirm: true },
+						inbox: { urgent: true, image },
+					});
+					page = undefined;
+					return { status, message: ctx.t("verificationInbox", { engine: engine.name }) };
+				} catch {
+					call.signal.throwIfAborted();
+				}
+			}
 			const item = await ctx.inbox.add({
 				key: `verification:${engine.name}`,
 				title: ctx.t("verificationTitle", { engine: engine.name }),

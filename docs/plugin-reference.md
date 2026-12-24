@@ -424,13 +424,20 @@ The form is generated from the plugin's `config` schema. These annotations, writ
 | `ctx.pi` | `uses.pi` | `(extension: PiExtension): Promise<void>;` | A raw pi extension (`uses.pi`, docs/plugins.md §10.4), loaded into every agent session from now on. Its tools must be named `<id>_<name>`; one that collides with a Reelix tool or another plugin's is refused. Reelix's own redaction and marking of outside text run after every plugin's handlers. |
 | `ctx.route` |  | `(method: "GET" \| "POST", path: string, handler: (request: RouteRequest) => Promise<RouteResponse>): Promise<void>;` | HTTP under `/api/plugins/<id>/<path>`, behind the owner's sign-in. `path` may hold `:name` parts, given in `params`. |
 | `ctx.folder` |  | `(): Promise<string>;` | The plugin's own folder for larger files (`<data>/plugin-data/<id>`): kept while it is off, deleted with its data at uninstall. |
-| `ctx.inbox.add` | `uses.inbox` | `(item: { title: string; body?: string; key?: string; ask?: "text" \| "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;` |  |
+| `ctx.inbox.add` | `uses.inbox` | `(item: { title: string; body?: string; key?: string; ask?: "text" \| "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean; holdBrowserPage?: string }): Promise<{ added: boolean; id?: string }>;` |  |
 | `ctx.inbox.jobHasOpenQuestion` | `uses.inbox` | `(jobRunId: string): Promise<boolean>;` | Whether a run of this plugin's own jobs has an open Inbox question. |
 | `ctx.browser.isExternal` | `uses.browser` | `(): Promise<boolean>;` | Whether the active browser provider uses an external browser. |
 | `ctx.browser.open` | `uses.browser` | `(profile: string): Promise<{ page: string }>;` |  |
 | `ctx.browser.act` | `uses.browser` | `(page: string, action: PluginBrowserAction): Promise<BrowserResult>;` |  |
 | `ctx.browser.close` | `uses.browser` | `(page: string): Promise<void>;` |  |
 | `ctx.browser.removeProfile` | `uses.browser` | `(profile: string): Promise<void>;` | Delete this plugin’s saved browser profile. |
+| `ctx.browser.prepareCallback` | `uses.browser` | `(options?: { ttlSeconds?: number }): Promise<PreparedCallback>;` | Reserve a single-use callback URL bound to this plugin and one handoff attempt. |
+| `ctx.browser.handoffStart` | `uses.browser` | `(request: PluginBrowserHandoffRequest): Promise<{ handoffId: string; inboxId?: string; expiresAt: string }>;` | Start a declarative built-in / external browser handoff without blocking the caller. |
+| `ctx.browser.handoffWait` | `uses.browser` | `(handoffId: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<HandoffWaitResult>;` | Wait for the next verification candidate or terminal outcome of a handoff. |
+| `ctx.browser.handoffComplete` | `uses.browser` | `(handoffId: string, attemptGen: number): Promise<void>;` | Accept a candidate returned by `handoffWait` and mark the handoff completed. |
+| `ctx.browser.handoffReject` | `uses.browser` | `(handoffId: string, attemptGen: number, error: string): Promise<void>;` | Reject a candidate so the user can retry in the current attempt. |
+| `ctx.browser.handoffFail` | `uses.browser` | `(handoffId: string, attemptGen: number, error: string): Promise<void>;` | Fail a candidate permanently and close the handoff. |
+| `ctx.browser.handoff` | `uses.browser` | `(request: PluginBrowserHandoffRequest, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<HandoffResult>;` | Convenience wrapper around `handoffStart` + `handoffWait` returning only the terminal outcome. |
 | `ctx.inbox.answer` |  | `(inboxId: string, answer: { optionId: string; sender: string }): Promise<ChatReceipt>;` | The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. |
 | `ctx.owner.pair` |  | `(): Promise<{ code: string; expiresAt: string }>;` | A one-time code for the owner to send from the chat app. Refused while every channel of the plugin has its owner. |
 | `ctx.owner.of` |  | `(channel: string): Promise<string \| undefined>;` | The sender paired with a channel of this plugin: whom to send to. |

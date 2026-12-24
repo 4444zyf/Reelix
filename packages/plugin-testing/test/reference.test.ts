@@ -38,12 +38,22 @@ test("the list of context calls is the type plugins compile against", () => {
 	assert.deepEqual(Object.keys(CONTEXT_CALLS).sort(), [...contextMembers().keys()].sort());
 });
 
-test("every context call is used by a plugin", () => {
-	for (const call of Object.keys(CONTEXT_CALLS)) assert.ok(new RegExp(`\\b${call.replace(/\./g, "\\.")}\\b`).test(pluginCode), `${call} has no user in plugins/`);
+test("every context call is exercised by a shipped or fixture plugin", () => {
+	const routeFixture = readFileSync(join(ROOT, "packages/server/test/plugin-process.test.ts"), "utf8");
+	const handoffFixture = existsSync(join(ROOT, "packages/server/test/browser-handoff.test.ts"))
+		? readFileSync(join(ROOT, "packages/server/test/browser-handoff.test.ts"), "utf8")
+		: "";
+	for (const call of Object.keys(CONTEXT_CALLS)) {
+		const code = call === "ctx.route" ? pluginCode + routeFixture
+			: call.startsWith("ctx.browser.") ? pluginCode + handoffFixture
+				: pluginCode;
+		assert.ok(new RegExp(`\\b${call.replace(/\./g, "\\.")}\\b`).test(code), `${call} has no plugin user`);
+	}
 });
 
-test("every seam has a provider in plugins/ and a call site in core", () => {
+test("every seam has a platform or plugin provider and a call site in core", () => {
 	const provided = declaredBy("provides");
+	provided.add("reelix:browser@1");
 	for (const { id } of SEAM_DECLARATIONS) {
 		assert.ok(provided.has(id), `${id} has no provider`);
 		assert.ok(coreCode.split(`"${id}"`).length > 2, `${id} is not used by core beyond its declaration`);

@@ -37,6 +37,12 @@
 		"notice": "{{site}} : l'assistant s'est connecté",
 		"notice_body": "Les étapes habituelles ne correspondaient pas à la page du site, alors l'assistant l'a fait dans le navigateur. Si cela se répète, le site a changé et ses étapes sont à corriger."
 	},
+	"browser_login": {
+		"title": "Se connecter à {{site}}",
+		"body": "Connectez-vous dans la fenêtre du navigateur, puis cliquez sur Terminé pour que Reelix vérifie votre session.",
+		"not_signed_in": "Le site semble toujours déconnecté. Terminez la connexion et réessayez.",
+		"unsupported": "La vérification automatique de connexion n'est pas encore prise en charge pour ce logiciel de site."
+	},
 	"alert": {
 		"login": "{{site}} : connexion impossible",
 		"ratio": "{{site}} : ratio {{ratio}}",
@@ -88,6 +94,7 @@
 		"add_site": "Ajouter un site",
 		"edit": "Modifier",
 		"edit_login": "Modifier les identifiants",
+		"browser_login": "Se connecter dans le navigateur",
 		"open_site": "Ouvrir {{site}}",
 		"summary": {
 			"sites_one": "{{count}} site",

@@ -75,5 +75,11 @@
 		"editLogin": "Edit login",
 		"openQuestion": "Open the question",
 		"notStarted": "The visit could not start"
+	},
+	"browserLogin": {
+		"action": "Sign in in browser",
+		"started": "Browser sign-in started for {{site}}",
+		"failed": "Could not start browser sign-in",
+		"unsupported": "Automatic sign-in verification is not supported for this site software yet."
 	}
 }

@@ -39,7 +39,7 @@ All settings the owner chooses live in `.env` (from `.env.example`): the media f
   3. `host.docker.internal`, for something listening on the NAS itself (a container with `network_mode: host`, a proxy). Reelix's container maps it to the host with `extra_hosts: host-gateway`.
   The pre-flight check finds which applies and writes it into `.env`.
 - **Proxy** (decision H): a proxy on the NAS is `http://host.docker.internal:7890`, not `127.0.0.1:7890`, and must accept connections from other machines (Clash's "allow LAN").
-- **First start fills in the addresses.** The compose file passes `REELIX_DEFAULT_QBITTORRENT_URL` (it becomes `plugins.qbittorrent.url`, the setting of the `qbittorrent` plugin), `…_JACKETT_URL` (it becomes `plugins.jackett.servers[0].url`), `…_JELLYFIN_URL` (it becomes `plugins.jellyfin.url`, the setting of the `jellyfin` plugin), `…_MAGPIE_URL` for the services that are switched on. The image's `REELIX_CHROMIUM=/usr/bin/chromium` becomes `plugins.browser.chromium`, the setting of the `browser` plugin, the same way. Reelix copies each into its settings only while that setting is empty, so a later change in Settings wins.
+- **First start fills in the addresses.** The compose file passes `REELIX_DEFAULT_QBITTORRENT_URL` (it becomes `plugins.qbittorrent.url`, the setting of the `qbittorrent` plugin), `…_JACKETT_URL` (it becomes `plugins.jackett.servers[0].url`), `…_JELLYFIN_URL` (it becomes `plugins.jellyfin.url`, the setting of the `jellyfin` plugin), `…_MAGPIE_URL` for the services that are switched on. The image's `REELIX_CHROMIUM=/usr/bin/chromium` becomes `browser.chromium` (platform browser setting, owned by the owner under `OWNER_SETTINGS`). Reelix copies each into its settings only while that setting is empty, so a later change in Settings wins.
 
 ### Files and users
 
@@ -67,6 +67,28 @@ Magpie's web page (3430), where the owner adds providers and makes Reelix's two 
 | qBittorrent, Jackett, Jellyfin | their usual ports on the NAS |
 
 Reelix shows the owner no links into the other services today. If it ever does, it needs each service's LAN address as a separate setting, because the service names above only work inside the network.
+
+### Reverse proxy and browser handoff callbacks
+
+If you expose Reelix through an HTTPS reverse proxy:
+- **WebSockets:** forward `Upgrade` and `Connection` headers on `/api/browser/tabs/:id/ws` and preserve the original `Host` header (or list your public origin in `web.allowed_origins` / `web.public_url`). If WebSockets are blocked, the UI falls back to SSE + ordered HTTP POST.
+- **Redact OAuth callback queries in proxy logs:** strip query strings from access logs for `/api/browser/handoffs/*/callback` (per [RFC 9700 §4.3](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.3)) so one-time authorization codes and nonces are never written to proxy logs.
+- **Ephemeral OAuth memory disk:** built-in browser OAuth requires a writable Linux `tmpfs` (such as `/dev/shm`). Containers without `tmpfs` automatically fall back to external-browser sign-in unless you explicitly set `browser.allow_disk_ephemeral_oauth: true`.
+
+### Memory budget and low-RAM NAS tuning
+
+Reelix targets staying comfortably below **3 GB** of memory on a NAS. `docker-compose.yml` sets a default container ceiling of `2560m` (`REELIX_MEMORY_LIMIT`) and `shm_size: 256m`:
+
+| Component | Default cap | Notes |
+| --- | --- | --- |
+| Main Node server (`--max-old-space-size=768`) | 768 MB V8 heap | Idle agent sessions unload (60 s jobs, 10 min chat, max 6 idle); `jiti`/Babel caches are released after startup |
+| `process` plugins (e.g. `jackett`) | 192 MB V8 heap each | Released after single plugin load |
+| Model OAuth worker (`model-worker.ts`) | 256 MB V8 heap | Short-lived child spawned only during login/refresh/catalogue sync |
+| Shared Chromium | 256 MB JS heap/renderer, 4 renderer limit | 32 MB disk cache, 16 MB media cache, `--disable-gpu` in headless mode; empty contexts evicted within 60 s |
+| Ephemeral OAuth Chromium | 192 MB JS heap/renderer, 2 renderer limit | 128 MB launcher child heap, destroyed immediately when auth finishes |
+| SQLite (`reelix.db`) | 16 MB page cache | `mmap_size = 0`, 32 MB WAL cap, `synchronous = NORMAL` |
+
+For tighter hosts (e.g. 2 GB container limit), set `REELIX_MEMORY_LIMIT=2048m` in `.env`, lower `browser.max_contexts` (e.g. `2`–`3`) and `browser.idle_minutes` (e.g. `3`–`5`) in Settings → Services → Browser.
 
 ### Film Night guest port
 

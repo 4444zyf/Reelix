@@ -246,7 +246,10 @@ export class Reelix {
 		}
 		// API keys embedded in URLs (Jackett links, passkeys)
 		out = out.replace(/([?&](?:apikey|api_key|passkey|token|jackett_apikey)=)[^&\s"']+/gi, "$1[redacted]");
-		// Bearer tokens, and a password written into an address (https://user:password@host)
+		// Both parts of the configured CDP login are private, including username-only addresses.
+		const cdpLogin = /^((?:https?|wss?):\/\/)[^/@\s]+@/i.exec(this.config.browser.cdp);
+		if (cdpLogin) out = out.split(cdpLogin[0]).join(cdpLogin[1] + "[redacted]@");
+		// Bearer tokens, and a password written into another service address.
 		out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, "$1[redacted]").replace(/rxm_[A-Za-z0-9_-]{43}/g, "[redacted]").replace(/(\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1[redacted]@");
 		return out;
 	}
