@@ -1,12 +1,4 @@
 {
 	"name": "Navigateur",
-	"description": "Le Chromium de l'assistant, avec des profils enregistrés pour garder les connexions : des outils de navigateur dans chaque conversation, la vue en direct où vous regardez et reprenez la main, et des pages pour les autres plugins, chacun dans un profil à lui.",
-	"settings": {
-		"chromium": "Programme Chromium",
-		"chromium_help": "Laissez vide pour utiliser le Chromium du système ou celui de Playwright.",
-		"headed": "Afficher la fenêtre",
-		"headed_help": "Pour un ordinateur de bureau ; un conteneur n'a pas d'écran.",
-		"cdp": "Utiliser un navigateur que vous lancez",
-		"cdp_help": "Adresse de débogage à distance, par exemple http://192.168.1.10:9222. La navigation ordinaire utilise ce navigateur et ses sessions. Les comptes de trackers et les autres profils de plugins utilisent Chromium en local."
-	}
+	"description": "Ajoute les outils du navigateur de Reelix aux conversations de l’assistant."
 }

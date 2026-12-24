@@ -13,6 +13,10 @@ Under **System → Film Night**, set the guest port and, if needed, the guest ad
 
 See [Film Night deployment](film-night.md#53-who-can-reach-it).
 
+## Browser
+
+Under **Connections → Services → Browser** (owner-only under `OWNER_SETTINGS`), configure the platform browser (`browser.provider`, `browser.cdp`, `browser.chromium`, `browser.headed`, `browser.idle_minutes`, `browser.max_contexts`, `browser.allow_disk_ephemeral_oauth`) and the public callback origin (`web.public_url`). See [browser.md](browser.md).
+
 ## The problem
 
 Settings today is a view of `config.yaml`:

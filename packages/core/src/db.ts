@@ -651,11 +651,18 @@ const MIGRATIONS: string[] = [
 	`,
 	// 24: per-conversation chat model and reasoning-effort override
 	`ALTER TABLE threads ADD COLUMN model_spec TEXT;`,
+	// 25: indexes for job polling, dedupe, recent run history, and thread job lookups
+	`
+	CREATE INDEX IF NOT EXISTS job_runs_state_created ON job_runs(state, created_at);
+	CREATE INDEX IF NOT EXISTS job_runs_recent ON job_runs(created_at);
+	CREATE INDEX IF NOT EXISTS threads_job_run ON threads(job_run_id);
+	CREATE INDEX IF NOT EXISTS job_runs_active_dedupe ON job_runs(json_extract(payload_json, '$.dedupe')) WHERE state IN ('queued','running','parked');
+	`,
 ];
 
 export function openDb(path: string): Db {
 	const db = new DatabaseSync(path);
-	db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+	db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -16000; PRAGMA journal_size_limit = 33554432; PRAGMA mmap_size = 0;");
 	db.exec("CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)");
 	const row = db.prepare("SELECT v FROM schema_version").get() as { v: number } | undefined;
 	let v = row?.v ?? 0;

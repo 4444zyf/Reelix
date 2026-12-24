@@ -115,6 +115,31 @@
 			"title": "Comptes de trackers",
 			"what": "Garde vos comptes de trackers privés en vie : une visite par jour, le pointage et les chiffres du compte.",
 			"unused": "Pas configuré. Ajoutez un site où vous avez un compte pour le garder actif."
+		},
+		"browser": {
+			"title": "Navigateur",
+			"what": "Moteur Chromium partagé pour les connexions interactives, les sessions de trackers et la vue en direct.",
+			"cdpActive": "La navigation ordinaire utilise votre Chrome externe via CDP ; les extensions et connexions de modèles restent isolées localement.",
+			"engine": "Moteur",
+			"engineHelp": "builtin utilise le Chromium local partagé de Reelix. Un fournisseur tiers peut le remplacer.",
+			"cdp": "URL CDP de Chrome externe",
+			"cdpHelp": "Adresse ws:// ou http:// facultative pour la navigation ordinaire uniquement. Les identifiants enregistrés sont masqués ; modifiez-la pour les remplacer ou effacez-la pour déconnecter.",
+			"cdpPlaceholder": "http://127.0.0.1:9222",
+			"cdpRedacted": "Les identifiants enregistrés sont masqués. Laissez tel quel pour les conserver, ou saisissez une nouvelle adresse.",
+			"chromium": "Exécutable Chromium",
+			"chromiumHelp": "Chemin facultatif vers Chromium ou Chrome s’il n’est pas détecté automatiquement.",
+			"headed": "Afficher la fenêtre du navigateur",
+			"headedHelp": "Lance Chromium avec fenêtre au lieu du mode sans tête (pour le débogage local).",
+			"idleMinutes": "Délai d’inactivité (minutes)",
+			"idleMinutesHelp": "Ferme les contextes inactifs après ce nombre de minutes.",
+			"maxContexts": "Contextes simultanés max.",
+			"maxContextsHelp": "Limite maximale de contextes navigateur isolés ouverts en même temps.",
+			"allowDiskOauth": "Autoriser OAuth temporaire sur disque",
+			"allowDiskOauthHelp": "Laissez désactivé sauf si cet hôte n’a pas de tmpfs et que vous acceptez des fichiers OAuth temporaires sur le disque.",
+			"publicUrl": "URL publique",
+			"publicUrlHelp": "URL de base externe facultative (par exemple https://reelix.example.com) utilisée pour les rappels OAuth des extensions.",
+			"publicUrlPlaceholder": "https://reelix.example.com",
+			"advanced": "Avancé"
 		}
 	},
 	"secrets": {

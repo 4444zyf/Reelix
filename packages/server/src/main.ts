@@ -3,6 +3,10 @@
  * socket for the CLI, the pi host, job runner, completion watcher and the plugins.
  * Run this file to start it; `reelix serve`, `reelix plugin dev` and scripts/demo.ts call `startServer`.
  */
+import { BrowserHandoffManager } from "./browser/handoff.ts";
+import { attachBrowserUpgrade } from "./browser/routes.ts";
+import { BrowserStreamHub } from "./browser/stream.ts";
+import { BrowserService } from "./browser/service.ts";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -95,7 +99,14 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 
 	// Operations that need the running server.
 	app.operations.add(modelTestOperation(host.router));
-	const logins = new ProviderLogins(() => host.runtime, (provider, type, ui) => signIn(app, modelPaths(app, host.opts.piDir), host.runtime!, provider, type, ui));
+	const browser = new BrowserService(app, (thread) => host.browserGrants.get(thread));
+	const streamHub = new BrowserStreamHub(browser);
+	const handoffs = new BrowserHandoffManager(app, browser, streamHub);
+	const logins = new ProviderLogins(
+		() => host.runtime,
+		(provider, type, ui, opts) => signIn(app, modelPaths(app, host.opts.piDir), host.runtime!, provider, type, ui, opts),
+		{ app, handoffs },
+	);
 	for (const o of providerOperations(logins)) app.operations.add(o);
 	app.operations.add({
 		name: "job.run",
@@ -122,7 +133,7 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	startTranslation({ app, host, jobs });
 	startWatch({ app, router: host.router, jobs });
 	const builtInPlugins = join(REPO_ROOT, "plugins");
-	const pluginManager = new PluginManager({ app, jobs, host, dirs: [builtInPlugins], builtInDirs: [builtInPlugins], plugins: o.devPlugin ? [o.devPlugin] : [], install: { dir: app.paths.plugins, npmCache: join(app.paths.cache, "npm") }, model: host.router, routes, pi: extensions });
+	const pluginManager = new PluginManager({ app, jobs, host, browser, handoffs, dirs: [builtInPlugins], builtInDirs: [builtInPlugins], plugins: o.devPlugin ? [o.devPlugin] : [], install: { dir: app.paths.plugins, npmCache: join(app.paths.cache, "npm") }, model: host.router, routes, pi: extensions });
 	// Restarting is offered only where something starts Reelix again: docker-compose.yml (restart: unless-stopped) says so.
 	if (process.env.REELIX_RESTART === "exit") {
 		app.operations.add({
@@ -138,12 +149,14 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 		});
 	}
 	app.plugins = pluginManager;
+	await browser.start();
+	handoffs.start();
 	await pluginManager.start();
 
 	const settled = await reconcileOnStartup(app);
 	if (settled.settled || settled.unknown) console.log(`Ledger: settled ${settled.settled} interrupted actions; ${settled.unknown} remain unknown.`);
 
-	const deps = { app, host, jobs, webDir: process.env.REELIX_WEB_DIR ?? join(REPO_ROOT, "packages/web/dist"), routes, devPlugin: o.devPlugin, asks };
+	const deps = { app, host, jobs, browser, streamHub, handoffs, webDir: process.env.REELIX_WEB_DIR ?? join(REPO_ROOT, "packages/web/dist"), routes, devPlugin: o.devPlugin, asks };
 
 	// Local sockets (§3.3): the owner's, private to Reelix's user, and the agent shell's, which needs a session's token.
 	for (const f of [app.paths.socket, app.paths.agentSocket]) if (existsSync(f)) unlinkSync(f);
@@ -158,6 +171,8 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	const web = serve({ fetch: webApp(deps).fetch, hostname: app.config.web.host, port: Number(process.env.REELIX_PORT ?? app.config.web.port) }, (info) => {
 		console.log(`Reelix is listening on http://${info.address}:${info.port} (data: ${app.paths.root})`);
 	});
+
+	const detachBrowserUpgrade = attachBrowserUpgrade(web, deps);
 
 	jobs.start();
 	// The guests' own port, open only while a film night is live (docs/film-night.md §5.2).
@@ -182,8 +197,11 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 		clearInterval(strategyTimer);
 		jobs.stop();
 		asks.stop();
-		// Stopping the plugins closes what they started (the browser's Chromium).
+		detachBrowserUpgrade();
+		await handoffs.shutdown();
+		await streamHub.shutdown();
 		await pluginManager.stop();
+		await browser.shutdownService();
 		web.close();
 		await guests.close();
 		socketServer.close();

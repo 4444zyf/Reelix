@@ -21,6 +21,7 @@ test("M-Team search uses its own API response in either order, with unchanged re
 		URL, URLSearchParams, Request, FormData, XMLHttpRequest: class {},
 		setTimeout,
 	});
+	app.setConfig("browser.provider", "mteam-recording");
 	app.seams.register("reelix:browser@1", {
 		id: "mteam-recording", label: "M-Team recording", external: false,
 		async open() {

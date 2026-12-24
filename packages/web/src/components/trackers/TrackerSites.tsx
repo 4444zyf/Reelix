@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, Info, MoreHorizontal, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { CircleAlert, CircleCheck, Globe, Info, MoreHorizontal, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -9,6 +9,7 @@ import { firstVisit, leftSavedOrigin, LOGIN, savedOrigin, savedSites, siteAddres
 import type { PluginSettings } from "../../lib/types";
 import { cn } from "../../lib/utils";
 import type { OwnSetup } from "../../screens/PluginScreen";
+import { BrowserHandoffCard } from "../browser/BrowserHandoffCard";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
@@ -55,9 +56,23 @@ export const TrackerSites: OwnSetup = ({ path, asked, changed, children }) => {
 	const here = path ? rows?.find((r) => r.id === path) : undefined;
 	const [form, setForm] = useState<Open>();
 	const [removing, setRemoving] = useState<SiteRow>();
+	const [browserLogin, setBrowserLogin] = useState<{ site: string; handoffId: string; signal: number }>();
 	const [fresh, setFresh] = useState(added);
 	const follow = (origin?: string) => setFresh((added = origin));
 	const opened = useRef(0);
+
+	const startBrowserLogin = async (row: SiteRow) => {
+		try {
+			const res = await runOp<{ handoffId: string; verifiedSupported: boolean }>("sites.browser_login", { site: row.id });
+			const handoffId = res.output.handoffId;
+			setBrowserLogin((cur) => ({ site: row.site, handoffId, signal: (cur?.signal ?? 0) + 1 }));
+			if (!res.output.verifiedSupported) {
+				toast({ title: t("browserLogin.unsupported") });
+			}
+		} catch (e) {
+			toast({ title: t("browserLogin.failed"), description: message(e), variant: "destructive" });
+		}
+	};
 	/**
 	 * Open the form for a new site, or for the site of a row. It opens on the list as it is saved now, so that Save
 	 * carries the current revision, and finds the row's entry there by its address: the list may have changed (a site
@@ -79,7 +94,8 @@ export const TrackerSites: OwnSetup = ({ path, asked, changed, children }) => {
 		if (!asked || asked.at === answered.current || !rows) return;
 		answered.current = asked.at;
 		const row = asked.entry ? rows.find((r) => r.id === asked.entry) : undefined;
-		if (!asked.entry || row) void open(row, asked.part);
+		if (asked.part === "browser_login" && row) void startBrowserLogin(row);
+		else if (!asked.entry || row) void open(row, asked.part);
 	}, [asked, rows]);
 
 	/** Everything that shows the sites reads again: the settings, the plugin's state, the navigation's count and the frame. */
@@ -131,13 +147,31 @@ export const TrackerSites: OwnSetup = ({ path, asked, changed, children }) => {
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => void startBrowserLogin(here)}>
+						<Globe /> {t("browserLogin.action")}
+					</DropdownMenuItem>
 					<DropdownMenuItem className="text-destructive-foreground" onSelect={() => setRemoving(here)}>
 						<Trash2 /> {t("removeSite")}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 		),
-		above: fresher && <FirstVisitBanner row={fresher} onVisit={() => visit(fresher)} onEdit={(part) => void open(fresher, part)} onDismiss={() => follow(undefined)} />,
+		above: (fresher || browserLogin) && (
+			<div className="space-y-3">
+				{fresher && <FirstVisitBanner row={fresher} onVisit={() => visit(fresher)} onEdit={(part) => void open(fresher, part)} onDismiss={() => follow(undefined)} />}
+				{browserLogin && (
+					<BrowserHandoffCard
+						handoffId={browserLogin.handoffId}
+						fallbackTitle={browserLogin.site}
+						autoOpenBuiltin
+						openSignal={browserLogin.signal}
+						onStateChange={(state) => {
+							if (state === "completed") void reread();
+						}}
+					/>
+				)}
+			</div>
+		),
 	};
 
 	return (

@@ -1,12 +1,4 @@
 {
 	"name": "浏览器",
-	"description": "助手自己的 Chromium，配置文件会保存，登录状态不丢失：每个对话里都有浏览器工具，还有实时画面，你可以观看并接手页面；其他插件也可以打开页面，各用自己的配置文件。",
-	"settings": {
-		"chromium": "Chromium 程序",
-		"chromium_help": "留空则使用系统的 Chromium 或 Playwright 的。",
-		"headed": "显示窗口",
-		"headed_help": "适用于桌面电脑；容器里没有屏幕。",
-		"cdp": "使用你自己运行的浏览器",
-		"cdp_help": "远程调试地址，例如 http://192.168.1.10:9222。普通浏览使用该浏览器及其登录状态。站点账户和其他插件配置仍需要本地 Chromium。"
-	}
+	"description": "在助手对话中启用平台浏览器工具。"
 }

@@ -58,7 +58,7 @@ test("the figures of a NexusPHP user bar, M-Team's header and an English bar", (
 async function start(sites: Record<string, unknown>[], secrets: Record<string, string>, agent?: NonNullable<Parameters<typeof startPlugins>[1]>["agent"]) {
 	return startPlugins([BROWSER, SITES], {
 		builtIn: [SITES],
-		settings: { browser: { chromium, headed: false, cdp: "" }, sites: { sites: sites.map((s) => ({ engine: "auto", visit: true, checkin: true, inactive_days: 0, ...s })) } },
+		browser: { chromium, headed: false, cdp: "" }, settings: { sites: { sites: sites.map((s) => ({ engine: "auto", visit: true, checkin: true, inactive_days: 0, ...s })) } },
 		secrets,
 		agent,
 	});
@@ -215,6 +215,7 @@ test("steps that do not fit: the assistant signs in, in the site's profile, typi
 		assert.equal((await status()).sites[0]?.question, false);
 		prompts.push(prompt);
 		assert.ok(turn.browser, "the turn was handed a browser");
+		assert.equal("secret" in turn.browser, false);
 		assert.deepEqual(turn.browser.secrets, ["sites.0.username", "sites.0.password"]);
 		const s = await t.piSession({ threadId: turn.threadId, kind: "job", browser: turn.browser });
 		assert.match(((await s.call("browser_type", {}).catch((e: Error) => e)) as Error).message, /Give text, or secret/);
@@ -232,7 +233,7 @@ test("steps that do not fit: the assistant signs in, in the site's profile, typi
 	try {
 		const r = await t.runJob("sites.visit", { origin: site.url }, WAIT);
 		assert.equal(r.state, "succeeded", r.summary ?? "");
-		assert.match(refused, /Refused: the page is on http:\/\/127\.0\.0\.1:\d+, and this value may only be typed on/);
+		assert.match(refused, /Refused:.*original document/);
 		assert.equal(elsewhere.posts.length, 0);
 		assert.match(prompts[0]!, /never download anything/);
 		assert.doesNotMatch(prompts[0]!, /s3cret/, "the prompt names the secrets, never their values");
@@ -253,13 +254,14 @@ test("the round: due sites are queued for a visit, and an urgent notice when the
 		secrets: { ...login(0, "me", "pw"), ...login(1, "me", "pw") },
 	});
 	try {
-		// Without a browser plugin it waits for one: what it needs is said, not hidden.
-		assert.equal(t.info("sites").state, "waiting");
+		// Sites can start with the platform browser and no agent browser tools.
+		assert.equal(t.info("sites").state, "active");
 	} finally {
 		await t.close();
 	}
 	// A stand-in browser that opens nothing: the visits the round queues end at once.
 	const app = new Reelix(mkdtempSync(join(tmpdir(), "reelix-sites-round-")));
+	app.setConfig("browser.provider", "stand-in");
 	app.seams.register("reelix:browser@1", { id: "stand-in", label: "Stand-in", external: false, open: async () => Promise.reject(new Error("no pages here")), act: async () => Promise.reject(new Error("no pages here")), close: async () => undefined }, { plugin: "test", builtIn: true, order: 0, track: (fn) => fn(), isOpen: () => true, signal: new AbortController().signal, onFailure: () => undefined });
 	const u = await startPlugins([SITES], {
 		app,
@@ -306,6 +308,7 @@ test("visit_all queues enabled visits in order and the screen badge counts only 
 	const firstOpened = new Promise<void>((resolve) => { opened = resolve; });
 	const firstRelease = new Promise<void>((resolve) => { release = resolve; });
 	const visited: string[] = [];
+	app.setConfig("browser.provider", "test");
 	app.seams.register("reelix:browser@1", {
 		id: "test", label: "Test", external: false,
 		async open({ profile }) {
@@ -572,7 +575,7 @@ test("tracker search and torrent bytes share the visit login, with site filterin
 		const withDistinctTorrent = await searchReleases(t.app, { query: "Sintel" });
 		assert.deepEqual(withDistinctTorrent.releases.map((release) => release.seeders), [123, 2]);
 
-		const savedProfile = join(t.app.paths.pluginData, "browser", "profiles", "sites", createHash("sha256").update(nexus.url).digest("hex"));
+		const savedProfile = join(t.app.paths.browser, "profiles", "plugins", "sites", createHash("sha256").update(nexus.url).digest("hex"));
 		assert.ok(existsSync(savedProfile));
 		await runOperation(t.app, "sites.remove", { site: nexus.url }, { actor: "owner:web" });
 		assert.equal(existsSync(savedProfile), false);
@@ -820,6 +823,7 @@ test("a visit rejected during another tracker's removal clears its queue status 
 	let finishCleanup!: () => void;
 	const cleanupStarted = new Promise<void>((resolve) => { signalCleanupStarted = resolve; });
 	const cleanupReleased = new Promise<void>((resolve) => { finishCleanup = resolve; });
+	app.setConfig("browser.provider", "test");
 	app.seams.register("reelix:browser@1", {
 		id: "test", label: "Test", external: false,
 		async open() { throw new Error("No page expected"); },
@@ -875,6 +879,7 @@ test("removal succeeds after settings commit and retries failed profile and figu
 	const url = "https://removed.example";
 	let failing = true;
 	const calls: string[] = [];
+	app.setConfig("browser.provider", "test");
 	const release = app.seams.register("reelix:browser@1", {
 		id: "test", label: "Test", external: false,
 		async open() { throw new Error("No page expected"); },

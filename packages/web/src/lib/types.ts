@@ -478,7 +478,7 @@ export type Card =
 	| { kind: "downloads"; downloads: Download[]; title?: { id: string; name: string }; one?: boolean }
 	| { kind: "standing"; id: string }
 	| { kind: "image"; image: string; text?: string; path?: string }
-	| { kind: "verification"; image: string; text?: string; path?: string }
+	| { kind: "verification"; image?: string; text?: string; path?: string; handoffId?: string }
 	| { kind: "text"; text: string }
 	| PluginCardData
 	| { kind: string; [k: string]: unknown };
@@ -510,11 +510,67 @@ export type AppEvent =
 	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" }
 	| { type: "programme"; id: string }
 	| { type: "collection" }
-	| { type: "film_night"; id: string; state?: string };
+	| { type: "film_night"; id: string; state?: string }
+	| { type: "browser_handoff"; id: string; state: HandoffState };
 
 // ------------------------------------------------------------------ added subsystems
 
-export type BrowserTab = { id: string; owner: string; url: string; viewers: number };
+export type BrowserTab = {
+	id: string;
+	owner: string;
+	url: string;
+	title: string;
+	viewers: number;
+	loading: boolean;
+	openerTabId?: string;
+	isPopup?: boolean;
+};
+
+export type BrowserStatus = {
+	ownerUsesCdp: boolean;
+	ephemeralTmpfsReady: boolean;
+	allowDiskEphemeralOauth: boolean;
+};
+
+export type HandoffMode = "builtin" | "external";
+export type HandoffState =
+	| "pending"
+	| "starting_builtin"
+	| "active_builtin"
+	| "active_external"
+	| "completing"
+	| "completed"
+	| "cancelled"
+	| "expired"
+	| "failed";
+
+export type HandoffExternalCallbackView =
+	| { kind: "manual_input"; label: string; placeholder?: string; secret?: boolean; hint?: "redirect_url" | "code" | "token" | "cookie" | "text" }
+	| { kind: "device_code"; userCode: string; verificationUri: string; expiresInSeconds?: number }
+	| { kind: "http_callback"; callbackUrl: string; loopback?: boolean }
+	| { kind: "confirm"; label?: string };
+
+export type HandoffSummary = {
+	id: string;
+	owner: string;
+	title: string;
+	state: HandoffState;
+	modes: HandoffMode[];
+	recommendedMode?: HandoffMode;
+	expiresAt: string;
+	inboxId?: string;
+	threadId?: string;
+};
+
+export type HandoffDetail = HandoffSummary & {
+	description?: string;
+	attemptGen: number;
+	builtin?: { viewport: "auto" | "desktop" | "mobile"; allowManualConfirm: boolean; ephemeral?: boolean };
+	external?: { url: string; instructions?: string; callbacks: HandoffExternalCallbackView[] };
+	builtinDisabledReason?: string;
+	error?: string;
+	tabId?: string;
+};
 
 export type SubtitleCandidate = { ref: string; source: string; title?: string; release?: string; languages?: string[]; formats?: string[]; tags?: string[]; downloads?: number; date?: string; uploader?: string; language?: string; season?: number; episode?: number; hearingImpaired?: boolean; machine?: boolean; hashMatch?: boolean };
 

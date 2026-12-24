@@ -1,19 +1,22 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router";
-import { ActivityScreen } from "../screens/ActivityScreen";
-import { BrowserScreen } from "../screens/BrowserScreen";
 import { ChatScreen } from "../screens/ChatScreen";
-import { DownloadsScreen } from "../screens/DownloadsScreen";
-import { FilmNightScreen } from "../screens/FilmNightScreen";
-import { FollowingScreen } from "../screens/FollowingScreen";
-import { InboxScreen } from "../screens/InboxScreen";
-import { LibraryScreen } from "../screens/LibraryScreen";
-import { PluginScreen } from "../screens/PluginScreen";
-import { ProgrammeScreen } from "../screens/ProgrammeScreen";
-import { AdoptScreen, RegisterScreen } from "../screens/ScanReviewScreen";
-import { TrendsScreen } from "../screens/SearchScreen";
-import { SettingsScreen } from "../screens/SettingsScreen";
-import { TitleScreen } from "../screens/TitleScreen";
 import { Layout } from "./Layout";
+
+const ActivityScreen = lazy(() => import("../screens/ActivityScreen").then((m) => ({ default: m.ActivityScreen })));
+const BrowserScreen = lazy(() => import("../screens/BrowserScreen").then((m) => ({ default: m.BrowserScreen })));
+const DownloadsScreen = lazy(() => import("../screens/DownloadsScreen").then((m) => ({ default: m.DownloadsScreen })));
+const FilmNightScreen = lazy(() => import("../screens/FilmNightScreen").then((m) => ({ default: m.FilmNightScreen })));
+const FollowingScreen = lazy(() => import("../screens/FollowingScreen").then((m) => ({ default: m.FollowingScreen })));
+const InboxScreen = lazy(() => import("../screens/InboxScreen").then((m) => ({ default: m.InboxScreen })));
+const LibraryScreen = lazy(() => import("../screens/LibraryScreen").then((m) => ({ default: m.LibraryScreen })));
+const PluginScreen = lazy(() => import("../screens/PluginScreen").then((m) => ({ default: m.PluginScreen })));
+const ProgrammeScreen = lazy(() => import("../screens/ProgrammeScreen").then((m) => ({ default: m.ProgrammeScreen })));
+const AdoptScreen = lazy(() => import("../screens/ScanReviewScreen").then((m) => ({ default: m.AdoptScreen })));
+const RegisterScreen = lazy(() => import("../screens/ScanReviewScreen").then((m) => ({ default: m.RegisterScreen })));
+const TrendsScreen = lazy(() => import("../screens/SearchScreen").then((m) => ({ default: m.TrendsScreen })));
+const SettingsScreen = lazy(() => import("../screens/SettingsScreen").then((m) => ({ default: m.SettingsScreen })));
+const TitleScreen = lazy(() => import("../screens/TitleScreen").then((m) => ({ default: m.TitleScreen })));
 
 /** Client-side routes inside the single Astro page. */
 export function AppRoutes() {

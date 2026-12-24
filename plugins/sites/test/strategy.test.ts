@@ -136,7 +136,7 @@ test("a verified site, through the web app's own routes: goal, rule card, the ow
 	const t = await startPlugins([BROWSER, plugin, QB], {
 		app: w.app,
 		builtIn: [plugin],
-		settings: { browser: { chromium, headed: false, cdp: "" }, sites: { sites: [{ url: site.url, engine: "auto", visit: true, checkin: false, inactive_days: 0 }] }, qbittorrent: { url: qb.url } },
+		browser: { chromium, headed: false, cdp: "" }, settings: { sites: { sites: [{ url: site.url, engine: "auto", visit: true, checkin: false, inactive_days: 0 }] }, qbittorrent: { url: qb.url } },
 		secrets: { "plugins.sites.sites.0.username": "me", "plugins.sites.sites.0.password": "hunter2", "plugins.qbittorrent.password": "pw" },
 		model: [
 			{ user: "Rules and FAQ", text: '{"min_seed_hours": 72, "within_days": 14, "applies": "all", "fits": true, "automation": "not_stated", "note": "", "quotes": {"min_seed_hours": "种子完成后须在 14 天内做种至少 72 小时。"}}' },
@@ -260,7 +260,7 @@ test("a verified site, through the web app's own routes: goal, rule card, the ow
 
 test("a site not on the verified list gets no strategy", { skip: noChromium }, async () => {
 	const site = await fakeNexusPHP({ username: "me", password: "pw" });
-	const t = await startPlugins([BROWSER, SITES], { builtIn: [SITES], settings: { browser: { chromium, headed: false, cdp: "" }, sites: { sites: [{ url: site.url, engine: "nexusphp", visit: true, checkin: false, inactive_days: 0 }] } } });
+	const t = await startPlugins([BROWSER, SITES], { builtIn: [SITES], browser: { chromium, headed: false, cdp: "" }, settings: { sites: { sites: [{ url: site.url, engine: "nexusphp", visit: true, checkin: false, inactive_days: 0 }] } } });
 	try {
 		const host = new URL(site.url).host;
 		await assert.rejects(runOperation(t.app, "sites.goal", { site: host, kind: "ratio", target: 2 }, { actor: "agent:t1" }), /not on Reelix's list/);

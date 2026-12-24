@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "../components/hooks/use-toast";
 import { useEventStream } from "./api";
 import i18n from "./i18n";
@@ -8,25 +8,41 @@ import type { AppEvent, Download } from "./types";
 // ------------------------------------------------------------------ live download progress
 
 type Live = { state: string; progress?: number; at: number };
+const LIVE_MAX_ENTRIES = 500;
 const live = new Map<string, Live>();
-const listeners = new Set<() => void>();
-let version = 0;
+const hashListeners = new Map<string, Set<() => void>>();
 
 function setLive(hash: string, v: Omit<Live, "at">) {
-	live.set(hash, { ...live.get(hash), ...v, at: Date.now() });
-	version++;
-	for (const l of listeners) l();
+	const prev = live.get(hash);
+	if (prev) live.delete(hash);
+	live.set(hash, { ...prev, ...v, at: Date.now() });
+	while (live.size > LIVE_MAX_ENTRIES) {
+		const oldest = live.keys().next().value;
+		if (oldest === undefined) break;
+		live.delete(oldest);
+	}
+	const listeners = hashListeners.get(hash);
+	if (listeners) for (const l of listeners) l();
 }
 
-function subscribe(l: () => void) {
-	listeners.add(l);
-	return () => listeners.delete(l);
+function subscribeHash(hash: string | undefined, l: () => void) {
+	if (!hash) return () => {};
+	let set = hashListeners.get(hash);
+	if (!set) {
+		set = new Set();
+		hashListeners.set(hash, set);
+	}
+	set.add(l);
+	return () => {
+		set.delete(l);
+		if (!set.size) hashListeners.delete(hash);
+	};
 }
 
 /** The latest state/progress the event stream reported for a download, if any. */
 export function useLiveDownload(hash: string | undefined): Live | undefined {
-	useSyncExternalStore(subscribe, () => version);
-	return hash ? live.get(hash) : undefined;
+	const subscribe = useCallback((l: () => void) => subscribeHash(hash, l), [hash]);
+	return useSyncExternalStore(subscribe, () => (hash ? live.get(hash) : undefined));
 }
 
 /** Merge what the event stream reported over a fetched row. */
@@ -64,6 +80,24 @@ export function onPluginScreenChanged(plugin: string, fn: () => void): () => voi
 export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEvent, { type: "thread" }>) => void }) {
 	const qc = useQueryClient();
 	const connected = useRef(false);
+	const pendingKeys = useRef<Map<string, readonly unknown[]>>(new Map());
+	const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	const queueInvalidate = useCallback((queryKey: readonly unknown[]) => {
+		pendingKeys.current.set(JSON.stringify(queryKey), queryKey);
+		if (flushTimer.current !== undefined) return;
+		flushTimer.current = setTimeout(() => {
+			flushTimer.current = undefined;
+			const keys = [...pendingKeys.current.values()];
+			pendingKeys.current.clear();
+			for (const key of keys) void qc.invalidateQueries({ queryKey: key });
+		}, 150);
+	}, [qc]);
+
+	useEffect(() => () => {
+		if (flushTimer.current !== undefined) clearTimeout(flushTimer.current);
+	}, []);
+
 	useEventStream({
 		url: () => "/api/events",
 		event: "app",
@@ -83,30 +117,30 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					const prev = live.get(e.hash);
 					setLive(e.hash, { state: e.state, progress: e.progress });
 					if (!prev || prev.state !== e.state) {
-						qc.invalidateQueries({ queryKey: ["downloads"] });
-						qc.invalidateQueries({ queryKey: ["download", e.hash] });
-						qc.invalidateQueries({ queryKey: ["title"] });
-						if (e.state === "filed") qc.invalidateQueries({ queryKey: ["library"] });
+						queueInvalidate(["downloads"]);
+						queueInvalidate(["download", e.hash]);
+						queueInvalidate(["title"]);
+						if (e.state === "filed") queueInvalidate(["library"]);
 					}
 					break;
 				}
 				case "inbox":
-					qc.invalidateQueries({ queryKey: ["inbox"] });
-					qc.invalidateQueries({ queryKey: ["status"] });
+					queueInvalidate(["inbox"]);
+					queueInvalidate(["status"]);
 					break;
 				case "action":
-					qc.invalidateQueries({ queryKey: ["activity"] });
+					queueInvalidate(["activity"]);
 					// Titles re-read in a new language (after the owner changed it): every name and overview shown changes.
 					if (e.action?.op === "title.refresh_metadata" && e.action.status === "succeeded") void refreshTitleViews(qc);
 					break;
 				case "job":
-					qc.invalidateQueries({ queryKey: ["jobs"] });
-					qc.invalidateQueries({ queryKey: ["status"] });
+					queueInvalidate(["jobs"]);
+					queueInvalidate(["status"]);
 					break;
 				case "config":
-					qc.invalidateQueries({ queryKey: ["config"] });
-					qc.invalidateQueries({ queryKey: ["status"] });
-					qc.invalidateQueries({ queryKey: ["secrets"] });
+					queueInvalidate(["config"]);
+					queueInvalidate(["status"]);
+					queueInvalidate(["secrets"]);
 					break;
 				case "notice":
 					toast({ title: e.level === "error" ? i18n.t("chat:notices.problem") : i18n.t("chat:notices.notice"), description: e.text, variant: e.level === "error" ? "destructive" : "default" });
@@ -116,17 +150,23 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					else for (const fn of screenListeners.get(e.plugin) ?? []) fn();
 					break;
 				case "programme":
-					qc.invalidateQueries({ queryKey: ["programme"] });
-					qc.invalidateQueries({ queryKey: ["programmes"] });
+					queueInvalidate(["programme"]);
+					queueInvalidate(["programmes"]);
 					break;
 				case "collection":
-					qc.invalidateQueries({ queryKey: ["collection"] });
+					queueInvalidate(["collection"]);
 					break;
 				case "film_night":
 					qc.invalidateQueries({ queryKey: ["film-night", e.id] });
 					break;
+				case "browser_handoff":
+					qc.invalidateQueries({ queryKey: ["browser-handoff", e.id] });
+					qc.invalidateQueries({ queryKey: ["browser-handoffs"] });
+					qc.invalidateQueries({ queryKey: ["browser-tabs"] });
+					qc.invalidateQueries({ queryKey: ["inbox"] });
+					break;
 				case "thread":
-					qc.invalidateQueries({ queryKey: ["threads"] });
+					queueInvalidate(["threads"]);
 					onThreadEvent?.(e);
 					break;
 			}

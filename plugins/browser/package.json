@@ -1,7 +1,7 @@
 {
   "name": "reelix-plugin-browser",
   "version": "0.1.0",
-  "description": "The browser: Chromium with saved profiles, browser tools in every conversation, your live view of the page, and pages for other plugins.",
+  "description": "Agent tools for Reelix's platform browser.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -11,9 +11,6 @@
   "peerDependencies": {
     "@reelix/plugin": "*"
   },
-  "dependencies": {
-    "playwright-core": "^1.65.1"
-  },
   "reelix": {
     "api": 0,
     "id": "browser",
@@ -21,15 +18,14 @@
     "entry": "./src/index.ts",
     "runtime": "in-process",
     "settings": "./settings.schema.json",
-    "env": {
-      "REELIX_CHROMIUM": "chromium"
-    },
     "uses": {
       "events": [
         "session.ended"
       ],
-      "pi": true,
-      "provides": [
+      "pi": true
+    },
+    "requires": {
+      "seams": [
         "reelix:browser@1"
       ]
     }

@@ -133,6 +133,31 @@
 			"title": "Tracker accounts",
 			"what": "Keeps your private-tracker accounts alive: a daily visit, check-in, and the account's figures.",
 			"unused": "Not set up. Add a site with your account on it to keep it active."
+		},
+		"browser": {
+			"title": "Browser",
+			"what": "Shared Chromium runtime for interactive sign-ins, tracker sessions, and live view.",
+			"cdpActive": "Ordinary browsing uses your external Chrome via CDP; plugins and model sign-ins stay isolated locally.",
+			"engine": "Engine",
+			"engineHelp": "Built-in runs Reelix's shared local Chromium. A third-party provider can replace it.",
+			"cdp": "External Chrome CDP URL",
+			"cdpHelp": "Optional ws:// or http:// endpoint for ordinary browsing only. Stored credentials are redacted; edit to replace them, or clear to disconnect.",
+			"cdpPlaceholder": "http://127.0.0.1:9222",
+			"cdpRedacted": "Saved credentials are hidden. Leave unchanged to keep them, or enter a new address.",
+			"chromium": "Chromium executable",
+			"chromiumHelp": "Optional path to Chromium or Chrome when not detected automatically.",
+			"headed": "Run with visible window",
+			"headedHelp": "Opens Chromium headed instead of headless (for local debugging).",
+			"idleMinutes": "Idle timeout (minutes)",
+			"idleMinutesHelp": "Closes inactive browser contexts after this many minutes.",
+			"maxContexts": "Max concurrent contexts",
+			"maxContextsHelp": "Hard upper limit on simultaneous isolated browser contexts.",
+			"allowDiskOauth": "Allow disk-backed temporary OAuth",
+			"allowDiskOauthHelp": "Keep off unless this host lacks tmpfs and you accept temporary OAuth browser files touching disk.",
+			"publicUrl": "Public URL",
+			"publicUrlHelp": "Optional external base URL (for example https://reelix.example.com) used to construct plugin OAuth callback URLs.",
+			"publicUrlPlaceholder": "https://reelix.example.com",
+			"advanced": "Advanced"
 		}
 	},
 	"secrets": {

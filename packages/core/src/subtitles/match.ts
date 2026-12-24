@@ -25,6 +25,8 @@ export const ARCHIVE_MAX_BYTES = 10 * 1024 * 1024;
 export const COOCCURRENCE_WINDOW_S = 60;
 
 const CUE_CACHE_MAX_ENTRIES = 200;
+const CUE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const CUE_CACHE_MAX_TRACK_BYTES = 8 * 1024 * 1024;
 const MAX_MATCHES_RETURNED = 10;
 const TEXT_SUB_EXT = /\.(srt|ass|ssa|vtt)$/i;
 const NESTED_ARCHIVE_EXT = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
@@ -290,8 +292,6 @@ type IndexedCue = {
 	start: number;
 	end: number;
 	text: string;
-	full: TextFeatures;
-	segments: TextFeatures[];
 	isMusic: boolean;
 	cueWeight: number;
 };
@@ -299,18 +299,26 @@ type IndexedCue = {
 type IndexedTrack = {
 	cues: IndexedCue[];
 	index: Map<string, number[]>;
+	bytes: number;
 };
 
 const cueCache = new Map<string, IndexedTrack>();
+let cueCacheBytes = 0;
 
 export function clearSubtitleMatchCache(): void {
 	cueCache.clear();
+	cueCacheBytes = 0;
+}
+
+function estimateStringBytes(s: string): number {
+	return 32 + s.length * 2;
 }
 
 function buildIndexedTrack(text: string, format: string): IndexedTrack {
 	const parsed = parseSubtitle(text, format);
 	const cues: IndexedCue[] = [];
 	const index = new Map<string, number[]>();
+	let bytes = 0;
 
 	for (const c of parsed.cues) {
 		// Skip pure ASS vector drawings
@@ -322,7 +330,8 @@ function buildIndexedTrack(text: string, format: string): IndexedTrack {
 		const isMusic = isLyricsOrMusic(c.text, c.ass?.style, c.kind, c.ass?.raw);
 		const cueWeight = isMusic ? 0.6 : 1.0;
 		const idx = cues.length;
-		cues.push({ index: idx, start: c.start, end: c.end, text: c.text, full, segments, isMusic, cueWeight });
+		cues.push({ index: idx, start: c.start, end: c.end, text: c.text, isMusic, cueWeight });
+		bytes += 80 + estimateStringBytes(c.text);
 
 		const cueTokens = new Set<string>(full.tokens);
 		for (const seg of segments) for (const tok of seg.tokens) cueTokens.add(tok);
@@ -331,11 +340,13 @@ function buildIndexedTrack(text: string, format: string): IndexedTrack {
 			if (!list) {
 				list = [];
 				index.set(tok, list);
+				bytes += 48 + estimateStringBytes(tok);
 			}
 			list.push(idx);
+			bytes += 8;
 		}
 	}
-	return { cues, index };
+	return { cues, index, bytes };
 }
 
 function loadCachedTrack(path: string, mtimeMs: number, size: number): IndexedTrack {
@@ -349,10 +360,16 @@ function loadCachedTrack(path: string, mtimeMs: number, size: number): IndexedTr
 	}
 	const { text } = decodeSubtitle(readFileSync(path));
 	const track = buildIndexedTrack(text, extname(path).slice(1).toLowerCase());
-	cueCache.set(key, track);
-	if (cueCache.size > CUE_CACHE_MAX_ENTRIES) {
-		const oldest = cueCache.keys().next().value;
-		if (oldest !== undefined) cueCache.delete(oldest);
+	if (track.bytes <= CUE_CACHE_MAX_TRACK_BYTES) {
+		cueCache.set(key, track);
+		cueCacheBytes += track.bytes;
+		while (cueCache.size > CUE_CACHE_MAX_ENTRIES || cueCacheBytes > CUE_CACHE_MAX_BYTES) {
+			const oldest = cueCache.keys().next().value;
+			if (oldest === undefined) break;
+			const evicted = cueCache.get(oldest);
+			cueCache.delete(oldest);
+			if (evicted) cueCacheBytes = Math.max(0, cueCacheBytes - evicted.bytes);
+		}
 	}
 	return track;
 }
@@ -463,6 +480,18 @@ function matchTrack(track: IndexedTrack, queries: QueryEntry[], meta: TrackMeta)
 	if (!track.cues.length || !queries.length) return [];
 
 	const allHits: CueHit[] = [];
+	const featureCache = new Map<number, { full: TextFeatures; segments: TextFeatures[] }>();
+	const featuresOf = (cue: IndexedCue) => {
+		let cached = featureCache.get(cue.index);
+		if (!cached) {
+			const full = extractFeatures(cue.text);
+			const rawLines = cue.text.split("\n");
+			const segments = rawLines.length > 1 ? rawLines.map(extractFeatures).filter((f) => f.norm.length > 0) : [];
+			cached = { full, segments };
+			featureCache.set(cue.index, cached);
+		}
+		return cached;
+	};
 	for (const q of queries) {
 		const candidateCounts = new Map<number, number>();
 		for (const tok of q.feat.tokens) {
@@ -482,8 +511,9 @@ function matchTrack(track: IndexedTrack, queries: QueryEntry[], meta: TrackMeta)
 		const qHits: CueHit[] = [];
 		for (const [cueIdx] of candidates) {
 			const cue = track.cues[cueIdx]!;
-			let rawSim = segmentSimilarity(q.feat, cue.full);
-			for (const seg of cue.segments) {
+			const feat = featuresOf(cue);
+			let rawSim = segmentSimilarity(q.feat, feat.full);
+			for (const seg of feat.segments) {
 				const s = segmentSimilarity(q.feat, seg);
 				if (s > rawSim) rawSim = s;
 			}

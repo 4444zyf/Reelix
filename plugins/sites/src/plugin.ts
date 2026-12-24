@@ -147,6 +147,7 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 		}
 		const targetOf = (site: Site) => siteId(JSON.stringify([site.n, site.url, site.origin, site.engine, site.visit, site.checkin, site.search, site.inactive_days]));
 		const removing = new Set<string>();
+		const activeHandoffs = new Map<string, AbortController>();
 		let visiting = false;
 		let mutating = false;
 		const hasLogin = async (site: Site) => {
@@ -243,10 +244,10 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 		await ctx.provide("reelix:indexer@1", search.provider);
 
 		/** Ask the owner and wait for the answer, at most 30 minutes; the question replaces an open one of the site's. */
-		const ask = async (site: Site, what: "captcha" | "code", image?: Uint8Array): Promise<string | undefined> => {
+		const ask = async (site: Site, page: string, what: "captcha" | "code", image?: Uint8Array): Promise<string | undefined> => {
 			const host = hostOf(site.origin);
 			const until = new Date(Date.now() + ANSWER_WAIT_MS).toTimeString().slice(0, 5);
-			const r = await ctx.inbox.add({ title: t(`ask.${what}_title`, { site: host }), body: t(`ask.${what}_body`, { site: host, until }), key: `ask:${site.origin}`, ask: "text", image, urgent: true });
+			const r = await ctx.inbox.add({ title: t(`ask.${what}_title`, { site: host }), body: t(`ask.${what}_body`, { site: host, until }), key: `ask:${site.origin}`, ask: "text", image, urgent: true, holdBrowserPage: page });
 			if (!r.id) return undefined;
 			await update(site.origin, (state) => { state.questionId = r.id; });
 			await updateBadge();
@@ -318,7 +319,8 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 					return `${host}: ${t("problem.no_login")}`;
 				}
 				({ page } = await ctx.browser.open(site.profile));
-				const p = new SitePage(ctx, page, site.origin);
+				const browserPage = page;
+				const p = new SitePage(ctx, browserPage, site.origin);
 				const engine: Engine = site.engine !== "auto" ? site.engine : (before.engine ?? (await detect(p)));
 				await update(site.origin, (s) => {
 					s.engine = engine;
@@ -333,7 +335,7 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 							const seed = await ctx.secret.get(`sites.${site.n}.totp`);
 							return seed ? totp(seed) : undefined;
 						},
-						ask: (what: "captcha" | "code", image?: Uint8Array) => ask(site, what, image),
+						ask: (what: "captcha" | "code", image?: Uint8Array) => ask(site, browserPage, what, image),
 					};
 					login = steps ? await steps.login(p, help) : { ok: false, why: "steps", detail: "no steps for this engine" };
 					if (!login.ok && login.why === "steps") {
@@ -549,6 +551,76 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 		});
 
 		await ctx.operation({
+			name: "browser_login",
+			summary: "Open the site in the built-in browser so the owner can sign in interactively, then verify the session with the site engine",
+			effect: "write",
+			input: Type.Object({ site: Type.String({ description: "the site's address, id or host" }) }),
+			async run({ site: which }) {
+				const site = findSite(sites, which);
+				if (mutating || removing.has(site.origin) || search.busy(site)) throw new OperationError("site_busy", t("operations.busy"));
+				const engine = await engineOf(site);
+				const verifiedSupported = engine !== "other";
+				const started = await ctx.browser.handoffStart({
+					title: t("browser_login.title", { site: site.host }),
+					description: verifiedSupported ? t("browser_login.body", { site: site.host }) : t("browser_login.unsupported"),
+					dedupeKey: `login:${site.origin}`,
+					presentation: "foreground",
+					builtin: { url: site.origin, profile: site.profile, viewport: "auto", allowManualConfirm: true },
+				});
+				activeHandoffs.get(site.origin)?.abort();
+				const controller = new AbortController();
+				activeHandoffs.set(site.origin, controller);
+				const stop = AbortSignal.any([ctx.signal, controller.signal]);
+				const waitLoop = (async () => {
+					try {
+						while (!stop.aborted) {
+							const next = await ctx.browser.handoffWait(started.handoffId, { signal: stop });
+							if (next.status !== "candidate") return;
+							if (!verifiedSupported) {
+								await ctx.browser.handoffFail(started.handoffId, next.attemptGen, t("browser_login.unsupported"));
+								return;
+							}
+							const checkRun = previousVisit.then(async () => {
+								if (stop.aborted || removing.has(site.origin)) return false;
+								visiting = true;
+								let page: string | undefined;
+								try {
+									({ page } = await ctx.browser.open(site.profile));
+									const p = new SitePage(ctx, page, site.origin);
+									return await ENGINES[engine].signedIn(p);
+								} finally {
+									if (page !== undefined) await ctx.browser.close(page).catch(() => undefined);
+									visiting = false;
+								}
+							});
+							previousVisit = checkRun.then(() => undefined, () => undefined);
+							const ok = await checkRun;
+							if (!ok) {
+								await ctx.browser.handoffReject(started.handoffId, next.attemptGen, t("browser_login.not_signed_in"));
+								continue;
+							}
+							await ctx.browser.handoffComplete(started.handoffId, next.attemptGen);
+							await update(site.origin, (s) => {
+								s.lastLogin = new Date().toISOString();
+								s.lastOk = new Date().toISOString();
+								s.problem = undefined;
+							});
+							await updateBadge();
+							await changed();
+							return;
+						}
+					} catch {
+						// Cancelled on stop/remove or superseded.
+					} finally {
+						if (activeHandoffs.get(site.origin) === controller) activeHandoffs.delete(site.origin);
+					}
+				})();
+				void waitLoop;
+				return { site: site.host, handoffId: started.handoffId, verifiedSupported };
+			},
+		});
+
+		await ctx.operation({
 			name: "add",
 			summary: "Add a tracker address. Then use ask kind=secret with the returned keys for username, password and optional TOTP, and run sites_visit to check the login",
 			effect: "admin",
@@ -608,6 +680,11 @@ export const sitesPlugin = (verified: VerifiedSites) => definePlugin({
 			},
 			async run({ site: which }) {
 				const site = findSite(sites, which);
+				const activeHandoff = activeHandoffs.get(site.origin);
+				if (activeHandoff) {
+					activeHandoff.abort();
+					await Promise.race([previousVisit, new Promise<void>((r) => setTimeout(r, 2000).unref())]);
+				}
 				if (mutating || visiting || search.busy(site)) throw new OperationError("site_busy", t("operations.busy"));
 				mutating = true;
 				removing.add(site.origin);

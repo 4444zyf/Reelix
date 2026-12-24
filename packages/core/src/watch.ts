@@ -117,6 +117,7 @@ export async function watchNow(app: Reelix): Promise<{ sessions: WatchSession[];
 		const ref = newId("w_");
 		// The cut is bound to what is shown: the whole second, never the fraction the owner cannot see (§3.5).
 		const positionS = Math.floor(x.positionS);
+		if (refs.size > 64) for (const [k, r] of refs) if (r.until <= now) refs.delete(k);
 		refs.set(ref, { providerId: p.id, sessionId: x.sessionId, itemId: x.itemId, path: x.path, titleId: known?.id, season: known ? at.season : undefined, episode: known ? at.episode : undefined, file: known ? at.file : undefined, positionS, confirm, until: now + REF_MS });
 		sessions.push({
 			ref,

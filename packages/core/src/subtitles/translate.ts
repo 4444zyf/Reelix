@@ -191,10 +191,11 @@ function setState(app: Reelix, id: string, state: string, note?: string | null):
 
 export type TranslationStatus = { id: string; title_id?: string; season?: number; target: string; code: string; state: string; note?: string; style: string; lines: { done: number; total: number }; items: { video: string; episode?: number; state: string; lines_done: number; lines_total: number; placed?: string; error?: string }[]; report?: TranslationReport };
 
+type TranslationItemSummary = { video_path: string; episode: number | null; state: string; lines_total: number; lines_done: number; placed: string | null; error: string | null };
 export function translationStatus(app: Reelix, id: string): TranslationStatus {
 	const t = getTranslation(app, id);
 	if (!t) throw new ReelixError("not_found", `No translation ${id}`);
-	const items = translationItems(app, id);
+	const items = app.db.prepare("SELECT video_path, episode, state, lines_total, lines_done, placed, error FROM translation_items WHERE translation_id = ? ORDER BY COALESCE(episode, 0), id").all(id) as TranslationItemSummary[];
 	return {
 		id: t.id,
 		title_id: t.title_id ?? undefined,

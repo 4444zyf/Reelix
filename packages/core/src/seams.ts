@@ -344,6 +344,10 @@ export class Provider<S extends SeamId = SeamId> {
 		this.plugin = owner.plugin;
 	}
 
+	isOpen(): boolean {
+		return this.owner.isOpen() && !this.owner.signal.aborted;
+	}
+
 	/** The full names of the secrets it says it needs and does not have. */
 	missingSecrets(secrets: Record<string, string>): string[] {
 		const names = (this.impl as { needsSecrets?: string[] }).needsSecrets ?? [];
@@ -362,7 +366,7 @@ export class Provider<S extends SeamId = SeamId> {
 		const registration = `provider ${this.id} (${this.seam})`;
 		const limit = this.hub.limitMs ?? spec.limitMs ?? DEFAULT_LIMIT_MS;
 		const grace = this.hub.limitMs ? 0 : (spec.graceMs ?? 0);
-		const startedAt = Date.now();
+		const startedAt = this.hub.noteCallStart();
 		const stop = new AbortController();
 		const signal = AbortSignal.any([this.owner.signal, stop.signal, ...(callerSignal ? [callerSignal] : [])]);
 		const call: Call = { signal, deadline: startedAt + limit, verification: o.verification };
@@ -448,12 +452,18 @@ class LoopWatch {
 	busySince(since: number): boolean {
 		this.tick();
 		const elapsed = Date.now() - since;
-		const stalled = this.stalls.filter((s) => s.at >= since).reduce((n, s) => n + s.ms, 0);
+		const stalled = this.stalls.filter((s) => s.at > since).reduce((n, s) => n + s.ms, 0);
 		return stalled >= Math.max(100, elapsed * 0.1);
 	}
 
+	/** Flush any pending event-loop lag before recording a call start timestamp. */
+	markStart(): number {
+		this.tick();
+		return Date.now();
+	}
+
 	/** A timer can fire before the interval that would have measured the gap. */
-	private tick(): void {
+	tick(): void {
 		if (!this.timer) return;
 		const now = Date.now();
 		const late = now - this.last - 100;
@@ -558,6 +568,10 @@ export class SeamHub {
 
 	hasProvider(seam: string, exceptPlugin?: string): boolean {
 		return [...this.byId.values()].some((p) => p.seam === seam && p.plugin !== exceptPlugin);
+	}
+
+	noteCallStart(): number {
+		return this.watch.markStart();
 	}
 
 	wasBusySince(since: number): boolean {

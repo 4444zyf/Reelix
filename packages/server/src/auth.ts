@@ -61,8 +61,10 @@ export class AttemptLimit {
 		return !a || a.until < Date.now() || a.n < 5;
 	}
 	failed(address: string): void {
+		const now = Date.now();
+		if (this.attempts.size > 64) for (const [k, entry] of this.attempts) if (entry.until < now) this.attempts.delete(k);
 		const a = this.attempts.get(address);
-		if (!a || a.until < Date.now()) this.attempts.set(address, { n: 1, until: Date.now() + 15 * 60_000 });
+		if (!a || a.until < now) this.attempts.set(address, { n: 1, until: now + 15 * 60_000 });
 		else a.n++;
 	}
 	succeeded(address: string): void {

@@ -1441,6 +1441,7 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 			reason: Type.Optional(Type.String()),
 			items: Type.Optional(Type.Array(Type.Unknown(), { description: "plan items for kind=plan" })),
 			path: Type.Optional(Type.String({ description: "image file for kind=image/verification" })),
+			handoff_id: Type.Optional(Type.String({ description: "active browser handoff id for kind=verification" })),
 			text: Type.Optional(Type.String()),
 			hash: Type.Optional(Type.String({ description: "download hash for kind=progress" })),
 		}),
@@ -1455,9 +1456,22 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 				const releases = (p.handles ?? []).map((h: string) => releaseOfHandle(tc.app, h));
 				card = { kind: "releases", releases, pick: p.pick, reason: p.reason };
 			} else if (p.kind === "plan") card = { kind: "plan", items: p.items ?? [], reason: p.reason };
-			else if (p.kind === "image" || p.kind === "verification") {
+			else if (p.kind === "image") {
 				if (typeof p.path !== "string" || !isAllowedArtifactPath(tc.app, p.path)) throw new Error(`No image at ${p.path}`);
-				card = { kind: p.kind, image: `/api/files?path=${encodeURIComponent(p.path)}`, path: p.path, text: p.text };
+				card = { kind: "image", image: `/api/files?path=${encodeURIComponent(p.path)}`, path: p.path, text: p.text };
+			} else if (p.kind === "verification") {
+				const handoffId = typeof p.handoff_id === "string" && p.handoff_id.trim() ? p.handoff_id.trim() : undefined;
+				if (p.path !== undefined) {
+					if (typeof p.path !== "string" || !isAllowedArtifactPath(tc.app, p.path)) throw new Error(`No image at ${p.path}`);
+				} else if (!handoffId) {
+					throw new Error("kind=verification needs handoff_id or an allowed image path.");
+				}
+				card = {
+					kind: "verification",
+					...(handoffId ? { handoffId } : {}),
+					...(typeof p.path === "string" ? { image: `/api/files?path=${encodeURIComponent(p.path)}`, path: p.path } : {}),
+					text: p.text,
+				};
 			} else if (p.kind === "progress") card = { kind: "progress", hash: p.hash };
 			else card = { kind: "text", text: p.text ?? "" };
 			tc.emit({ type: "card", card });

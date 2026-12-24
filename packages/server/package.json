@@ -12,7 +12,9 @@
     "@reelix/core": "*",
     "@reelix/plugin": "*",
     "hono": "^4.10.0",
-    "jiti": "2.7.0"
+    "jiti": "2.7.0",
+    "playwright-core": "^1.65.1",
+    "ws": "8.23.1"
   },
   "exports": {
     "./*": "./src/*"

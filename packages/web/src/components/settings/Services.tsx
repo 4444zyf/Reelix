@@ -14,6 +14,8 @@ import { ErrorState, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { NumberField } from "../ui/number-field";
+import { Switch } from "../ui/switch";
 import { Disclosure, FormName, GO_TO, PathMapEditor, Row, SaveBar, Searchable, SecretBadge, SecretInput, type PathMap, getPath, useConfigDraft, useSettingsView } from "./form";
 import { OtherAgentsCard } from "./OtherAgents";
 import { TrackerStrategyCard } from "./TrackerStrategy";
@@ -571,6 +573,110 @@ function IndexersCard() {
 	return <PluginService plugin="jackett" title={t("services.indexers.title")} effect={(state) => (state === "connected" ? t("services.indexers.notEachTested") : t("services.indexers.what"))} />;
 }
 
+/**
+ * Browser runtime and public callback origin (docs/browser.md §§3.3, 4.4, 5.1).
+ * Note: `config.show` redacts embedded credentials in `browser.cdp` as `[login]`; we track edits explicitly so
+ * saving other browser fields never overwrites stored credentials with the redacted placeholder.
+ */
+function BrowserCard({ config }: { config: Record<string, unknown> }) {
+	const { t } = useTranslation("settings");
+	const draft = useConfigDraft(
+		config,
+		[
+			"browser.provider",
+			"browser.cdp",
+			"browser.chromium",
+			"browser.headed",
+			"browser.idle_minutes",
+			"browser.max_contexts",
+			"browser.allow_disk_ephemeral_oauth",
+			"web.public_url",
+		],
+		{},
+		{
+			"browser.cdp": (v) => (typeof v === "string" && v.includes("//[login]@") ? t("services.browser.cdpRedacted") : undefined),
+		},
+	);
+	const savedCdp = String(getPath(config, "browser.cdp") ?? "");
+	const cdpRedacted = savedCdp.includes("//[login]@");
+	const cdpValue = String(draft.get("browser.cdp") ?? "");
+	const hasCdp = !!savedCdp;
+	const state: ServiceState = hasCdp ? "connected" : "not_tested";
+
+	const provider = String(draft.get("browser.provider") ?? "builtin");
+	const chromium = String(draft.get("browser.chromium") ?? "");
+	const headed = draft.get("browser.headed") === true;
+	const idleMinutes = draft.get("browser.idle_minutes");
+	const maxContexts = draft.get("browser.max_contexts");
+	const allowDiskOauth = draft.get("browser.allow_disk_ephemeral_oauth") === true;
+	const publicUrl = String(draft.get("web.public_url") ?? "");
+
+	return (
+		<ServiceCard
+			id="browser"
+			title={t("services.browser.title")}
+			state={state}
+			effect={hasCdp ? t("services.browser.cdpActive") : t("services.browser.what")}
+			search={["browser", "chromium", "cdp", "oauth", "public_url"]}
+		>
+			<form
+				className="space-y-4"
+				noValidate
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (draft.dirty) void draft.save();
+				}}
+			>
+				<Row width="medium" label={t("services.browser.cdp")} htmlFor="browser-cdp" help={t("services.browser.cdpHelp")} technical="browser.cdp" error={draft.errors["browser.cdp"]}>
+					<div className="space-y-1.5">
+						<Input
+							id="browser-cdp"
+							type="text"
+							autoComplete="off"
+							className="font-mono text-xs"
+							value={cdpValue}
+							placeholder={t("services.browser.cdpPlaceholder")}
+							onChange={(e) => draft.set("browser.cdp", e.target.value)}
+						/>
+						{cdpRedacted && cdpValue === savedCdp && <p className="text-xs text-muted-foreground">{t("services.browser.cdpRedacted")}</p>}
+					</div>
+				</Row>
+				<Row width="medium" label={t("services.browser.publicUrl")} htmlFor="web-public-url" help={t("services.browser.publicUrlHelp")} technical="web.public_url" error={draft.errors["web.public_url"]}>
+					<Input
+						id="web-public-url"
+						type="url"
+						className="font-mono text-xs"
+						value={publicUrl}
+						placeholder={t("services.browser.publicUrlPlaceholder")}
+						onChange={(e) => draft.set("web.public_url", e.target.value.trim() === "" ? undefined : e.target.value.trim())}
+					/>
+				</Row>
+				<Disclosure title={t("services.browser.advanced")}>
+					<Row width="short" label={t("services.browser.engine")} htmlFor="browser-provider" help={t("services.browser.engineHelp")} technical="browser.provider" error={draft.errors["browser.provider"]}>
+						<Input id="browser-provider" value={provider} onChange={(e) => draft.set("browser.provider", e.target.value.trim() || "builtin")} />
+					</Row>
+					<Row width="medium" label={t("services.browser.chromium")} htmlFor="browser-chromium" help={t("services.browser.chromiumHelp")} technical="browser.chromium" error={draft.errors["browser.chromium"]}>
+						<Input id="browser-chromium" className="font-mono text-xs" value={chromium} onChange={(e) => draft.set("browser.chromium", e.target.value)} />
+					</Row>
+					<Row width="short" label={t("services.browser.idleMinutes")} htmlFor="browser-idle-minutes" help={t("services.browser.idleMinutesHelp")} technical="browser.idle_minutes" error={draft.errors["browser.idle_minutes"]}>
+						<NumberField id="browser-idle-minutes" value={typeof idleMinutes === "number" || typeof idleMinutes === "string" ? idleMinutes : undefined} onChange={(n) => draft.set("browser.idle_minutes", n ?? 10)} min={1} max={240} step={1} integer />
+					</Row>
+					<Row width="short" label={t("services.browser.maxContexts")} htmlFor="browser-max-contexts" help={t("services.browser.maxContextsHelp")} technical="browser.max_contexts" error={draft.errors["browser.max_contexts"]}>
+						<NumberField id="browser-max-contexts" value={typeof maxContexts === "number" || typeof maxContexts === "string" ? maxContexts : undefined} onChange={(n) => draft.set("browser.max_contexts", n ?? 6)} min={1} max={32} step={1} integer />
+					</Row>
+					<Row label={t("services.browser.headed")} htmlFor="browser-headed" help={t("services.browser.headedHelp")} technical="browser.headed" error={draft.errors["browser.headed"]}>
+						<Switch id="browser-headed" checked={headed} onCheckedChange={(checked) => draft.set("browser.headed", checked)} />
+					</Row>
+					<Row label={t("services.browser.allowDiskOauth")} htmlFor="browser-allow-disk-oauth" help={t("services.browser.allowDiskOauthHelp")} technical="browser.allow_disk_ephemeral_oauth" error={draft.errors["browser.allow_disk_ephemeral_oauth"]}>
+						<Switch id="browser-allow-disk-oauth" checked={allowDiskOauth} onCheckedChange={(checked) => draft.set("browser.allow_disk_ephemeral_oauth", checked)} />
+					</Row>
+				</Disclosure>
+				<SaveBar dirty={draft.dirty} busy={draft.busy} onSave={() => void draft.save()} onDiscard={draft.discard} />
+			</form>
+		</ServiceCard>
+	);
+}
+
 /** Settings → Services: one card per connection (docs/settings.md, "Services: one card per connection"). */
 export function Services({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
@@ -585,6 +691,7 @@ export function Services({ config }: { config: Record<string, unknown> }) {
 			<TelegramCard />
 			<TrackerAccountsCard />
 			<TrackerStrategyCard config={config} />
+			<BrowserCard config={config} />
 			<MagpieCard config={config} />
 			<OtherAgentsCard config={config} />
 		</div>

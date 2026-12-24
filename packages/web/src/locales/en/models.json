@@ -109,6 +109,9 @@
 			"gateway": "One address that reaches many models, or a model server you run yourself."
 		},
 		"magpieHelp": "A model router on your own network.",
-		"magpieOpen": "Set up magpie"
+		"magpieOpen": "Set up magpie",
+		"syncingModels": "Syncing models from {{name}}…",
+		"builtinUnavailable": "Built-in browser sign-in is disabled on this server because no memory-backed tmpfs is available. Use your own browser instead.",
+		"openBuiltin": "Open sign-in browser"
 	}
 }

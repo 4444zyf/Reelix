@@ -1,25 +1,4 @@
 {
 	"type": "object",
-	"required": [
-		"chromium",
-		"headed",
-		"cdp"
-	],
-	"properties": {
-		"chromium": {
-			"type": "string",
-			"default": "",
-			"x-reelix-advanced": true
-		},
-		"headed": {
-			"type": "boolean",
-			"default": false,
-			"x-reelix-advanced": true
-		},
-		"cdp": {
-			"type": "string",
-			"default": "",
-			"x-reelix-advanced": true
-		}
-	}
+	"properties": {}
 }

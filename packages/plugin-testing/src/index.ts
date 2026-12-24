@@ -9,7 +9,11 @@ import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { type Browser, type BrowserGrant, type ChatOut, type HookId, type HookRelease, type Ids, type Kind, type ModelRole, type Notice, type PlayRequest, type PluginAgentOutcome, type PluginHooks, type PluginSeamId, type SeamId, type SubtitleQuery, type IndexerQuery, type Transfer, type TranslateJob, isOutcome, pcmWav } from "@reelix/plugin";
-import { type PluginInfo, Reelix, ReelixError, TranslationPaused, channelRow, kvGet, setChannelOwner } from "@reelix/core";
+import { type Config, type PluginInfo, Reelix, ReelixError, TranslationPaused, channelRow, kvGet, setChannelOwner } from "@reelix/core";
+import { BrowserHandoffManager } from "@reelix/server/browser/handoff.ts";
+import { BrowserService, type InternalBrowserGrant, publicBrowserGrant } from "@reelix/server/browser/service.ts";
+import { BrowserStreamHub } from "@reelix/server/browser/stream.ts";
+import { legacyBrowserRoutes } from "@reelix/server/http.ts";
 import { JobRunner } from "@reelix/server/jobs.ts";
 import type { HttpTransport } from "@reelix/server/plugins/http.ts";
 import { loadPlugin } from "@reelix/server/plugins/loader.ts";
@@ -92,6 +96,7 @@ export type StartOptions = {
 	builtIn?: string[];
 	/** The settings under `plugins.<id>`, by plugin id. */
 	settings?: Record<string, unknown>;
+	browser?: Partial<Config["browser"]>;
 	/** Secrets by full name. */
 	secrets?: Record<string, string>;
 	http?: CannedAnswer[];
@@ -111,7 +116,7 @@ function fakeAgentHost(o: StartOptions) {
 	const threads = new Map<string, { id: string; name: string; kind: string }>();
 	const globalListeners = new Set<(e: any) => void>();
 	const pending = new Map<string, Ask>();
-	const browserGrants = new Map<string, BrowserGrant>();
+	const browserGrants = new Map<string, InternalBrowserGrant>();
 	const received: { threadId: string; text: string; images: number; from?: string; by?: string }[] = [];
 	const answers: { threadId: string; id: string; value: string; by?: string }[] = [];
 	let seq = 0;
@@ -149,7 +154,7 @@ function fakeAgentHost(o: StartOptions) {
 			},
 			getThread: (id: string) => threads.get(id),
 			browserGrants,
-			runToEnd: async (threadId: string, prompt: string) => (o.agent ? o.agent(prompt, { threadId, browser: browserGrants.get(threadId) }) : { state: "done", text: "no agent in this test" }),
+			runToEnd: async (threadId: string, prompt: string) => (o.agent ? o.agent(prompt, { threadId, browser: publicBrowserGrant(browserGrants.get(threadId)) }) : { state: "done", text: "no agent in this test" }),
 			async send(threadId: string, text: string, opts: { images?: unknown[]; from?: string; by?: string; chatOnly?: boolean } = {}) {
 				if (opts.chatOnly && pending.has(threadId)) throw new ReelixError("question_waiting", "A question is waiting in this conversation.");
 				received.push({ threadId, text, images: opts.images?.length ?? 0, from: opts.from, by: opts.by });
@@ -170,14 +175,21 @@ function fakeAgentHost(o: StartOptions) {
 export async function startPlugins(folders: string[], o: StartOptions = {}) {
 	const root = o.app ? undefined : mkdtempSync(join(tmpdir(), "reelix-plugin-test-"));
 	const app = o.app ?? new Reelix(root);
+	if (o.browser) app.setConfig("browser", { ...app.config.browser, ...o.browser });
 	for (const [id, value] of Object.entries(o.settings ?? {})) app.setConfig(`plugins.${id}`, value);
 	for (const [k, v] of Object.entries(o.secrets ?? {})) app.setSecret(k, v);
 	const http = cannedHttp(o.http ?? []);
 	const model = cannedModel(o.model ?? []);
 	const { host, conversation } = fakeAgentHost(o);
 	const jobs = new JobRunner(app, host as never);
-	const manager = new PluginManager({ app, jobs, host: host as never, dirs: [], plugins: folders, builtInPlugins: o.builtIn, transport: o.http ? http.transport : undefined, model: model.access, stopGraceMs: 50, taskDelayMs: o.taskDelayMs });
+	const browser = new BrowserService(app, (thread) => host.browserGrants.get(thread));
+	const streamHub = new BrowserStreamHub(browser);
+	const handoffs = new BrowserHandoffManager(app, browser, streamHub);
+	const builtin = folders.filter((folder) => existsSync(folder) && realpathSync(folder) === join(SHIPPED_PLUGINS, "browser"));
+	const manager = new PluginManager({ app, jobs, browser, handoffs, host: host as never, dirs: [], plugins: folders, builtInPlugins: [...builtin, ...(o.builtIn ?? [])], transport: o.http ? http.transport : undefined, model: model.access, stopGraceMs: 50, taskDelayMs: o.taskDelayMs });
 	app.plugins = manager;
+	await browser.start();
+	handoffs.start();
 	await manager.start();
 
 	const info = (id: string): PluginInfo => {
@@ -187,6 +199,8 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 	};
 	return {
 		app,
+		browser,
+		handoffs,
 		jobs,
 		manager,
 		http,
@@ -207,7 +221,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 				on: (event: string, h: (e: unknown, c: unknown) => unknown) => void handlers.set(event, [...(handlers.get(event) ?? []), h]),
 			};
 			const cwd = session.cwd ?? app.paths.workspace;
-			for (const { factory } of sessionExtensions(manager.pi.list(), { threadId: session.threadId, kind: session.kind, notice: (t) => void notices.push(t), browser: () => session.browser }, taken)) await factory(pi as never);
+			for (const { factory } of sessionExtensions(manager.pi.list(), { threadId: session.threadId, kind: session.kind, notice: (t) => void notices.push(t), browser: () => session.browser ?? publicBrowserGrant(host.browserGrants.get(session.threadId)) }, taken)) await factory(pi as never);
 			for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start", reason: "startup" }, { cwd });
 			return {
 				tools: [...tools.keys()],
@@ -223,6 +237,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 		/** `testing.route`: call a plugin's route as the signed-in owner's browser would; the response as fetch gives it. */
 		route(plugin: string, method: "GET" | "POST", path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
 			const web = new Hono();
+			legacyBrowserRoutes(web, browser, streamHub, () => ({ kind: "owner", sessionHash: "test-session" }));
 			web.all("/api/plugins/:plugin/*", (c) => manager.routes.dispatch(c));
 			return Promise.resolve(web.request(`/api/plugins/${plugin}${path}`, { method, signal, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }));
 		},
@@ -245,7 +260,10 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 		},
 		async close() {
 			jobs.stop();
+			await handoffs.shutdown();
+			await streamHub.shutdown();
 			await manager.stop();
+			await browser.shutdownService();
 			if (root) {
 				app.close();
 				// Chromium can still be writing its profile for a moment after it closes.
@@ -406,6 +424,7 @@ async function checkPlugin(folder: string, check: PluginCheck): Promise<CheckRes
 	};
 	for (const seam of Object.keys(STAND_INS) as SeamId[]) {
 		const provider = seam === "reelix:browser@1" && browser ? browser : STAND_INS[seam]();
+		if (seam === "reelix:browser@1") app.setConfig("browser.provider", provider.id);
 		app.seams.register(seam, provider, { plugin: "checker", builtIn: true, order: 0, track: (fn) => fn(), isOpen: () => true, signal: new AbortController().signal, onFailure: () => undefined });
 	}
 	try {
@@ -823,7 +842,7 @@ async function browserConformance(t: StartedPlugins, providerId: string): Promis
 		const ref = /^\[(\d+)\]/.exec(field)![1]!;
 		await p.call("act", [page, { do: "fill", target: { ref }, value: "someone", origin }]);
 		assert.equal((await p.call("act", [page, { do: "eval", expression: "document.querySelector('input').value" }])).value, "someone");
-		await assert.rejects(p.call("act", [page, { do: "fill", target: { ref }, value: "secret", origin: "https://elsewhere.example" }]), /Refused: the page is on/, "a value tied to another origin is refused");
+		await assert.rejects(p.call("act", [page, { do: "fill", target: { ref }, value: "secret", origin: "https://elsewhere.example" }]), /Refused:.*original document/, "a value tied to another origin is refused");
 		assert.notEqual((await p.call("act", [page, { do: "eval", expression: "document.querySelector('input').value" }])).value, "secret");
 		const shot = await p.call("act", [page, { do: "screenshot" }]);
 		assert.ok(shot.image instanceof Uint8Array && shot.image[1] === 0x50, "a screenshot is a PNG");

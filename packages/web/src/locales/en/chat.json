@@ -135,7 +135,8 @@
 			"code": "Code",
 			"codeSent": "Code sent. Another one?",
 			"send": "Send",
-			"liveView": "Open live view"
+			"liveView": "Open live view",
+			"openHandoff": "Complete verification"
 		},
 		"plan": {
 			"title_one": "Plan: {{count}} item",

@@ -48,4 +48,4 @@ EXPOSE 7878
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:7878/api/session').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker/entrypoint.sh"]
-CMD ["node", "--no-warnings", "--disable-sigusr1", "packages/server/src/main.ts"]
+CMD ["node", "--no-warnings", "--disable-sigusr1", "--max-old-space-size=768", "packages/server/src/main.ts"]

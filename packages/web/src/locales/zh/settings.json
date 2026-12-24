@@ -115,6 +115,31 @@
 			"title": "PT 账号",
 			"what": "维护你的 PT 站账号：每天访问、签到，并记录账号数据。",
 			"unused": "还没有设置。添加一个有你账号的站点，就能让它保持活跃。"
+		},
+		"browser": {
+			"title": "浏览器",
+			"what": "用于交互式登录、PT 站会话和实时画面查看的共享 Chromium 运行时。",
+			"cdpActive": "普通浏览通过 CDP 使用你的外部 Chrome；插件与模型登录仍在本地隔离运行。",
+			"engine": "浏览器引擎",
+			"engineHelp": "builtin 使用 Reelix 自带的共享本地 Chromium，也可切换为第三方提供方。",
+			"cdp": "外部 Chrome CDP 地址",
+			"cdpHelp": "可选的 ws:// 或 http:// 地址，仅用于普通浏览。已保存的认证信息已脱敏；修改可替换，清空可断开。",
+			"cdpPlaceholder": "http://127.0.0.1:9222",
+			"cdpRedacted": "已保存的认证信息已隐藏。不修改即可保留，或输入新地址以替换。",
+			"chromium": "Chromium 可执行文件路径",
+			"chromiumHelp": "未自动检测到时，可填写 Chromium 或 Chrome 的绝对路径。",
+			"headed": "显示浏览器窗口",
+			"headedHelp": "使用有界面模式启动 Chromium（仅用于本地调试）。",
+			"idleMinutes": "空闲回收（分钟）",
+			"idleMinutesHelp": "超过此时间未使用的浏览器上下文会自动关闭。",
+			"maxContexts": "最大并发上下文数",
+			"maxContextsHelp": "同时运行的隔离浏览器上下文硬上限。",
+			"allowDiskOauth": "允许临时 OAuth 落盘",
+			"allowDiskOauthHelp": "除非宿主环境没有 tmpfs 且你接受临时 OAuth 文件写入磁盘，否则请保持关闭。",
+			"publicUrl": "公网访问地址",
+			"publicUrlHelp": "可选的外部基础 URL（如 https://reelix.example.com），用于生成插件 OAuth 回调地址。",
+			"publicUrlPlaceholder": "https://reelix.example.com",
+			"advanced": "高级"
 		}
 	},
 	"secrets": {

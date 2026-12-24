@@ -76,6 +76,7 @@ export function App() {
 				defaultOptions: {
 					queries: {
 						staleTime: 30_000,
+						gcTime: 2 * 60_000,
 						retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 1,
 						refetchOnWindowFocus: true,
 					},

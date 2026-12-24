@@ -37,6 +37,12 @@
 		"notice": "{{site}}：已由助手登录",
 		"notice_body": "常规登录步骤和站点页面对不上，所以由助手在浏览器里完成了登录。如果经常这样，说明站点改版了，登录步骤需要修。"
 	},
+	"browser_login": {
+		"title": "登录 {{site}}",
+		"body": "请在浏览器窗口中完成登录，然后点击「我已完成」让 Reelix 校验登录状态。",
+		"not_signed_in": "站点仍显示未登录状态，请完成登录后重试。",
+		"unsupported": "该站点程序暂不支持自动校验登录状态。"
+	},
 	"alert": {
 		"login": "{{site}}：无法登录",
 		"ratio": "{{site}}：分享率 {{ratio}}",
@@ -88,6 +94,7 @@
 		"add_site": "添加站点",
 		"edit": "编辑",
 		"edit_login": "编辑登录信息",
+		"browser_login": "在浏览器中登录",
 		"open_site": "打开 {{site}}",
 		"summary": {
 			"sites_one": "{{count}} 个站点",

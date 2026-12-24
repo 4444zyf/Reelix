@@ -1,7 +1,9 @@
 import { Clapperboard, FileText, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChat } from "../../lib/chat";
 import type { Candidate, Card, Download, IndexerOutcome, PlanItem, PlayTarget, PluginCardData, Release, SubtitleSearch, Title, WatchAnswer } from "../../lib/types";
+import { BrowserHandoffCard } from "../browser/BrowserHandoffCard";
 import { PlayCard } from "../media/PlayButton";
 import { Markdown } from "../common/Markdown";
 import { SubtitleResults } from "../media/Subtitles";
@@ -26,6 +28,7 @@ import { WatchAnswerView } from "../watch/WatchPanel";
 export function ChatCard({ card, threadId, readOnly }: { card: Card; threadId?: string; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	const { note, askAbout } = useChat();
+	const [openHandoff, setOpenHandoff] = useState<{ id: string; signal: number }>();
 	const canReply = !!threadId && !readOnly;
 	const tell = (text: string) => {
 		if (canReply) void note(threadId, text);
@@ -70,8 +73,29 @@ export function ChatCard({ card, threadId, readOnly }: { card: Card; threadId?: 
 			return <DownloadsCard readOnly={readOnly} downloads={(c.downloads ?? []) as Download[]} title={c.title as { id: string; name: string } | undefined} one={!!c.one} />;
 		case "image":
 			return <ImageCard image={String(c.image)} text={c.text as string | undefined} />;
-		case "verification":
-			return <VerificationCard image={String(c.image)} text={c.text as string | undefined} onCode={canReply ? (code) => tell(code) : undefined} threadId={threadId} />;
+		case "verification": {
+			const handoffId = typeof c.handoffId === "string" ? c.handoffId : undefined;
+			return (
+				<div className="space-y-2">
+					<VerificationCard
+						image={typeof c.image === "string" ? c.image : undefined}
+						text={c.text as string | undefined}
+						handoffId={handoffId}
+						onOpenHandoff={handoffId && !readOnly ? (id) => setOpenHandoff((cur) => ({ id, signal: (cur?.signal ?? 0) + 1 })) : undefined}
+						onCode={canReply && !handoffId ? (code) => tell(code) : undefined}
+						threadId={threadId}
+					/>
+					{handoffId && openHandoff?.id === handoffId && (
+						<BrowserHandoffCard
+							handoffId={handoffId}
+							fallbackTitle={c.text ? String(c.text).slice(0, 80) : undefined}
+							autoOpenBuiltin
+							openSignal={openHandoff.signal}
+						/>
+					)}
+				</div>
+			);
+		}
 		case "subtitles":
 			return (
 				<CardShell icon={<Captions />} title={c.title ? t("cards.subtitles.titleFor", { title: String(c.title) }) : t("cards.subtitles.title")}>

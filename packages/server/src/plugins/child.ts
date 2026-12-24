@@ -17,7 +17,7 @@ import type { Catalog } from "../../../core/src/messages.ts";
 import type { Language } from "../../../core/src/config.ts";
 
 /** What process.ts passes: the modules the plugin may load, and where Reelix's own packages are. */
-const setup = JSON.parse(process.argv[2]!) as { allowed: string[]; packages: Record<string, string> };
+const setup = JSON.parse(process.argv[2]!) as { allowed: string[]; native?: boolean; packages: Record<string, string> };
 
 // Taken now, before the plugin's code can replace them: the checks below use only these.
 const uncurry = Function.prototype.bind.bind(Function.prototype.call) as <A extends unknown[], R>(fn: (...args: A) => R) => (self: unknown, ...args: A) => R;
@@ -59,25 +59,20 @@ for (const [name, fd] of [["stdout", 1], ["stderr", 2]] as const) {
 let locked = false;
 registerHooks({
 	resolve(specifier, context, next) {
-		let found: ReturnType<typeof next>;
-		try {
-			found = next(specifier, context);
-		} catch (e) {
-			// Reelix's packages, which the process may read only where they really are, not through node_modules.
-			const url = packageUrl(packageUrls, specifier);
-			if (url === undefined) throw e;
-			return { url, shortCircuit: true };
-		}
+		// Always map Reelix's own packages explicitly to the host copy.
+		const mapped = packageUrl(packageUrls, specifier);
+		if (mapped !== undefined) return { url: mapped, shortCircuit: true };
+		const found = next(specifier, context);
 		if (locked && startsWith(found.url, "node:") && !has(allowed, found.url)) throw refusal(specifier);
 		return found;
 	},
 });
 
 const { Channel, FrameReader, frame } = await import("./channel.ts");
-const { loadPlugin, prepareLoader } = await import("./loader.ts");
+const { loadPlugin, prepareLoader, releaseLoader } = await import("./loader.ts");
 const { messageFrom } = await import("../../../core/src/messages.ts");
-// The loader's own modules (its TypeScript compiler) load now, while every module may.
-prepareLoader();
+// When falling back to jiti, load its TypeScript compiler now while every module may load.
+if (!setup.native) await prepareLoader();
 
 locked = true;
 const noHooks = () => {
@@ -145,7 +140,8 @@ const channel = new Channel({
 	revive: (w) => Object.assign(new Error(w.message), { name: "ReelixError", code: w.code, data: w.data }),
 	exports: {
 		async load(dir: string, entry: string) {
-			definition = await loadPlugin(dir, entry);
+			definition = await loadPlugin(dir, entry, { native: setup.native, mappedPackages: true });
+			if (!setup.native) releaseLoader();
 			return { config: definition.config };
 		},
 		async activate(settings: unknown, calls: string[], catalog: Catalog, lang: Language) {

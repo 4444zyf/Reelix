@@ -16,7 +16,10 @@ import type {
 	PushInfo,
 	Suggestions,
 	TrendItem,
+	BrowserStatus,
 	BrowserTab,
+	HandoffDetail,
+	HandoffSummary,
 	FollowRow,
 	PlacedSubtitle,
 	Skill,
@@ -246,9 +249,17 @@ export const endpoints = {
 	registerShow: () => op<RegisterScan>("library.register.show"),
 	skills: () => op<Skill[]>("skills.list"),
 
-	browserTabs: () => api<BrowserTab[]>("/api/plugins/browser/tabs"),
-	browserOpen: (url: string) => api<{ id: string }>("/api/plugins/browser/open", { body: { url } }),
-	browserInput: (tab: string, input: Record<string, unknown>) => api<unknown>(`/api/plugins/browser/${encodeURIComponent(tab)}/input`, { body: input }),
+	browserTabs: () => api<BrowserTab[]>("/api/browser/tabs"),
+	browserOpen: (url: string) => api<{ id: string; url: string }>("/api/browser/tabs/open", { body: { url } }),
+	browserClose: (tab: string) => api<{ ok: true }>(`/api/browser/tabs/${encodeURIComponent(tab)}`, { method: "DELETE" }),
+	browserStatus: () => api<BrowserStatus>("/api/browser/status"),
+	browserHandoffs: () => api<HandoffSummary[]>("/api/browser/handoffs"),
+	browserHandoff: (id: string) => api<HandoffDetail>(`/api/browser/handoffs/${encodeURIComponent(id)}`),
+	browserHandoffStartBuiltin: (id: string) => api<{ tabId: string; view: HandoffDetail }>(`/api/browser/handoffs/${encodeURIComponent(id)}/start-builtin`, { method: "POST" }),
+	browserHandoffStartExternal: (id: string) => api<{ view: HandoffDetail }>(`/api/browser/handoffs/${encodeURIComponent(id)}/start-external`, { method: "POST" }),
+	browserHandoffSubmit: (id: string, body: { value?: string; confirm?: boolean }) => api<HandoffDetail>(`/api/browser/handoffs/${encodeURIComponent(id)}/submit`, { body }),
+	browserHandoffComplete: (id: string) => api<HandoffDetail>(`/api/browser/handoffs/${encodeURIComponent(id)}/complete`, { method: "POST" }),
+	browserHandoffCancel: (id: string) => api<HandoffDetail>(`/api/browser/handoffs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
 };
 
 // ------------------------------------------------------------------ server-sent events

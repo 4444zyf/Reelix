@@ -1,3 +1,5 @@
+import type { BrowserHandoffManager } from "../browser/handoff.ts";
+import type { BrowserService } from "../browser/service.ts";
 import { createHash } from "node:crypto";
 import { trackerOriginOf } from "@reelix/core/tracker-settings.ts";
 import { EventEmitter } from "node:events";
@@ -60,7 +62,7 @@ import { cleanupExpiredArtifacts, cleanupExpiredChatAttachments } from "../media
 import { CONTEXT_CALLS, type ModelAccess, type Registered, createContext, jobKind, readsProxy, scheduleId } from "./context.ts";
 import { type HttpTransport, realTransport } from "./http.ts";
 import { type InstallRecord, Installer, hashTree } from "./install.ts";
-import { loadPlugin } from "./loader.ts";
+import { loadPlugin, releaseLoader } from "./loader.ts";
 import { bindSecret, originOf } from "./bound-secrets.ts";
 import { type Manifest, type OwnedEventDeclaration, PLUGIN_API, REELIX_VERSION, declaredSecret, declarations, incompatibility, loadMessages, processAllowed, readManifest, skillNames } from "./manifest.ts";
 import { type PluginProcess, startProcess } from "./process.ts";
@@ -156,6 +158,8 @@ type PluginManagerOptions = {
 	/** Where plugins' routes and raw pi extensions go; the web server and the agent host read them. */
 	routes?: PluginRoutes;
 	pi?: PiExtensions;
+	browser?: BrowserService;
+	handoffs?: BrowserHandoffManager;
 	stopGraceMs?: number;
 	/** The first wait before a task that ended, or a plugin's process that ended, is started again. */
 	taskDelayMs?: number;
@@ -213,6 +217,14 @@ export class PluginManager implements PluginControl {
 						console.warn(`Could not clean up managed media: ${this.app.redact(errorMessage(e))}`);
 					}
 				}
+				try {
+					const now = new Date().toISOString();
+					const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+					this.app.db.prepare("DELETE FROM lookups WHERE expires_at < ?").run(now);
+					this.app.db.prepare("DELETE FROM handles WHERE created_at < ?").run(weekAgo);
+				} catch {
+					// Database may already be closed during teardown.
+				}
 			};
 			sweepMedia();
 			this.installer?.clearScratch();
@@ -233,6 +245,7 @@ export class PluginManager implements PluginControl {
 			}
 			this.refuseCycles();
 			await this.settle();
+			releaseLoader();
 			this.dropOrphans();
 			for (const p of this.plugins.values()) console.log(`Plugin ${p.id}: ${p.state}${p.error ? ` (${p.error})` : ""}`);
 			this.app.pluginEvents.on("config.changed", this.onConfig);
@@ -743,6 +756,7 @@ export class PluginManager implements PluginControl {
 			id: p.id,
 			dir: p.dir,
 			entry: manifest.entry!,
+			native: p.builtIn,
 			dataDir: join(this.app.paths.pluginData, p.id),
 			messages: p.messages,
 			language: ownerLanguage(this.app),
@@ -1135,8 +1149,8 @@ export class PluginManager implements PluginControl {
 		for (let grew = true; grew; ) {
 			grew = false;
 			const lost = (seam: SeamId) => {
-				const others = [...this.plugins.values()].filter((o) => !stopping.has(o) && o.state === "active" && this.app.seams.providedBy(o.id).includes(seam));
-				return !others.length;
+				return !this.app.seams.providers(seam).some((provider) =>
+					provider.isOpen() && ![...stopping].some((plugin) => plugin.id === provider.plugin));
 			};
 			for (const o of this.plugins.values()) {
 				if (stopping.has(o) || (o.state !== "active" && o.state !== "waiting")) continue;
@@ -1229,7 +1243,7 @@ export class PluginManager implements PluginControl {
 			const ownProcess = this.runtimeOf(p) === "process";
 			// Inside Reelix its folder is closed again to the plugins' user, which a process of its own had opened it to.
 			if (!ownProcess && ISOLATION) pluginFolderAccess(join(this.app.paths.pluginData, p.id), ISOLATION, false);
-			const definition = ownProcess ? await this.startProcess(p, manifest, scope) : await loadPlugin(p.dir, manifest.entry);
+			const definition = ownProcess ? await this.startProcess(p, manifest, scope) : await loadPlugin(p.dir, manifest.entry, { native: p.builtIn });
 			p.schema = this.checkedSchema(p, definition);
 			const settings = this.settingsFor(p, definition);
 			// What it owns exists while it runs: its providers and listeners start after it (§7.11).
@@ -1277,6 +1291,8 @@ export class PluginManager implements PluginControl {
 				modelState: () => this.modelState(p),
 				routes: this.routes,
 				pi: this.pi,
+				browser: this.options.browser,
+				handoffs: this.options.handoffs,
 				ownedEvent: (event) => this.ownedEvents.get(event),
 				ownedEmitter: this.ownedEmitter,
 			});

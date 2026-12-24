@@ -41,7 +41,8 @@ services:
       REELIX_DEFAULT_MAGPIE_URL: "${MAGPIE_URL:-}"
     extra_hosts:
       - "host.docker.internal:host-gateway"   # things listening on the NAS itself (a proxy, host-network containers)
-    shm_size: "512m"                           # Chromium
+    mem_limit: "${REELIX_MEMORY_LIMIT:-2560m}"
+    shm_size: "256m"                           # Chromium
     networks: [reelix]
 
   magpie:

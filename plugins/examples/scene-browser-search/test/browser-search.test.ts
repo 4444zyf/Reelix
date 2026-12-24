@@ -41,6 +41,13 @@ async function fixture(overrides: Partial<Browser> = {}, enable = false) {
 				actions.push(action);
 				return overrides.act ? overrides.act(page, action) : recording.browser.act(page, action as Parameters<typeof recording.browser.act>[1]);
 			},
+			async prepareCallback() { throw new Error("unused"); },
+			async handoffStart() { throw new Error("unused"); },
+			async handoffWait() { throw new Error("unused"); },
+			async handoffComplete() { throw new Error("unused"); },
+			async handoffReject() { throw new Error("unused"); },
+			async handoffFail() { throw new Error("unused"); },
+			async handoff() { throw new Error("unused"); },
 		} satisfies Browser,
 		inbox: { async add(item: Notice) { inbox.push(item); return { added: true }; } },
 	};

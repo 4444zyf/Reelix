@@ -20,7 +20,8 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { type AgentToolCall, type AttachmentRef, type BrowserGrant, outsideLine } from "@reelix/plugin";
+import { type AgentToolCall, type AttachmentRef, outsideLine } from "@reelix/plugin";
+import type { InternalBrowserGrant } from "../browser/service.ts";
 import { type Reelix, ReelixError, type ThinkingLevel, askableSecret, channelMayApprove, channelOfThread, checkMcpRun, errorMessage, formatModelSpec, getPath, getTitle, json, liveClient, markOutside, mcpActor, newId, nowIso, originatedBy, overCap, parseModelSpec, recordSpend, runOperation, sameData, spentToday, toolResultForModel, tr, unmarkOutside, watchApprovals } from "@reelix/core";
 import { ISOLATION, agentCommand, agentHome } from "../isolation.ts";
 import { MAX_IMAGE_BYTES, hasChatAttachment, imageMimeType, readChatAttachment, resolveUploadedFile, saveChatAttachment } from "../media.ts";
@@ -43,6 +44,9 @@ export type ThreadRow = { id: string; name: string; kind: string; session_file: 
 type PendingAsk = { req: AskRequest; entry?: { path: string; value: unknown }; resolve: (v: AskAnswer) => void; reject: (e: unknown) => void };
 
 const WEB_OWNER = "owner:web";
+const IDLE_JOB_UNLOAD_MS = 60_000;
+const IDLE_CHAT_UNLOAD_MS = 10 * 60_000;
+const MAX_IDLE_THREADS = 6;
 const STEP_NOTE_ENTRY = "reelix.step-notes";
 const MEDIA_NOTE = "reelix.chat-media";
 const MEDIA_REPLY = "reelix.chat-media-reply";
@@ -252,7 +256,9 @@ class ThreadRuntime {
 	/** Identifies this session's shell on the local socket. */
 	shellToken?: string;
 	lastText = "";
+	lastActivityAt = Date.now();
 	idleTimer?: NodeJS.Timeout;
+	trimTimer?: NodeJS.Timeout;
 	id: string;
 	kind: SessionKind;
 	actor: string;
@@ -373,13 +379,15 @@ export class AgentHost {
 	runtime?: ModelRuntime;
 	threads = new Map<string, ThreadRuntime>();
 	/** The browser a plugin handed a job's turn, by thread (docs/plugins.md §10.5). */
-	browserGrants = new Map<string, BrowserGrant>();
+	browserGrants = new Map<string, InternalBrowserGrant>();
 	/** All UI events, for subscribers watching every thread (web sidebar, chat channels). */
 	globalListeners = new Set<(e: UiEvent) => void>();
 
 	router: ModelRouter;
 	/** Who is calling on the local socket: this host's sessions and the owner. */
 	tokens = new SocketTokens();
+	private magpieTimer?: NodeJS.Timeout;
+	private eventListeners: ((e: any) => void)[] = [];
 
 	constructor(app: Reelix, opts: HostOptions) {
 		this.app = app;
@@ -392,14 +400,16 @@ export class AgentHost {
 		// The owner switched the assistant's own step lines on or off, or changed a role's model/thinking level: apply at each session's next run.
 		let describes = app.config.chat.describe_steps;
 		let roles = JSON.stringify(app.config.models.roles);
-		app.events.on("event", (e: { type?: string }) => {
+		const onConfig = (e: { type?: string }) => {
 			if (e.type !== "config") return;
 			const nextRoles = JSON.stringify(app.config.models.roles);
 			if (app.config.chat.describe_steps === describes && nextRoles === roles) return;
 			describes = app.config.chat.describe_steps;
 			roles = nextRoles;
 			for (const rt of this.threads.values()) rt.stale = true;
-		});
+		};
+		this.eventListeners.push(onConfig);
+		app.events.on("event", onConfig);
 	}
 
 	async init(): Promise<void> {
@@ -417,21 +427,25 @@ export class AgentHost {
 		];
 		watchApprovals(this.app);
 		// A magpie that starts after Reelix (another container) is found without a restart.
-		setInterval(() => {
+		this.magpieTimer = setInterval(() => {
 			if (this.app.config.magpie.url && !this.router.magpie.ok) void this.router.registerMagpie();
-		}, 5 * 60_000).unref();
-		this.app.events.on("event", (e: any) => {
+		}, 5 * 60_000);
+		this.magpieTimer.unref();
+		const onMagpie = (e: any) => {
 			if (e.type === "magpie.changed") void this.router.registerMagpie();
-		});
+		};
 		// The gateway's address or key changed: list its models again.
 		let seen = `${this.app.config.magpie.url}|${this.app.secrets["magpie.api_key"] ?? ""}|${this.app.secrets["magpie.admin_key"] ? 1 : 0}`;
-		this.app.events.on("event", (e: any) => {
+		const onGateway = (e: any) => {
 			if (e.type !== "config" && e.type !== "action") return;
 			const now = `${this.app.config.magpie.url}|${this.app.secrets["magpie.api_key"] ?? ""}|${this.app.secrets["magpie.admin_key"] ? 1 : 0}`;
 			if (now === seen) return;
 			seen = now;
 			void this.router.registerMagpie();
-		});
+		};
+		this.eventListeners.push(onMagpie, onGateway);
+		this.app.events.on("event", onMagpie);
+		this.app.events.on("event", onGateway);
 	}
 
 	/** The role's first model that pi knows and that has not just failed (docs/models.md). */
@@ -712,6 +726,8 @@ export class AgentHost {
 			this.unload(threadId);
 		}
 		this.threads.set(threadId, rt);
+		this.evictIdleThreads();
+		if (!rt.running && !rt.listeners.size) this.scheduleIdle(rt);
 		// Extensions get `session_start`; a plugin's handler that throws counts against it.
 		await created.bindExtensions({
 			onError: (err: { extensionPath: string; error: string }) => {
@@ -729,10 +745,44 @@ export class AgentHost {
 		if (rt) rt.stale = true;
 	}
 
+	private scheduleIdle(rt: ThreadRuntime): void {
+		rt.lastActivityAt = Date.now();
+		if (rt.idleTimer) clearTimeout(rt.idleTimer);
+		if (rt.trimTimer) clearTimeout(rt.trimTimer);
+		rt.idleTimer = undefined;
+		rt.trimTimer = undefined;
+		if (rt.running) return;
+		rt.trimTimer = setTimeout(() => {
+			if (!rt.running) rt.events = rt.events.filter((e) => e.seq > rt.seq - 1);
+		}, IDLE_JOB_UNLOAD_MS);
+		rt.trimTimer.unref();
+		if (!rt.listeners.size && !rt.pendingAsk) {
+			const delay = rt.kind === "job" || rt.kind === "mcp" ? IDLE_JOB_UNLOAD_MS : IDLE_CHAT_UNLOAD_MS;
+			rt.idleTimer = setTimeout(() => {
+				if (!rt.running && !rt.listeners.size && !rt.pendingAsk) this.unload(rt.id);
+			}, delay);
+			rt.idleTimer.unref();
+		}
+	}
+
+	private evictIdleThreads(): void {
+		if (this.threads.size <= MAX_IDLE_THREADS) return;
+		const idle = [...this.threads.values()]
+			.filter((rt) => !rt.running && !rt.listeners.size && !rt.pendingAsk)
+			.sort((a, b) => a.lastActivityAt - b.lastActivityAt);
+		let toDrop = this.threads.size - MAX_IDLE_THREADS;
+		for (const rt of idle) {
+			if (toDrop <= 0) break;
+			this.unload(rt.id);
+			toDrop--;
+		}
+	}
+
 	unload(threadId: string): void {
 		const rt = this.threads.get(threadId);
 		if (!rt || rt.running) return;
 		if (rt.idleTimer) clearTimeout(rt.idleTimer);
+		if (rt.trimTimer) clearTimeout(rt.trimTimer);
 		rt.session?.dispose();
 		if (rt.shellToken) this.tokens.revoke(rt.shellToken);
 		this.threads.delete(threadId);
@@ -950,7 +1000,11 @@ export class AgentHost {
 		rt.runId = runId;
 		rt.parkedOn = undefined;
 		rt.lastText = "";
+		rt.lastActivityAt = Date.now();
 		if (rt.idleTimer) clearTimeout(rt.idleTimer);
+		if (rt.trimTimer) clearTimeout(rt.trimTimer);
+		rt.idleTimer = undefined;
+		rt.trimTimer = undefined;
 		this.app.db.prepare("INSERT INTO runs (id, thread_id, state, prompt, started_at) VALUES (?, ?, 'running', ?, ?)").run(runId, rt.id, text.slice(0, 2000), nowIso());
 		this.push(rt, { type: "run_start", runId });
 		this.push(rt, { type: "user_message", text, from: opts.from, images: opts.images?.length ?? 0, ...opts.media });
@@ -1018,12 +1072,8 @@ export class AgentHost {
 		}
 		rt.restoreModel?.();
 		rt.restoreModel = undefined;
-		// Bound the buffer: after the run, the page is rebuilt from the saved conversation.
-		rt.idleTimer = setTimeout(() => {
-			if (!rt.running) rt.events = rt.events.filter((e) => e.seq > rt.seq - 1);
-			if (!rt.running && !rt.listeners.size && (rt.kind === "job" || rt.kind === "mcp")) this.unload(rt.id);
-		}, 60_000);
-		rt.idleTimer.unref();
+		// Bound the buffer and unload idle sessions so V8/pi memory stays bounded.
+		this.scheduleIdle(rt);
 	}
 
 	private runWaiters = new Map<string, ((r: RunOutcome) => void)[]>();
@@ -1122,7 +1172,19 @@ export class AgentHost {
 		const rt = this.threads.get(threadId);
 		if (!rt) return { backlog: [], unsubscribe: () => {}, seq: 0 };
 		rt.listeners.add(listener);
-		return { backlog: rt.events.filter((e) => e.seq > after), unsubscribe: () => rt.listeners.delete(listener), seq: rt.seq };
+		if (rt.idleTimer) {
+			clearTimeout(rt.idleTimer);
+			rt.idleTimer = undefined;
+		}
+		rt.lastActivityAt = Date.now();
+		return {
+			backlog: rt.events.filter((e) => e.seq > after),
+			unsubscribe: () => {
+				rt.listeners.delete(listener);
+				if (!rt.listeners.size && !rt.running) this.scheduleIdle(rt);
+			},
+			seq: rt.seq,
+		};
 	}
 
 	private onSessionEvent(rt: ThreadRuntime, ev: any): void {
@@ -1226,8 +1288,13 @@ export class AgentHost {
 	}
 
 	dispose(): void {
+		clearInterval(this.magpieTimer);
+		this.magpieTimer = undefined;
+		for (const listener of this.eventListeners.splice(0)) this.app.events.off("event", listener);
 		for (const id of [...this.threads.keys()]) {
 			const rt = this.threads.get(id)!;
+			if (rt.idleTimer) clearTimeout(rt.idleTimer);
+			if (rt.trimTimer) clearTimeout(rt.trimTimer);
 			rt.session?.dispose();
 		}
 		this.threads.clear();

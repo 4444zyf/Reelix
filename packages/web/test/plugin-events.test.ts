@@ -12,7 +12,7 @@ test("the app stream refreshes mounted plugin screens after reconnect", () => {
 	const source = readFileSync(new URL("../src/lib/events.tsx", import.meta.url), "utf8");
 	const code = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 });
 	const imports = {
-		react: { useRef: (current: boolean) => ({ current }) },
+		react: { useRef: (current: boolean) => ({ current }), useCallback: <T>(fn: T) => fn, useEffect: () => {} },
 		"@tanstack/react-query": { useQueryClient: () => ({
 			invalidateQueries: ({ queryKey }: { queryKey?: string[] }) => { if (queryKey?.[0]) invalidated.push(queryKey[0]); },
 		}) },

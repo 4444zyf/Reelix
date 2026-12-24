@@ -240,12 +240,100 @@ export type AgentSessionInfo = {
 
 /**
  * A browser profile and secrets a plugin handed one background turn: the turn's browser tools work in that profile,
- * and may type those secrets, each only into a page on its origin. `secret` gives the value to the tool, never to the model.
+ * and may type those secrets by name, each only into a page on its origin.
  */
-export type BrowserGrant = { plugin: string; profile: string; secrets: string[]; secret(name: string): { value: string; origin: string } | undefined };
+export type BrowserGrant = { plugin: string; profile: string; secrets: string[] };
 
 /** A page action as a plugin gives it: a `fill` may name one of the plugin's own secrets instead of a value; then `origin` is required. */
 export type PluginBrowserAction = BrowserAction | { do: "fill"; target: BrowserTarget; secret: string; origin: string };
+
+export type HandoffMode = "builtin" | "external";
+export type HandoffViewport = "auto" | "desktop" | "mobile";
+
+export type BuiltinCompletionRule =
+	| { kind: "url_match"; prefix?: string; regex?: string; captureUrl?: boolean }
+	| { kind: "cookie_present"; origin: string; names: string[] }
+	| { kind: "dom_absent"; selector: string }
+	| { kind: "signal" };
+
+export type PluginBuiltinHandoffSpec = {
+	url: string;
+	profile?: string;
+	viewport?: HandoffViewport;
+	completion?: BuiltinCompletionRule[];
+	completionMatch?: "any" | "all";
+	allowManualConfirm?: boolean;
+};
+
+export type ExternalCallbackSpec =
+	| {
+		kind: "manual_input";
+		label: string;
+		placeholder?: string;
+		secret?: boolean;
+		hint?: "redirect_url" | "code" | "token" | "cookie" | "text";
+	}
+	| {
+		kind: "device_code";
+		userCode: string;
+		verificationUri: string;
+		expiresInSeconds?: number;
+	}
+	| {
+		kind: "http_callback";
+		callbackId: string;
+		callbackUrl: string;
+		loopback?: boolean;
+	}
+	| { kind: "confirm"; label?: string };
+
+export type ExternalHandoffSpec = {
+	url: string;
+	instructions?: string;
+	callbacks: ExternalCallbackSpec[];
+};
+
+export type PluginBrowserHandoffRequest = (
+	| { builtin: PluginBuiltinHandoffSpec; external?: ExternalHandoffSpec }
+	| { builtin?: PluginBuiltinHandoffSpec; external: ExternalHandoffSpec }
+) & {
+	title: string;
+	description?: string;
+	dedupeKey?: string;
+	presentation: "foreground" | "background";
+	ttlSeconds?: number;
+	inbox?: { urgent?: boolean; image?: Uint8Array; threadId?: string; jobRunId?: string };
+	transferPage?: string;
+};
+
+export type PreparedCallback = {
+	callbackId: string;
+	callbackUrl: string;
+	expiresAt: string;
+};
+
+export type HandoffResult =
+	| {
+		status: "completed";
+		mode: HandoffMode;
+		input?: string;
+		callbackParams?: Record<string, string>;
+		finalUrl?: string;
+	}
+	| { status: "retryable_error"; error: string }
+	| { status: "cancelled" | "expired" }
+	| { status: "failed"; error: string };
+
+export type HandoffWaitResult =
+	| {
+		status: "candidate";
+		attemptGen: number;
+		mode: HandoffMode;
+		input?: string;
+		callbackParams?: Record<string, string>;
+		finalUrl?: string;
+	}
+	| Exclude<HandoffResult, { status: "retryable_error" }>;
 
 /** A raw pi extension: called once for every agent session, with pi's extension API (from `@earendil-works/pi-coding-agent`). */
 export type PiExtension = (pi: ExtensionAPI, session: AgentSessionInfo) => void;
@@ -585,15 +673,29 @@ export type PluginContext = {
 		close(page: string): Promise<void>;
 		/** Delete this plugin’s saved browser profile. */
 		removeProfile(profile: string): Promise<void>;
+		/** Reserve a single-use callback URL bound to this plugin and one handoff attempt. */
+		prepareCallback(options?: { ttlSeconds?: number }): Promise<PreparedCallback>;
+		/** Start a declarative built-in / external browser handoff without blocking the caller. */
+		handoffStart(request: PluginBrowserHandoffRequest): Promise<{ handoffId: string; inboxId?: string; expiresAt: string }>;
+		/** Wait for the next verification candidate or terminal outcome of a handoff. */
+		handoffWait(handoffId: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<HandoffWaitResult>;
+		/** Accept a candidate returned by `handoffWait` and mark the handoff completed. */
+		handoffComplete(handoffId: string, attemptGen: number): Promise<void>;
+		/** Reject a candidate so the user can retry in the current attempt. */
+		handoffReject(handoffId: string, attemptGen: number, error: string): Promise<void>;
+		/** Fail a candidate permanently and close the handoff. */
+		handoffFail(handoffId: string, attemptGen: number, error: string): Promise<void>;
+		/** Convenience wrapper around `handoffStart` + `handoffWait` returning only the terminal outcome. */
+		handoff(request: PluginBrowserHandoffRequest, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<HandoffResult>;
 	};
 	/**
 	 * Needs `uses.inbox`. `key` keeps one open item per key (a question replaces the open one). Too many in an hour are
 	 * dropped: `added` is false. `ask` makes it a question only the owner answers (`text`, or `choice` from `options`);
 	 * `image` is a PNG shown with it; `urgent` sends it to the owner's devices (a question always goes). Read the answer
-	 * with `ctx.reelix.read.answer(id)`.
+	 * with `ctx.reelix.read.answer(id)`. `holdBrowserPage` keeps a page this plugin opened until the question settles or the lease expires.
 	 */
 	inbox: {
-		add(item: { title: string; body?: string; key?: string; ask?: "text" | "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean }): Promise<{ added: boolean; id?: string }>;
+		add(item: { title: string; body?: string; key?: string; ask?: "text" | "choice"; options?: string[]; image?: Uint8Array; urgent?: boolean; holdBrowserPage?: string }): Promise<{ added: boolean; id?: string }>;
 		/** Whether a run of this plugin's own jobs has an open Inbox question. */
 		jobHasOpenQuestion(jobRunId: string): Promise<boolean>;
 		/** The owner pressed a button on a notice in this plugin's chat app. Only the sender paired with one of its channels counts. */

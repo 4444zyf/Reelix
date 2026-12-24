@@ -75,5 +75,11 @@
 		"editLogin": "编辑登录信息",
 		"openQuestion": "打开问题",
 		"notStarted": "无法开始访问"
+	},
+	"browserLogin": {
+		"action": "在浏览器中登录",
+		"started": "已为 {{site}} 打开浏览器登录",
+		"failed": "无法启动浏览器登录",
+		"unsupported": "该站点软件暂不支持自动校验登录状态。"
 	}
 }
