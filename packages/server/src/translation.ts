@@ -15,6 +15,7 @@ const BACKOFF_MAX_MS = 60 * 60_000;
  */
 export function startTranslation({ app, host, jobs }: { app: Reelix; host: AgentHost; jobs: JobRunner }): void {
 	jobs.unmetered.add("translate");
+	jobs.kindMaxActive.set("translate", 1);
 	const titleOf = (t: TranslationRow) => tr(app, "translate.jobTitle", { name: (t.title_id && getTitle(app, t.title_id)?.name) || t.title_id || "video", target: t.target });
 	const enqueue = (id: string) => {
 		const t = getTranslation(app, id);

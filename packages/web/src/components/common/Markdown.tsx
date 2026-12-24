@@ -1,20 +1,14 @@
-import { memo } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Suspense, lazy, memo } from "react";
 import { cn } from "../../lib/utils";
 
-/** The agent's markdown. Raw HTML is not rendered. */
+const MarkdownBody = lazy(() => import("./MarkdownBody"));
+
+/** The agent's markdown. Raw HTML is not rendered. Lazy-loaded to keep remark/micromark off the initial bundle. */
 export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
+	const classes = cn("md text-sm", className);
 	return (
-		<div className={cn("md text-sm", className)}>
-			<ReactMarkdown
-				remarkPlugins={[remarkGfm]}
-				components={{
-					a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
-				}}
-			>
-				{text}
-			</ReactMarkdown>
-		</div>
+		<Suspense fallback={<div className={cn(classes, "whitespace-pre-wrap")}>{text}</div>}>
+			<MarkdownBody text={text} className={classes} />
+		</Suspense>
 	);
 });

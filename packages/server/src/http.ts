@@ -1,8 +1,47 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+import { brotliCompress as brotliCb, constants as zlibConstants, gzip as gzipCb } from "node:zlib";
+
+const brotliCompress = promisify(brotliCb);
+const gzipCompress = promisify(gzipCb);
+
+const SSE_MAX_QUEUE = 500;
+const SSE_MAX_BYTES = 4 * 1024 * 1024;
+const STATIC_CACHE_MAX_ENTRIES = 64;
+const STATIC_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const COMPRESSIBLE_EXTS = new Set([".js", ".mjs", ".css", ".html", ".json", ".svg", ".txt", ".xml", ".webmanifest"]);
+const compressedCache = new Map<string, Buffer>();
+let compressedCacheBytes = 0;
+
+function pickEncoding(header: string | undefined): "br" | "gzip" | undefined {
+	if (!header) return undefined;
+	if (/\bbr\b/i.test(header)) return "br";
+	if (/\bgzip\b/i.test(header)) return "gzip";
+	return undefined;
+}
+
+function cacheCompressed(key: string, buf: Buffer): void {
+	if (buf.length > 4 * 1024 * 1024) return;
+	const prev = compressedCache.get(key);
+	if (prev) {
+		compressedCacheBytes = Math.max(0, compressedCacheBytes - prev.length);
+		compressedCache.delete(key);
+	}
+	compressedCache.set(key, buf);
+	compressedCacheBytes += buf.length;
+	while (compressedCache.size > STATIC_CACHE_MAX_ENTRIES || compressedCacheBytes > STATIC_CACHE_MAX_BYTES) {
+		const oldest = compressedCache.keys().next().value;
+		if (oldest === undefined) break;
+		const old = compressedCache.get(oldest);
+		compressedCache.delete(oldest);
+		if (old) compressedCacheBytes = Math.max(0, compressedCacheBytes - old.length);
+	}
+}
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
@@ -80,7 +119,7 @@ async function bodyUpTo(req: Request, limit: number): Promise<Uint8Array | undef
 		}
 		chunks.push(next.value);
 	}
-	return new Uint8Array(Buffer.concat(chunks));
+	return Buffer.concat(chunks, size);
 }
 
 /** Routes shared by the web UI and the local socket. */
@@ -356,74 +395,116 @@ export function webApp(d: ServerDeps): Hono {
 		const after = Number(c.req.query("after") ?? c.req.header("last-event-id") ?? 0);
 		return streamSSE(c, async (stream) => {
 			await host.load(id).catch(() => undefined);
-			const queue: any[] = [];
+			const queue: string[] = [];
+			let queuedBytes = 0;
+			let overflowed = false;
 			let wake: (() => void) | undefined;
-			const { backlog, unsubscribe } = host.subscribe(id, after, (e) => {
-				queue.push(e);
+			const enqueue = (e: any) => {
+				if (overflowed || stream.aborted) return;
+				const data = JSON.stringify(e);
+				const payloadBytes = Buffer.byteLength(data);
+				if (queue.length >= SSE_MAX_QUEUE || queuedBytes + payloadBytes > SSE_MAX_BYTES) {
+					overflowed = true;
+					queue.length = 0;
+					queuedBytes = 0;
+					wake?.();
+					return;
+				}
+				queue.push(`${e.seq}\n${data}`);
+				queuedBytes += payloadBytes;
 				wake?.();
-			});
-			queue.push(...backlog);
+			};
+			const { backlog, unsubscribe } = host.subscribe(id, after, enqueue);
+			for (const e of backlog) enqueue(e);
 			stream.onAbort(() => {
 				unsubscribe();
 				wake?.();
 			});
-			while (!stream.aborted) {
-				while (queue.length) {
-					const e = queue.shift();
-					await stream.writeSSE({ id: String(e.seq), event: "ui", data: JSON.stringify(e) });
+			try {
+				while (!stream.aborted && !overflowed) {
+					while (queue.length && !stream.aborted && !overflowed) {
+						const entry = queue.shift()!;
+						const nl = entry.indexOf("\n");
+						const data = entry.slice(nl + 1);
+						queuedBytes = Math.max(0, queuedBytes - Buffer.byteLength(data));
+						await stream.writeSSE({ id: entry.slice(0, nl), event: "ui", data });
+					}
+					if (stream.aborted || overflowed) break;
+					await new Promise<void>((r) => {
+						const ping = setTimeout(() => {
+							wake = undefined;
+							r();
+						}, 15_000);
+						wake = () => {
+							clearTimeout(ping);
+							wake = undefined;
+							r();
+						};
+					});
+					if (!queue.length && !stream.aborted && !overflowed) await stream.writeSSE({ event: "ping", data: "" });
 				}
-				await new Promise<void>((r) => {
-					const ping = setTimeout(() => {
-						wake = undefined;
-						r();
-					}, 15_000);
-					wake = () => {
-						clearTimeout(ping);
-						wake = undefined;
-						r();
-					};
-				});
-				if (!queue.length && !stream.aborted) await stream.writeSSE({ event: "ping", data: "" });
+			} finally {
+				unsubscribe();
 			}
-			unsubscribe();
 		});
 	});
 
 	/** App-wide events: downloads, inbox, actions, thread activity. */
 	api.get("/api/events", (c) =>
 		streamSSE(c, async (stream) => {
-			const queue: any[] = [];
+			const queue: string[] = [];
+			let queuedBytes = 0;
+			let overflowed = false;
 			let wake: (() => void) | undefined;
-			const onApp = (e: any) => {
-				queue.push({ ...e, item: undefined });
+			const enqueue = (event: unknown) => {
+				if (overflowed || stream.aborted) return;
+				const data = JSON.stringify(event);
+				const payloadBytes = Buffer.byteLength(data);
+				if (queue.length >= SSE_MAX_QUEUE || queuedBytes + payloadBytes > SSE_MAX_BYTES) {
+					overflowed = true;
+					queue.length = 0;
+					queuedBytes = 0;
+					wake?.();
+					return;
+				}
+				queue.push(data);
+				queuedBytes += payloadBytes;
 				wake?.();
 			};
+			const onApp = (e: any) => enqueue({ ...e, item: undefined });
 			const onUi = (e: any) => {
 				if (e.type === "run_start" || e.type === "run_end" || e.type === "ask") {
-					queue.push({ type: "thread", threadId: e.threadId, event: e.type });
-					wake?.();
+					enqueue({ type: "thread", threadId: e.threadId, event: e.type });
 				}
 			};
 			app.events.on("event", onApp);
 			host.globalListeners.add(onUi);
 			stream.onAbort(() => wake?.());
-			while (!stream.aborted) {
-				while (queue.length) await stream.writeSSE({ event: "app", data: JSON.stringify(queue.shift()) });
-				await new Promise<void>((r) => {
-					const ping = setTimeout(() => {
-						wake = undefined;
-						r();
-					}, 15_000);
-					wake = () => {
-						clearTimeout(ping);
-						wake = undefined;
-						r();
-					};
-				});
-				if (!queue.length && !stream.aborted) await stream.writeSSE({ event: "ping", data: "" });
+			try {
+				while (!stream.aborted && !overflowed) {
+					while (queue.length && !stream.aborted && !overflowed) {
+						const data = queue.shift()!;
+						queuedBytes = Math.max(0, queuedBytes - Buffer.byteLength(data));
+						await stream.writeSSE({ event: "app", data });
+					}
+					if (stream.aborted || overflowed) break;
+					await new Promise<void>((r) => {
+						const ping = setTimeout(() => {
+							wake = undefined;
+							r();
+						}, 15_000);
+						wake = () => {
+							clearTimeout(ping);
+							wake = undefined;
+							r();
+						};
+					});
+					if (!queue.length && !stream.aborted && !overflowed) await stream.writeSSE({ event: "ping", data: "" });
+				}
+			} finally {
+				app.events.off("event", onApp);
+				host.globalListeners.delete(onUi);
 			}
-			app.events.off("event", onApp);
-			host.globalListeners.delete(onUi);
 		}),
 	);
 
@@ -652,18 +733,45 @@ export function webApp(d: ServerDeps): Hono {
 
 	// ---------------------------------------------------------------- the web UI (static)
 	const webDir = d.webDir;
-	api.get("*", (c) => {
+	api.get("*", async (c) => {
 		if (!webDir || !existsSync(webDir)) return c.html("<!doctype html><title>Reelix</title><p>Reelix is running. The web UI is not built yet: <code>npm run web:build</code>.</p>");
-		let p = resolve(webDir, "." + decodeURIComponent(new URL(c.req.url).pathname));
-		if (!p.startsWith(resolve(webDir))) return c.text("no", 400);
-		if (!existsSync(p) || statSync(p).isDirectory()) p = join(webDir, "index.html"); // client-side routes
+		const root = resolve(webDir);
+		let p = resolve(root, "." + decodeURIComponent(new URL(c.req.url).pathname));
+		if (!p.startsWith(root)) return c.text("no", 400);
+		let st = await stat(p).catch(() => undefined);
+		if (!st || st.isDirectory()) {
+			p = join(root, "index.html"); // client-side routes
+			st = await stat(p).catch(() => undefined);
+			if (!st) return c.text("not found", 404);
+		}
 		const ext = extname(p);
-		if (p.includes("/_astro/")) c.header("cache-control", "public, max-age=31536000, immutable");
+		const isImmutable = p.includes("/_astro/");
+		if (isImmutable) c.header("cache-control", "public, max-age=31536000, immutable");
 		else if (p.endsWith("/sw.js") || ext === ".webmanifest") c.header("cache-control", "no-cache"); // an installed app must see updates
-		const etag = `"${createHash("sha1").update(statSync(p).mtimeMs + p).digest("hex").slice(0, 16)}"`;
+		const compressible = COMPRESSIBLE_EXTS.has(ext) && st.size >= 1024;
+		const encoding = compressible ? pickEncoding(c.req.header("accept-encoding")) : undefined;
+		if (compressible) c.header("vary", "accept-encoding");
+		const etag = `"${createHash("sha1").update(`${st.mtimeMs}:${st.size}:${p}:${encoding ?? "raw"}`).digest("hex").slice(0, 16)}"`;
 		if (c.req.header("if-none-match") === etag) return c.body(null, 304);
 		c.header("etag", etag);
-		return c.body(readFileSync(p), 200, { "content-type": MIME[ext] ?? "application/octet-stream" });
+		const contentType = MIME[ext] ?? "application/octet-stream";
+		if (!encoding) {
+			const raw = await readFile(p);
+			return c.body(new Uint8Array(raw), 200, { "content-type": contentType });
+		}
+		const cacheKey = `${encoding}:${p}:${st.mtimeMs}`;
+		let body = isImmutable ? compressedCache.get(cacheKey) : undefined;
+		if (body) {
+			compressedCache.delete(cacheKey);
+			compressedCache.set(cacheKey, body);
+		} else {
+			const raw = await readFile(p);
+			body = encoding === "br"
+				? await brotliCompress(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+				: await gzipCompress(raw, { level: 6 });
+			if (isImmutable) cacheCompressed(cacheKey, body);
+		}
+		return c.body(new Uint8Array(body), 200, { "content-type": contentType, "content-encoding": encoding });
 	});
 	return api;
 }
