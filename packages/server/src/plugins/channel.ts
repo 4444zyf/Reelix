@@ -18,9 +18,23 @@ import { OperationError, OutcomeError, isOperationError, isOutcome, isOutcomeErr
 /** A message on the wire: its length in 4 bytes, then the message by structured clone (`v8.serialize`). */
 export function frame(message: unknown): Buffer {
 	const body = serialize(message);
-	const head = Buffer.alloc(4);
+	const head = Buffer.allocUnsafe(4);
 	head.writeUInt32BE(body.length);
 	return Buffer.concat([head, body]);
+}
+
+/** Write length header and serialized payload separately inside cork/uncork to avoid copying large frames. */
+export function writeFrame(stream: { write(b: Buffer): unknown; cork?: () => void; uncork?: () => void }, message: unknown): void {
+	const body = serialize(message);
+	const head = Buffer.allocUnsafe(4);
+	head.writeUInt32BE(body.length);
+	stream.cork?.();
+	try {
+		stream.write(head);
+		stream.write(body);
+	} finally {
+		stream.uncork?.();
+	}
 }
 
 /** The messages in a stream of frames. A frame announced larger than `limit` bytes is refused before it is read. */
@@ -36,23 +50,34 @@ export class FrameReader {
 	}
 
 	push(chunk: Uint8Array): unknown[] {
-		this.buffered.push(Buffer.from(chunk));
-		this.size += chunk.length;
+		const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+		this.buffered.push(buf);
+		this.size += buf.length;
 		const out: unknown[] = [];
 		for (;;) {
 			if (this.length === undefined) {
 				if (this.size < 4) return out;
-				if (this.buffered[0]!.length < 4) this.buffered = [Buffer.concat(this.buffered)];
+				if (this.buffered[0]!.length < 4) this.buffered = [Buffer.concat(this.buffered, this.size)];
 				this.length = this.buffered[0]!.readUInt32BE(0);
 				if (this.length > this.limit) throw new Error(`it sent a message of ${this.length} bytes, more than the limit of ${this.limit}`);
 			}
-			if (this.size < 4 + this.length) return out;
-			const all = Buffer.concat(this.buffered);
-			out.push(deserialize(all.subarray(4, 4 + this.length)));
-			const rest = all.subarray(4 + this.length);
-			this.buffered = rest.length ? [rest] : [];
-			this.size = rest.length;
+			const frameBytes = 4 + this.length;
+			if (this.size < frameBytes) return out;
+			let body: Buffer;
+			const first = this.buffered[0]!;
+			if (first.length >= frameBytes) {
+				body = first.subarray(4, frameBytes);
+				if (first.length > frameBytes) this.buffered[0] = first.subarray(frameBytes);
+				else this.buffered.shift();
+			} else {
+				const all = Buffer.concat(this.buffered, this.size);
+				body = all.subarray(4, frameBytes);
+				const rest = all.subarray(frameBytes);
+				this.buffered = rest.length ? [rest] : [];
+			}
+			this.size -= frameBytes;
 			this.length = undefined;
+			out.push(deserialize(body));
 		}
 	}
 }

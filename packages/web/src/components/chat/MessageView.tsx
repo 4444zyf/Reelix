@@ -1,5 +1,5 @@
 import { AlertTriangle, Bot, FileText, Image as ImageIcon, Info, Send as SendIcon, Volume2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatItem } from "../../lib/chat";
 import { replyCards } from "../../lib/reply-cards";
@@ -119,7 +119,7 @@ function UserMessageBubble({ item }: { item: Extract<ChatItem, { role: "user" }>
 	);
 }
 
-export function MessageView({ item, threadId, live, readOnly }: { item: ChatItem; threadId: string; live: boolean; readOnly?: boolean }) {
+export const MessageView = memo(function MessageView({ item, threadId, live, readOnly }: { item: ChatItem; threadId: string; live: boolean; readOnly?: boolean }) {
 	const { t } = useTranslation("chat");
 	switch (item.role) {
 		case "user":
@@ -171,4 +171,4 @@ export function MessageView({ item, threadId, live, readOnly }: { item: ChatItem
 			);
 		}
 	}
-}
+});

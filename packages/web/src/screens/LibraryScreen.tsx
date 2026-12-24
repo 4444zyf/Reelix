@@ -118,12 +118,13 @@ export function LibraryScreen() {
 	const titles = useMemo(() => {
 		const needle = q.trim().toLowerCase();
 		const inLibrary: Item[] = data?.titles ?? [];
+		const inLibraryIds = new Set(inLibrary.map((t) => t.id));
 		// Following is built from the follows, so a followed show with nothing filed yet is on it too.
 		const pool: Item[] =
 			cls === "following"
 				? [
 						...inLibrary.filter((t) => followed.has(t.id)),
-						...[...new Map(active.filter((f) => !inLibrary.some((t) => t.id === f.title_id)).map((f) => [f.title_id, { ...f.title, file_count: 0 }])).values()],
+						...[...new Map(active.filter((f) => !inLibraryIds.has(f.title_id)).map((f) => [f.title_id, { ...f.title, file_count: 0 }])).values()],
 					]
 				: inLibrary.filter((t) => cls === "all" || t.media_class === cls);
 		return pool.filter((t) => !needle || [t.name, t.original_name, ...(t.names ?? [])].some((n) => n?.toLowerCase().includes(needle)));

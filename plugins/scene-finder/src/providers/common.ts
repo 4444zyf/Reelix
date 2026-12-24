@@ -28,7 +28,7 @@ export function buildMultipart(fields: Record<string, string>, file?: MultipartF
 	}
 	chunks.push(Buffer.from(`--${boundary}--\r\n`));
 	return {
-		body: new Uint8Array(Buffer.concat(chunks)),
+		body: Buffer.concat(chunks),
 		type: `multipart/form-data; boundary=${boundary}`,
 	};
 }

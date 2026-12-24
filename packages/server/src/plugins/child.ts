@@ -68,7 +68,7 @@ registerHooks({
 	},
 });
 
-const { Channel, FrameReader, frame } = await import("./channel.ts");
+const { Channel, FrameReader, writeFrame } = await import("./channel.ts");
 const { loadPlugin, prepareLoader, releaseLoader } = await import("./loader.ts");
 const { messageFrom } = await import("../../../core/src/messages.ts");
 // When falling back to jiti, load its TypeScript compiler now while every module may load.
@@ -135,7 +135,7 @@ function context(calls: string[]): PluginContext {
 const wire = new Socket({ fd: 3, readable: true, writable: true });
 for (const name of ["_getActiveHandles", "_getActiveRequests"]) Reflect.deleteProperty(process, name);
 const channel = new Channel({
-	send: (m) => void wire.write(frame(m)),
+	send: (m) => writeFrame(wire, m),
 	coded: (e) => (e as { name?: unknown } | null)?.name === "ReelixError",
 	revive: (w) => Object.assign(new Error(w.message), { name: "ReelixError", code: w.code, data: w.data }),
 	exports: {

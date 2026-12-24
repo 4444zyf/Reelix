@@ -5,6 +5,7 @@ import { ReelixError, errorMessage } from "./util.ts";
 
 export const USER_AGENT = "Reelix/0.1 (self-hosted media assistant; https://github.com/4444zyf/Reelix)";
 
+const MAX_PROXY_AGENTS = 16;
 const agents = new Map<string, Dispatcher>();
 
 /** The proxy for a named outside service, per §10: per-service override, else the default if listed in use_for. */
@@ -30,12 +31,22 @@ export function proxiedFetch(proxy: string): typeof fetch {
 
 function dispatcher(proxy: string | undefined): Dispatcher | undefined {
 	if (!proxy) return undefined;
-	let a = agents.get(proxy);
-	if (!a) {
-		a = new ProxyAgent(proxy);
-		agents.set(proxy, a);
+	const existing = agents.get(proxy);
+	if (existing) {
+		agents.delete(proxy);
+		agents.set(proxy, existing);
+		return existing;
 	}
-	return a;
+	const created = new ProxyAgent(proxy);
+	agents.set(proxy, created);
+	while (agents.size > MAX_PROXY_AGENTS) {
+		const oldest = agents.keys().next().value;
+		if (oldest === undefined) break;
+		const old = agents.get(oldest);
+		agents.delete(oldest);
+		void old?.close().catch(() => undefined);
+	}
+	return created;
 }
 
 /**

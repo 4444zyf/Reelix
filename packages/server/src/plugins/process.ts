@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PluginContext, PluginDefinition } from "@reelix/plugin";
 import { type Catalog, type Language, ReelixError, unattributed } from "@reelix/core";
 import { ISOLATION, pluginCommand, pluginFolderAccess } from "../isolation.ts";
-import { Channel, FrameReader, frame } from "./channel.ts";
+import { Channel, FrameReader, writeFrame } from "./channel.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "../..");
@@ -188,7 +188,7 @@ export async function startProcess(o: ProcessOptions): Promise<PluginProcess> {
 	const channel = new Channel({
 		send: (m) => {
 			if (!open) throw new ReelixError("plugin_process_gone", `the process of ${o.id} has ended`);
-			pipe.write(frame(m));
+			writeFrame(pipe, m);
 		},
 		coded: (e) => e instanceof ReelixError,
 		// The process keeps Reelix running only while Reelix waits for it.

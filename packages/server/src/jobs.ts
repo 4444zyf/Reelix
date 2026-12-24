@@ -64,7 +64,10 @@ export class JobRunner {
 	private active = new Set<string>();
 	/** Job kinds that do not count against the two agent slots. */
 	unmetered = new Set<string>();
+	/** Per-kind active concurrency cap so backlogs stay queued in SQLite instead of accumulating promises/timers. */
+	kindMaxActive = new Map<string, number>();
 	private activeUnmetered = new Set<string>();
+	private activeByKind = new Map<string, number>();
 	private ticking = false;
 
 	constructor(app: Reelix, host: AgentHost) {
@@ -185,6 +188,7 @@ export class JobRunner {
 			}
 			const now = nowIso();
 			let projectedAgentRuns = [...this.active].filter((id) => !this.activeUnmetered.has(id)).length;
+			const projectedByKind = new Map(this.activeByKind);
 			const selectedIds: string[] = [];
 			for (let offset = 0; selectedIds.length < STARTED_AT_ONCE; offset += 64) {
 				const page = this.app.db.prepare("SELECT id, kind FROM job_runs WHERE state = 'queued' AND (lease_until IS NULL OR lease_until <= ?) ORDER BY created_at LIMIT 64 OFFSET ?").all(now, offset) as { id: string; kind: string }[];
@@ -192,9 +196,12 @@ export class JobRunner {
 				for (const q of page) {
 					if (selectedIds.length >= STARTED_AT_ONCE) break;
 					if (this.waitsForPlugin(q.kind) || this.active.has(q.id)) continue;
+					const kindCap = this.kindMaxActive.get(q.kind);
+					if (kindCap !== undefined && (projectedByKind.get(q.kind) ?? 0) >= kindCap) continue;
 					// Long direct-model jobs (translation) queue among themselves and do not hold an agent slot.
 					if (!this.unmetered.has(q.kind) && projectedAgentRuns >= MAX_AGENT_RUNS) continue;
 					selectedIds.push(q.id);
+					projectedByKind.set(q.kind, (projectedByKind.get(q.kind) ?? 0) + 1);
 					if (!this.unmetered.has(q.kind)) projectedAgentRuns++;
 				}
 				if (page.length < 64) break;
@@ -214,9 +221,18 @@ export class JobRunner {
 		return Number(res.changes) === 1;
 	}
 
+	private releaseActive(r: JobRun): void {
+		this.active.delete(r.id);
+		this.activeUnmetered.delete(r.id);
+		const left = (this.activeByKind.get(r.kind) ?? 1) - 1;
+		if (left > 0) this.activeByKind.set(r.kind, left);
+		else this.activeByKind.delete(r.kind);
+	}
+
 	private async execute(r: JobRun, resumeText?: string): Promise<void> {
 		if (!resumeText && !this.claim(r)) return;
 		this.active.add(r.id);
+		this.activeByKind.set(r.kind, (this.activeByKind.get(r.kind) ?? 0) + 1);
 		if (this.unmetered.has(r.kind)) this.activeUnmetered.add(r.id);
 		this.app.emit({ type: "job", id: r.id, state: "running", kind: r.kind });
 		const handler = this.handlers.get(r.kind);
@@ -243,23 +259,20 @@ export class JobRunner {
 					addInbox(this.app, { kind: "notice", title: tr(this.app, "jobs.capTitle"), body: tr(this.app, "jobs.capBody", { limit: capText(this.app) }), dedupeKey: `cap:${spendDay()}` });
 				}
 				clearInterval(renew);
-				this.active.delete(r.id);
-				this.activeUnmetered.delete(r.id);
+				this.releaseActive(r);
 				return;
 			}
 			if (e instanceof Postpone) {
 				const changed = this.app.db.prepare("UPDATE job_runs SET state = 'queued', lease_until = ?, attempts = attempts - 1, summary = ? WHERE id = ? AND state = 'running'").run(e.until.toISOString(), this.app.redact(e.message).slice(0, 4000), r.id);
 				clearInterval(renew);
-				this.active.delete(r.id);
-				this.activeUnmetered.delete(r.id);
+				this.releaseActive(r);
 				if (changed.changes) this.app.emit({ type: "job", id: r.id, state: "queued", kind: r.kind });
 				return;
 			}
 			result = { state: "failed", summary: errorMessage(e) };
 		}
 		clearInterval(renew);
-		this.active.delete(r.id);
-		this.activeUnmetered.delete(r.id);
+		this.releaseActive(r);
 		const changed = this.app.db.prepare("UPDATE job_runs SET state = ?, summary = ?, lease_until = NULL, finished_at = CASE WHEN ? = 'parked' THEN NULL ELSE ? END WHERE id = ? AND state = 'running'").run(result.state, this.app.redact(result.summary).slice(0, 4000), result.state, nowIso(), r.id);
 		if (changed.changes) this.app.emit({ type: "job", id: r.id, state: result.state, kind: r.kind });
 		setImmediate(() => void this.tick());

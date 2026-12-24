@@ -62,7 +62,10 @@ type Action =
 	| { type: "local"; id: string; item: ChatItem }
 	| { type: "dropLocal"; id: string; localId: string }
 	| { type: "patch"; id: string; patch: Partial<ThreadState> }
-	| { type: "started"; id: string; runId: string };
+	| { type: "started"; id: string; runId: string }
+	| { type: "prune"; keep: string[] };
+
+const MAX_CACHED_THREADS = 8;
 
 type Store = Record<string, ThreadState>;
 
@@ -193,6 +196,16 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 }
 
 function reducer(store: Store, a: Action): Store {
+	if (a.type === "prune") {
+		const keep = new Set(a.keep);
+		let changed = false;
+		const next: Store = {};
+		for (const [id, st] of Object.entries(store)) {
+			if (keep.has(id) || st.running || st.pending) next[id] = st;
+			else changed = true;
+		}
+		return changed ? next : store;
+	}
 	const cur = store[a.id] ?? empty(a.id);
 	switch (a.type) {
 		case "loaded": {
@@ -335,6 +348,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 	const storeRef = useRef(store);
 	storeRef.current = store;
 	const activeRef = useRef(activeId);
+	const threadOrder = useRef<string[]>([]);
 	const skipLoad = useRef(new Set<string>());
 	const opener = useRef<() => void>(() => setDockOpen(true));
 	/** Drafts that hold words from the microphone, and threads whose answer is read aloud: on this device only (docs/voice.md §6.2). */
@@ -354,6 +368,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => {
 		if (!activeId) return;
+		threadOrder.current = [activeId, ...threadOrder.current.filter((id) => id !== activeId)];
+		const keep = new Set(threadOrder.current.slice(0, MAX_CACHED_THREADS));
+		keep.add(activeId);
+		for (const [k, v] of Object.entries(drafts)) if (v) keep.add(k);
+		for (const [k, b] of buckets) if (b.images.length || b.files.length || b.uploading) keep.add(k);
+		dispatch({ type: "prune", keep: [...keep] });
 		if (skipLoad.current.has(activeId)) {
 			skipLoad.current.delete(activeId);
 			return;
