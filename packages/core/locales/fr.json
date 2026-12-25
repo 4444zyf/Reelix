@@ -17,6 +17,7 @@
 		"model": {
 			"fallback": "({{from}} n'a pas pu répondre : {{reason}}. {{to}}, le modèle suivant de votre liste, a répondu.)",
 			"failed": "{{model}} n'a pas pu répondre : {{reason}}. {{action}}",
+			"retrying": "Erreur du modèle ; nouvelle tentative ({{attempt}})",
 			"reason": {
 				"signed_out": "déconnecté, ou sa clé a expiré",
 				"timeout": "pas de réponse à temps",
