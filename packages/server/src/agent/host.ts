@@ -253,6 +253,8 @@ class ThreadRuntime {
 	listeners = new Set<(e: UiEvent) => void>();
 	pendingAsk?: PendingAsk;
 	parkedOn?: string;
+	/** Error from `message_end` held until pi either starts an auto-retry or settles the turn. */
+	pendingError?: { error?: string; failure?: ModelFailure; at: number };
 	/** Identifies this session's shell on the local socket. */
 	shellToken?: string;
 	lastText = "";
@@ -999,6 +1001,7 @@ export class AgentHost {
 		rt.running = true;
 		rt.runId = runId;
 		rt.parkedOn = undefined;
+		rt.pendingError = undefined;
 		rt.lastText = "";
 		rt.lastActivityAt = Date.now();
 		if (rt.idleTimer) clearTimeout(rt.idleTimer);
@@ -1051,8 +1054,18 @@ export class AgentHost {
 	/** Each thread's last model failure, until a model answers again (it outlives the session, which is opened again on the next model). */
 	private lastFailure = new Map<string, ModelFailure>();
 
+	private flushPendingError(rt: ThreadRuntime): void {
+		const pending = rt.pendingError;
+		if (!pending) return;
+		rt.pendingError = undefined;
+		if (pending.failure) this.modelFailed(rt, pending.failure);
+		this.push(rt, { type: "assistant_end", stopReason: "error", error: pending.error, failure: pending.failure, at: pending.at });
+	}
+
 	private finishRun(rt: ThreadRuntime, state: "done" | "failed" | "interrupted"): void {
 		if (!rt.running) return;
+		if (state === "interrupted") rt.pendingError = undefined;
+		else this.flushPendingError(rt);
 		rt.running = false;
 		const failure = rt.failure;
 		if (rt.modelSpec) {
@@ -1199,6 +1212,7 @@ export class AgentHost {
 			}
 			case "message_start":
 				if (ev.message?.role === "assistant") {
+					this.flushPendingError(rt);
 					rt.lastText = "";
 					// The first answer after another model failed says which one failed, and why.
 					const model = modelOf(ev.message) ?? rt.modelSpec;
@@ -1215,13 +1229,15 @@ export class AgentHost {
 						calls: calls.map((c: any) => [c.id, rt.stepNoteTools.has(c.name)]),
 					});
 					const model = modelOf(m) ?? rt.modelSpec;
-					const failure = m.stopReason === "error" && model ? this.router.classify(model, m.errorMessage ?? "") : undefined;
-					if (failure) this.modelFailed(rt, failure);
-					else {
+					if (m.stopReason === "error") {
+						const failure = model ? this.router.classify(model, m.errorMessage ?? "") : undefined;
+						rt.pendingError = { error: m.errorMessage, failure, at: Date.now() };
+					} else {
+						rt.pendingError = undefined;
 						rt.failure = undefined;
 						if (m.stopReason !== "aborted") this.lastFailure.delete(rt.id);
+						this.push(rt, { type: "assistant_end", stopReason: m.stopReason, error: m.errorMessage, failure: undefined, at: Date.now() });
 					}
-					this.push(rt, { type: "assistant_end", stopReason: m.stopReason, error: m.errorMessage, failure, at: Date.now() });
 					this.recordUsage(rt, m.usage);
 				}
 				break;
@@ -1236,7 +1252,11 @@ export class AgentHost {
 				break;
 			}
 			case "auto_retry_start":
-				this.push(rt, { type: "notice", text: `Model error; retrying (${ev.attempt ?? ""})` });
+				rt.pendingError = undefined;
+				this.push(rt, { type: "notice", text: tr(this.app, "chat.model.retrying", { attempt: ev.attempt ?? 1 }) });
+				break;
+			case "auto_retry_end":
+				if (ev.success === false) this.flushPendingError(rt);
 				break;
 			case "compaction_start":
 				this.push(rt, { type: "notice", text: "Summarising older conversation to save space" });

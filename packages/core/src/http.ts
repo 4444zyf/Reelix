@@ -6,6 +6,7 @@ import { ReelixError, errorMessage } from "./util.ts";
 export const USER_AGENT = "Reelix/0.1 (self-hosted media assistant; https://github.com/4444zyf/Reelix)";
 
 const MAX_PROXY_AGENTS = 16;
+export const PROXY_CONNECT_TIMEOUT_MS = 30_000;
 const agents = new Map<string, Dispatcher>();
 
 /** The proxy for a named outside service, per §10: per-service override, else the default if listed in use_for. */
@@ -37,7 +38,9 @@ function dispatcher(proxy: string | undefined): Dispatcher | undefined {
 		agents.set(proxy, existing);
 		return existing;
 	}
-	const created = new ProxyAgent(proxy);
+	// undici's Socks5ProxyAgent defaults connectTimeout to 5s (applied to both SOCKS5 CONNECT and TLS);
+	// give proxy tunnels enough headroom while per-request `http()` calls still enforce `opts.timeoutMs`.
+	const created = new ProxyAgent({ uri: proxy, connectTimeout: PROXY_CONNECT_TIMEOUT_MS });
 	agents.set(proxy, created);
 	while (agents.size > MAX_PROXY_AGENTS) {
 		const oldest = agents.keys().next().value;

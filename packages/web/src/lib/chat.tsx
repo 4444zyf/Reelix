@@ -85,7 +85,7 @@ function withAssistant(items: ChatItem[], fn: (a: Extract<ChatItem, { role: "ass
 	return [...items, fn({ role: "assistant", text: "", tools: [], cards: [], streaming: true })];
 }
 
-function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
+export function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 	if (typeof ev.seq === "number") {
 		if (ev.seq <= s.seq) return s;
 		s = { ...s, seq: ev.seq };
@@ -141,12 +141,20 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 			return { ...s, thinking: false, items: withAssistant(s.items, (a) => ({ ...a, text: a.text + String(ev.delta ?? "") })) };
 		case "thinking":
 			return s.thinking ? s : { ...s, thinking: true };
-		case "assistant_end":
+		case "assistant_end": {
+			const failed = ev.stopReason === "error" || !!ev.error || !!ev.failure;
 			return {
 				...s,
 				thinking: false,
-				items: withAssistant(s.items, (a) => ({ ...a, text: a.text.replace(/\n\n$/, ""), workedMs: a.startedAt && typeof ev.at === "number" ? ev.at - a.startedAt : a.workedMs, error: (ev.error as string | undefined) ?? a.error, failure: (ev.failure as ModelFailure | undefined) ?? a.failure })),
+				items: withAssistant(s.items, (a) => ({
+					...a,
+					text: a.text.replace(/\n\n$/, ""),
+					workedMs: a.startedAt && typeof ev.at === "number" ? ev.at - a.startedAt : a.workedMs,
+					error: failed ? ((ev.error as string | undefined) ?? a.error) : undefined,
+					failure: failed ? ((ev.failure as ModelFailure | undefined) ?? a.failure) : undefined,
+				})),
 			};
+		}
 		case "tool_start": {
 			const tool: ToolCall = { id: String(ev.id), name: String(ev.name), label: String(ev.label ?? ev.name), ran: typeof ev.ran === "string" ? ev.ran : undefined, done: false };
 			return { ...s, thinking: false, items: withAssistant(s.items, (a) => ({ ...a, tools: [...a.tools, tool] })) };
@@ -186,8 +194,12 @@ function applyEvent(s: ThreadState, ev: UiEvent): ThreadState {
 				pending: s.pending?.id === ev.id ? undefined : s.pending,
 				items: typeof ev.text === "string" && ev.text ? [...s.items, { role: "answer", text: ev.text }] : s.items,
 			};
-		case "notice":
-			return { ...s, items: [...s.items, { role: "notice", text: String(ev.text ?? ""), level: "info" }] };
+		case "notice": {
+			const last = lastAssistant(s.items);
+			const emptyAssistant = last && !last.item.text && !last.item.tools.length && !last.item.cards.length && !last.item.error && !last.item.failure && !last.item.fallback;
+			const base = emptyAssistant ? s.items.slice(0, -1) : s.items;
+			return { ...s, thinking: false, items: [...base, { role: "notice", text: String(ev.text ?? ""), level: "info" }] };
+		}
 		case "error":
 			return { ...s, items: [...s.items, { role: "notice", text: String(ev.message ?? i18n.t("chat:notices.failed")), level: "error", failure: ev.failure as ModelFailure | undefined }] };
 		default:

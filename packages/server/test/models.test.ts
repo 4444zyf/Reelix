@@ -634,3 +634,48 @@ test("a model refused before any answer (no key): the turn is saved, the page's 
 		app.close();
 	}
 });
+
+test("a transient 503 that pi auto-retries emits a retrying notice without a premature failure card or rest", async () => {
+	const { app, root } = tempApp();
+	let attempts = 0;
+	const server = createServer((req, res) => {
+		req.resume();
+		req.on("end", () => {
+			attempts++;
+			if (attempts === 1) {
+				res.writeHead(503, { "content-type": "application/json" });
+				res.end(JSON.stringify({ error: { message: "Service Unavailable", type: "server_error" } }));
+				return;
+			}
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (delta: unknown, finish: string | null = null) =>
+				res.write(`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 0, model: "flaky", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+			chunk({ role: "assistant", content: "Recovered." });
+			chunk({}, "stop");
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	const url = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+	const piDir = join(root, "pi");
+	mkdirSync(piDir, { recursive: true });
+	writeFileSync(join(piDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: url, api: "openai-completions", apiKey: "local", models: [{ id: "flaky" }] } } }));
+	app.setConfig("models.roles", roles({ chat: ["fake/flaky"] }));
+	const host = new AgentHost(app, { piDir, binDir: join(REPO_ROOT, "bin"), skillsDir: join(REPO_ROOT, "skills"), notify: async () => "in_1" });
+	await host.init();
+	try {
+		const chat = host.createThread("chat");
+		const outcome = await host.runToEnd(chat.id, "hello");
+		assert.deepEqual([outcome.state, outcome.failure, outcome.text], ["done", undefined, "Recovered."]);
+		assert.ok(attempts >= 2, "pi retried the 503 response");
+		const events = host.subscribe(chat.id, 0, () => {}).backlog;
+		assert.ok(events.some((e) => e.type === "notice" && e.text === "Model error; retrying (1)"), "retrying notice emitted");
+		assert.equal(events.some((e) => e.type === "assistant_end" && (e.stopReason === "error" || !!e.failure)), false, "no premature error assistant_end");
+		assert.equal(host.router.isResting("fake/flaky"), false, "model is not rested after a successful auto-retry");
+	} finally {
+		host.dispose();
+		server.closeAllConnections();
+		server.close();
+		app.close();
+	}
+});

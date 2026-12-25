@@ -17,6 +17,7 @@
 		"model": {
 			"fallback": "({{from}} could not answer: {{reason}}. {{to}}, the next model in your list, answered.)",
 			"failed": "{{model}} could not answer: {{reason}}. {{action}}",
+			"retrying": "Model error; retrying ({{attempt}})",
 			"reason": {
 				"signed_out": "signed out, or its key expired",
 				"timeout": "no answer in time",

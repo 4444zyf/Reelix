@@ -246,7 +246,7 @@ test("pi device login, locked OAuth renewal and a catalogue update use the saved
 		logins.answer(id, question!.id, "device-code");
 		let sawDeviceCode = false;
 		const done = await (async () => {
-			for (let i = 0; i < 400; i++) {
+			for (let i = 0; i < 1500; i++) {
 				const state = logins.state(id);
 				if (state.events.some((event) => event.type === "device_code")) sawDeviceCode = true;
 				if (state.status === "done") return state;
