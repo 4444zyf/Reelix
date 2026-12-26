@@ -6,6 +6,7 @@ import { useSearchParams } from "react-router";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { DownloadRow } from "../components/media/DownloadRow";
+import { FreeSpace } from "../components/media/FreeSpace";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
@@ -31,7 +32,13 @@ export function DownloadsScreen() {
 	return (
 		<Screen
 			title={t("downloads.title")}
-			subtitle={t("downloads.subtitle")}
+			subtitle={
+				// Free space on the downloads filesystem, cached a minute; warning under 50 GiB, omitted when unknown (docs/ui-redesign-opus.md §5.7).
+				<span className="flex flex-wrap items-center gap-x-0">
+					{t("downloads.subtitle")}
+					<FreeSpace />
+				</span>
+			}
 			actions={(scrolled) => (
 				<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={() => refetch()} disabled={isFetching} aria-label={t("common:actions.refresh")}>
 					{isFetching ? <Spinner /> : <RefreshCw />}

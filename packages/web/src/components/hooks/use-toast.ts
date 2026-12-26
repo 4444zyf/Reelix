@@ -4,10 +4,14 @@ import type { ToastProps } from "../ui/toast";
 const TOAST_LIMIT = 3;
 const TOAST_REMOVE_DELAY = 5000;
 
+/** A toast's one action (Undo, Restore): plain data, so code outside React can toast too. */
+export type ToastActionData = { label: string; onClick: () => void; icon?: "undo" | "restore" };
+
 type ToasterToast = ToastProps & {
   id: string;
   title?: React.ReactNode;
   description?: React.ReactNode;
+  action?: ToastActionData;
 };
 
 const actionTypes = {

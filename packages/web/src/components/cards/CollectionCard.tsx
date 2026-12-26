@@ -66,7 +66,7 @@ export function CollectionCard({
 						{previewItems.map((it) => (
 							<Link
 								key={it.title_id}
-								to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : `/trends?title=${encodeURIComponent(it.title_id)}`}
+								to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : `/discover?title=${encodeURIComponent(it.title_id)}`}
 								className={cn("w-11 shrink-0", !it.in_library && "opacity-50 transition-opacity hover:opacity-100")}
 								title={it.in_library ? it.name : `${it.name} (${t("cards.collection.missing")})`}
 							>
@@ -83,7 +83,7 @@ export function CollectionCard({
 						</Link>
 					</Button>
 					{missingCount > 0 && !readOnly && canReply && (
-						<Button size="sm" variant="ghost" className="h-8" onClick={() => askAbout(t("cards.collection.fillMissingPrompt", { name, id: collection.id }))}>
+						<Button size="sm" variant="ghost" className="h-8" onClick={() => askAbout(t("cards.collection.fillMissingPrompt", { id: collection.id }))}>
 							<Search />
 							{t("cards.collection.fillMissing")}
 						</Button>

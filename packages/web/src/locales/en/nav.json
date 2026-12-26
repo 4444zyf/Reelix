@@ -4,11 +4,11 @@
 		"inbox": "Inbox",
 		"library": "Library",
 		"following": "Following",
-		"trends": "Trends",
 		"downloads": "Downloads",
 		"activity": "Activity",
 		"browser": "Browser",
-		"settings": "Settings"
+		"settings": "Settings",
+		"discover": "Discover"
 	},
 	"more": "More",
 	"mainNav": "Main navigation",
@@ -49,5 +49,25 @@
 		"titleUnavailable": "Title unavailable",
 		"draftAppended": "Added to your existing chat draft",
 		"play": "Play"
+	},
+	"groups": {
+		"workspace": "Workspace",
+		"media": "Media",
+		"system": "System"
+	},
+	"moreLabel": {
+		"base": "More",
+		"plugin_one": "{{name}}: {{count}} needs attention",
+		"plugin_other": "{{name}}: {{count}} need attention",
+		"attention_one": "Downloads: {{count}} needs attention",
+		"attention_other": "Downloads: {{count}} need attention",
+		"active_one": "{{count}} download active",
+		"active_other": "{{count}} downloads active"
+	},
+	"moreDownloads": {
+		"attention_one": "{{count}} needs you",
+		"attention_other": "{{count}} need you",
+		"active_one": "{{count}} active",
+		"active_other": "{{count}} active"
 	}
 }

@@ -24,7 +24,6 @@ import { modelPaths, signIn } from "./model-proxy.ts";
 import { ProviderLogins, providerOperations } from "./model-login.ts";
 import { modelTestOperation } from "./models.ts";
 import { registerNightly } from "./nightly.ts";
-import { registerProgramme } from "./programme.ts";
 import { registerCurator } from "./curator.ts";
 import { registerCollections } from "./collections.ts";
 import { registerFilmNight } from "./film-night.ts";
@@ -83,11 +82,11 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	jobs = new JobRunner(app, host);
 	const asks = new McpAsks(app, jobs);
 	const watcher = new Watcher(app, jobs);
-	const rescheduled = [registerNightly(app, jobs), registerProgramme(app, jobs, host)];
+	const rescheduled = [registerNightly(app, jobs)];
 	registerCurator(app, jobs, host);
 	const stopCollections = registerCollections(app, jobs, host);
 	registerFilmNight(app, jobs, host);
-	// A new time or day takes effect at once, not after the old one has passed (docs/weekly-programme.md §4.3).
+	// A new time or day takes effect at once, not after the old one has passed.
 	app.pluginEvents.on("config.changed", ({ paths }) => {
 		if (!paths.some((p) => p.startsWith("schedule."))) return;
 		for (const schedule of rescheduled) {

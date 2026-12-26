@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Library · Reelix UI rearchitecture mock</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script>
+	window.MOCK_TOGGLES = [
+		{ key: "view", label: "View", options: [["shelf", "Shelf"], ["collections", "Collections"]] },
+		{ key: "load", label: "Load", options: [["ready", "Ready"], ["loading", "Loading"], ["error", "Error"]] },
+	];
+</script>
+<script src="shared.js"></script>
+<style>
+	/* Library toolbar (spec §5.1): Level 1 tabs | rule | Level 2 pills … sort · search. */
+	.tb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+	.vr { width: 1px; height: 24px; background: var(--line); flex: none; }
+	.tb .search { width: 240px; }
+	.tb .tail { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+	html[data-view="collections"] .shelf-only, html:not([data-view="collections"]) .coll-only { display: none !important; }
+	html:not([data-load="loading"]) .load-only, html:not([data-load="error"]) .err-only { display: none !important; }
+	html[data-load="loading"] .ready-only, html[data-load="error"] .ready-only { display: none !important; }
+	.searchrow { display: none; margin-top: 8px; }
+	.search-open .searchrow { display: block; }
+	@container app (max-width: 1099px) { .tb .search { width: 200px; } }
+	@container app (max-width: 639px) {
+		.tb .pills { order: 5; width: 100%; margin: 2px -16px 0; padding: 0 16px; }
+		.tb .vr { display: none; }
+	}
+	/* CollectionsTab card + the quiet released-gap indicator (spec §5.5). */
+	.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 16px; }
+	.ccard { display: flex; flex-direction: column; padding: 10px; border-radius: calc(var(--radius) * 1.5); transition: transform .2s, box-shadow .2s, background-color .2s; }
+	[data-theme="paper"] .ccard { border-radius: var(--radius); }
+	.ccard:hover { transform: translateY(-2px); background: var(--surface-hover); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 40%, transparent); }
+	.collage { position: relative; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius); background: var(--muted); }
+	.collage > span { position: relative; overflow: hidden; }
+	.collage .lockb { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: rgb(0 0 0 / .7); color: #fff; }
+	.ccard .nm { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 18px; line-height: 1.2; }
+	.ccard .ln { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--muted-fg); margin-top: 4px; }
+	.gapdot { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); }
+	.gapdot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+	.mutedtag { display: inline-flex; align-items: center; gap: 4px; }
+	.mutedtag svg { width: 12px; height: 12px; }
+	/* CleanupSheet rows. */
+	.crow { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); transition: opacity .2s, max-height .25s, padding .25s; max-height: 140px; overflow: hidden; }
+	.crow:first-child { border-top: 0; }
+	.crow.gone { opacity: 0; max-height: 0; padding: 0; border-width: 0; }
+	.crow .acts { display: flex; gap: 4px; }
+	.est { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; overflow: hidden; border-radius: var(--radius); background: var(--line); margin-bottom: 14px; }
+	.est > div { background: var(--popover); padding: 10px 12px; }
+	.est .v { font-family: var(--display-font); font-weight: var(--display-weight); font-size: 20px; font-variant-numeric: tabular-nums; }
+	.est .k { font-size: 12px; color: var(--muted-fg); }
+	@container app (max-width: 639px) {
+		.crow { grid-template-columns: 40px 1fr; }
+		.crow .acts { grid-column: 1 / -1; justify-content: flex-end; }
+		.est { grid-template-columns: 1fr; }
+	}
+</style>
+</head>
+<body class="mock" data-current="library">
+<div class="stage">
+	<p class="frame-label" data-frame-label></p>
+	<div class="frame">
+		<div class="app">
+			<aside class="side panel" data-sidebar></aside>
+			<div class="col">
+				<main class="screen" id="screen">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title"><div>
+								<h1>Library</h1>
+								<p class="subtitle shelf-only"><span class="pop-only">248 titles</span><span class="pop-only">· 3 untracked folders</span><span class="quiet-only">Nothing filed yet</span></p>
+								<p class="subtitle coll-only"><span class="pop-only">8 collections</span><span class="quiet-only">No collections yet</span></p>
+							</div></div>
+							<div class="head-actions">
+								<a class="btn outline" href="#"><i data-i="folderIn"></i><span class="lbl">Adopt</span></a>
+								<a class="btn" href="discover.html"><i data-i="search"></i><span class="lbl">Find</span></a>
+							</div>
+						</div>
+						<div class="toolbar" id="toolbar">
+							<div class="tb">
+								<div class="tabs" role="tablist" aria-label="Library view">
+									<button role="tab" data-set="view:shelf" aria-selected="true">Shelf</button>
+									<button role="tab" data-set="view:collections" aria-selected="false">Collections</button>
+								</div>
+								<span class="vr shelf-only" aria-hidden="true"></span>
+								<div class="pills shelf-only" role="radiogroup" id="types" aria-label="Media type">
+									<button class="pill" role="radio" aria-checked="true" data-v="all" tabindex="0">All <span class="n pop-only">248</span></button>
+									<button class="pill" role="radio" aria-checked="false" data-v="movie" tabindex="-1">Films <span class="n pop-only">171</span></button>
+									<button class="pill" role="radio" aria-checked="false" data-v="show" tabindex="-1">Shows <span class="n pop-only">52</span></button>
+									<button class="pill" role="radio" aria-checked="false" data-v="anime" tabindex="-1">Anime <span class="n pop-only">25</span></button>
+								</div>
+								<div class="tail shelf-only">
+									<label class="sr-only" for="sort">Sort</label>
+									<select class="select wide-only" id="sort">
+										<option value="recent">Recently added</option>
+										<option value="name">Name</option>
+										<option value="year">Year</option>
+									</select>
+									<label class="search wide-only"><i data-i="search"></i><span class="sr-only">Filter the shelf</span><input class="input" type="search" id="q" placeholder="Filter by name or alias" /></label>
+									<button class="btn outline icon narrow-only" id="search-btn" aria-label="Filter by name" aria-expanded="false"><i data-i="search"></i></button>
+									<button class="btn outline icon narrow-only" data-open="filter-sheet" aria-label="Sort and more"><i data-i="sliders"></i></button>
+								</div>
+								<div class="tail coll-only">
+									<label class="search"><i data-i="search"></i><span class="sr-only">Filter collections</span><input class="input" type="search" placeholder="Filter collections" /></label>
+								</div>
+							</div>
+							<div class="searchrow shelf-only"><label class="search"><i data-i="search"></i><span class="sr-only">Filter the shelf</span><input class="input" type="search" id="q2" placeholder="Filter by name or alias" /></label></div>
+						</div>
+					</div>
+
+					<div class="screen-body">
+						<!-- ====================================================== SHELF -->
+						<section class="shelf-only" aria-label="Shelf">
+							<div class="ready-only pop-only">
+								<!-- Invisible intelligence: renders only while an unseen visible cull finding exists. -->
+								<div class="hint" id="hint" role="region" aria-label="Cleanup suggestion">
+									<i data-i="hourglass" class="ico"></i>
+									<p class="grow"><b>6 films</b> unplayed for 2+ years could free about <b>142 GB</b>.</p>
+									<div class="acts">
+										<button class="btn sm outline" data-open="cleanup">Review</button>
+										<button class="btn sm ghost quiet wide-only" data-toast="Chat opened with: “Review cleanup suggestions (cull findings) with me.”"><i data-i="ask"></i>Review in chat</button>
+										<button class="btn sm ghost quiet icon" data-gone data-toast="Hidden until a new suggestion turns up. All suggestions stay in Settings → Library → Maintenance." aria-label="Hide for now"><i data-i="x"></i></button>
+									</div>
+								</div>
+								<div class="wall" id="wall"></div>
+								<div class="empty" id="nomatch" hidden>
+									<div class="e-ico"><i data-i="search"></i></div><h3>No titles match</h3><p>Try another name, an original title, or an alias.</p>
+								</div>
+								<div class="surface-card" style="margin-top:32px;padding:14px 16px">
+									<div class="row wrap">
+										<i data-i="folderIn" style="color:var(--warning)"></i>
+										<p style="font-weight:600;font-size:14px">3 folders in your media folders aren't in the library</p>
+										<button class="btn sm ghost">Show</button>
+										<a class="btn sm outline ml-auto" href="#">Register</a>
+									</div>
+								</div>
+							</div>
+							<div class="quiet-only ready-only empty">
+								<div class="e-ico"><i data-i="library"></i></div>
+								<h3>Your shelf is empty</h3>
+								<p>What Reelix downloads and files lands here, newest first. Already have a media folder? Register it and it shows up without a "New" badge.</p>
+								<div class="row" style="margin-top:8px"><a class="btn" href="discover.html"><i data-i="compass"></i>Discover something</a><a class="btn outline" href="#">Register folders</a></div>
+							</div>
+							<div class="load-only wall" aria-busy="true" aria-label="Loading the shelf">
+								<div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div><div class="skel" style="aspect-ratio:2/3"></div>
+							</div>
+							<div class="err-only empty" role="alert">
+								<div class="e-ico" style="background:var(--destructive);color:var(--destructive-fg)"><i data-i="alert"></i></div>
+								<h3>Couldn't load the library</h3><p class="mono">library.list: connect ECONNREFUSED</p>
+								<button class="btn outline" style="margin-top:6px"><i data-i="refresh"></i>Try again</button>
+							</div>
+						</section>
+
+						<!-- ====================================================== COLLECTIONS -->
+						<section class="coll-only" aria-label="Collections">
+							<div class="row wrap" style="margin-bottom:16px">
+								<p class="muted pop-only" style="font-size:14px">8 collections</p>
+								<div class="row ml-auto">
+									<button class="btn sm outline" data-toast="Organizing… new groupings appear as they are made."><i data-i="sparkles"></i>Organize with AI</button>
+									<button class="btn sm"><i data-i="plus"></i>New collection</button>
+								</div>
+							</div>
+							<div class="cgrid pop-only" id="cgrid"></div>
+							<div class="quiet-only empty">
+								<div class="e-ico"><i data-i="layers"></i></div>
+								<h3>No collections yet</h3>
+								<p>Group titles your way, or let Reelix suggest groupings from your shelf.</p>
+							</div>
+						</section>
+					</div>
+				</main>
+				<nav class="bnav" data-bottomnav></nav>
+			</div>
+		</div>
+
+		<div class="layer">
+			<div class="overlay"></div>
+			<!-- ====================================================== CleanupSheet (React.lazy) -->
+			<div class="dialog" id="cleanup" role="dialog" aria-modal="true" aria-labelledby="cleanup-title" aria-describedby="cleanup-desc" style="--w:760px">
+				<div class="grab"></div>
+				<header>
+					<div class="grow">
+						<h2 id="cleanup-title">Unplayed films</h2>
+						<p class="muted xs" id="cleanup-desc" style="margin-top:4px">Not played on Jellyfin in 2+ years. Reelix last looked Sun 21 Dec. Nothing is removed without your confirmation.</p>
+					</div>
+					<button class="btn ghost icon sm" data-close aria-label="Close"><i data-i="x"></i></button>
+				</header>
+				<div class="body">
+					<div class="est" role="group" aria-label="Estimated space">
+						<div><div class="v">≈ 142 GB</div><div class="k">freed now if you remove the data (shared downloads counted once)</div></div>
+						<div><div class="v">61 GB</div><div class="k">entry-only: freed after the 30-day trash retention</div></div>
+						<div><div class="v">1 film</div><div class="k">size unknown (file not reachable)</div></div>
+					</div>
+					<ul id="cull-rows"></ul>
+				</div>
+				<footer>
+					<button class="btn ghost quiet" data-toast="Chat opened with: “Review cleanup suggestions (cull findings) with me.”"><i data-i="ask"></i>Ask in chat</button>
+					<p class="muted xs grow wide-only">Keep removes a film from suggestions for good · undo in Settings → Library → Maintenance.</p>
+					<button class="btn secondary" data-close>Done</button>
+				</footer>
+			</div>
+			<!-- ====================================================== narrow-phone filter sheet -->
+			<div class="dialog" id="filter-sheet" role="dialog" aria-modal="true" aria-labelledby="fs-title" style="--w:380px">
+				<div class="grab"></div>
+				<header><h2 id="fs-title" style="font-size:18px">Sort &amp; more</h2><button class="btn ghost icon sm ml-auto" data-close aria-label="Close"><i data-i="x"></i></button></header>
+				<div class="body">
+					<p class="label" style="margin-bottom:6px">Sort</p>
+					<div role="radiogroup" id="sort-sheet" aria-label="Sort" style="display:grid;gap:2px">
+						<button class="menu-item" role="radio" aria-checked="true" data-v="recent" tabindex="0"><i data-i="clock"></i>Recently added</button>
+						<button class="menu-item" role="radio" aria-checked="false" data-v="name" tabindex="-1"><i data-i="sort"></i>Name</button>
+						<button class="menu-item" role="radio" aria-checked="false" data-v="year" tabindex="-1"><i data-i="calendar"></i>Year</button>
+					</div>
+					<div class="menu-sep"></div>
+					<a class="menu-item" href="#"><i data-i="folderIn"></i>Adopt a download</a>
+					<a class="menu-item" href="#"><i data-i="library"></i>Register folders</a>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<section class="notes surface-card">
+		<h2>Library — what to look at</h2>
+		<ol>
+			<li><b>Two levels, never seven tabs.</b> Level 1 is a filled segmented <code>Shelf | Collections</code> (URL <code>?view=</code>); Level 2 is outline pills that exist only under Shelf. A 1px rule separates the levels.</li>
+			<li><b>One badge slot.</b> Top-left capsule composes the Follow glyph and the amber/vermilion <code>New</code> (7 days, <code>last_filed_at</code>). The kind tag stays top-right and disappears when the Shows/Anime pill already says it.</li>
+			<li><b>Recently added</b> is the default sort; shows carry a compact “+3 episodes” foot (from <code>recent_episodes</code>) instead of a file count.</li>
+			<li><b>Hint strip:</b> one 44px line, only while unseen cull findings exist. × = <em>Hide for now</em> (local <code>reelix.cleanup.seenIds</code>); <em>Keep</em> inside the sheet is permanent.</li>
+			<li>Switch to <b>390</b>: sort and secondary actions fold into the sliders sheet, search into an icon; pills scroll on their own row so posters own the screen.</li>
+			<li>Collections cards show <b>“● 2 released missing”</b> only when open <code>user_collection_gap</code> rows exist; muted collections say so.</li>
+		</ol>
+	</section>
+</div>
+
+<script>
+	const SHELF = [
+		{ name: "Dune: Part Two", year: 2024, rating: "8.2", files: 1, art: "dune", m: 1, isNew: true, play: true },
+		{ name: "Severance", year: 2022, rating: "8.7", kind: "show", art: "severance", m: 3, isNew: true, followed: true, foot: "+3 episodes", play: true },
+		{ name: "Frieren", year: 2023, rating: "9.0", kind: "anime", art: "frieren", m: 6, isNew: true, followed: true, foot: "+2 episodes" },
+		{ name: "Perfect Days", year: 2023, rating: "7.9", files: 1, art: "perfect", m: 2, isNew: true, play: true },
+		{ name: "Shōgun", year: 2024, rating: "8.6", kind: "show", files: 10, art: "shogun", m: 5, followed: true },
+		{ name: "Past Lives", year: 2023, rating: "7.8", files: 1, art: "pastlives", m: 4 },
+		{ name: "The Bear", year: 2022, rating: "8.5", kind: "show", files: 28, art: "bear", m: 3, followed: true },
+		{ name: "Anatomy of a Fall", year: 2023, rating: "7.7", files: 1, art: "anatomy", m: 2 },
+		{ name: "The Apothecary Diaries", year: 2023, rating: "8.8", kind: "anime", files: 24, art: "apothecary", m: 4 },
+		{ name: "Arrival", year: 2016, rating: "7.9", files: 2, art: "arrival", m: 4 },
+		{ name: "Blade Runner 2049", year: 2017, rating: "8.0", files: 1, art: "br2049", m: 5 },
+		{ name: "Oppenheimer", year: 2023, rating: "8.3", files: 1, art: "oppen", m: 1 },
+		{ name: "Spirited Away", year: 2001, rating: "8.6", files: 1, art: "spirited", m: 6 },
+		{ name: "Aftersun", year: 2022, rating: "7.7", files: 1, art: "aftersun", m: 2 },
+		{ name: "Fallen Leaves", year: 2023, rating: "7.4", files: 1, art: "leaves", m: 3 },
+		{ name: "Slow Horses", year: 2022, rating: "8.1", kind: "show", files: 24, art: "slowhorses", m: 2, followed: true },
+		{ name: "Interstellar", year: 2014, rating: "8.7", files: 1, art: "interstellar", m: 1 },
+		{ name: "Princess Mononoke", year: 1997, rating: "8.4", files: 1, art: "mononoke", m: 6 },
+		{ name: "Godzilla Minus One", year: 2023, rating: "7.8", files: 1, art: "godzilla", m: 5 },
+		{ name: "Dandadan", year: 2024, rating: "8.6", kind: "anime", files: 12, art: "dandadan", m: 5, followed: true },
+		{ name: "Before Sunrise", year: 1995, rating: "8.1", files: 1, art: "sunrise", m: 1 },
+		{ name: "Before Sunset", year: 2004, rating: "8.1", files: 1, art: "sunset", m: 1 },
+	];
+	const filter = { type: "all", sort: "recent", q: "" };
+	function renderWall() {
+		const q = filter.q.trim().toLowerCase();
+		let list = SHELF.filter((t) => (filter.type === "all" || (t.kind ?? "movie") === filter.type) && (!q || t.name.toLowerCase().includes(q)));
+		if (filter.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+		if (filter.sort === "year") list = [...list].sort((a, b) => b.year - a.year);
+		document.getElementById("wall").innerHTML = list.map((t) => R.poster({ ...t, hideKind: filter.type !== "all" })).join("");
+		document.getElementById("nomatch").hidden = list.length > 0;
+	}
+	document.addEventListener("mock:radio", (e) => {
+		if (e.detail.group === "types") filter.type = e.detail.value;
+		if (e.detail.group === "sort-sheet") { filter.sort = e.detail.value; document.getElementById("sort").value = filter.sort; }
+		renderWall();
+	});
+	document.getElementById("sort").addEventListener("change", (e) => { filter.sort = e.target.value; renderWall(); });
+	for (const id of ["q", "q2"]) document.getElementById(id).addEventListener("input", (e) => { filter.q = e.target.value; renderWall(); });
+	document.getElementById("search-btn").addEventListener("click", (e) => {
+		const tb = document.getElementById("toolbar");
+		const open = tb.classList.toggle("search-open");
+		e.currentTarget.setAttribute("aria-expanded", String(open));
+		if (open) document.getElementById("q2").focus();
+	});
+	renderWall();
+
+	const COLLS = [
+		{ name: "Denis Villeneuve", owned: 7, total: 9, gaps: 2, art: ["dune", "arrival", "br2049", "sicario"] },
+		{ name: "Studio Ghibli", owned: 12, total: 14, gaps: 1, art: ["spirited", "mononoke", "totoro", "howl"] },
+		{ name: "Sunday comfort", owned: 14, total: 14, gaps: 0, locked: true, art: ["perfect", "pastlives", "leaves", "aftersun"] },
+		{ name: "Hirokazu Kore-eda", owned: 4, total: 6, gaps: 0, muted: true, art: ["shoplifters", "broker", "monster", "perfect"] },
+		{ name: "Neo-noir nights", owned: 9, total: 11, gaps: 0, upcoming: 2, art: ["blade", "br2049", "prisoners", "enemy"] },
+		{ name: "Before trilogy", owned: 2, total: 3, gaps: 1, art: ["sunrise", "sunset", "midnight", "pastlives"] },
+		{ name: "Anime essentials", owned: 8, total: 8, gaps: 0, art: ["frieren", "apothecary", "dandadan", "nausicaa"] },
+		{ name: "Award winners 2023", owned: 6, total: 9, gaps: 3, art: ["anatomy", "oppen", "godzilla", "leaves"] },
+	];
+	document.getElementById("cgrid").innerHTML = COLLS.map((c) => `
+		<a class="ccard surface-card" href="detail.html?screen=collection">
+			<div class="collage">${c.art.map((a, i) => `<span>${R.art(a)}</span>`).join("")}${c.locked ? `<span class="lockb" title="Locked">${R.icon("lock", "xs")}<span class="sr-only">Locked</span></span>` : ""}</div>
+			<div style="margin-top:10px">
+				<div class="row" style="align-items:flex-start;justify-content:space-between"><p class="nm clamp2">${c.name}</p><span class="badge ${c.owned === c.total ? "ok" : "outline"} tnum">${c.owned}/${c.total}</span></div>
+				<div class="ln">
+					${c.gaps ? `<span class="gapdot">${c.gaps} released missing</span>` : ""}
+					${c.upcoming ? `<span>${c.upcoming} not out yet</span>` : ""}
+					${c.muted ? `<span class="mutedtag">${R.icon("bellOff")}Gap reminders muted</span>` : ""}
+					${!c.gaps && !c.upcoming && !c.muted ? `<span>${c.owned === c.total ? "Complete" : `${c.owned} of ${c.total} in library`}</span>` : ""}
+				</div>
+			</div>
+		</a>`).join("");
+
+	const CULLS = [
+		{ name: "The Grand Budapest Hotel", year: 2014, art: "wind", m: 3, played: "Never played · filed Mar 2022", size: "38.2 GB", note: "data" },
+		{ name: "Inception", year: 2010, art: "interstellar", m: 5, played: "Last played Aug 2021", size: "24.6 GB", note: "shared with 1 download, counted once" },
+		{ name: "Mad Max: Fury Road", year: 2015, art: "madmax", m: 1, played: "Last played Jun 2022", size: "31.0 GB", note: "data" },
+		{ name: "Enemy", year: 2013, art: "enemy", m: 4, played: "Never played · filed Jan 2023", size: "9.8 GB", note: "data" },
+		{ name: "Porco Rosso", year: 1992, art: "porco", m: 2, played: "Last played Nov 2022", size: "unknown size", note: "file not reachable" },
+		{ name: "Prisoners", year: 2013, art: "prisoners", m: 3, played: "Last played Feb 2022", size: "38.4 GB", note: "data" },
+	];
+	document.getElementById("cull-rows").innerHTML = CULLS.map((c, i) => `
+		<li class="crow" id="cull-${i}">
+			${R.thumb(c.art, c.m, 44)}
+			<div style="min-width:0">
+				<p style="font-weight:600" class="truncate">${c.name} <span class="muted" style="font-weight:400">${c.year}</span></p>
+				<p class="muted xs">${c.played}</p>
+				<p class="xs" style="margin-top:2px"><span class="tnum">${c.size}</span> <span class="muted">· ${c.note}</span></p>
+			</div>
+			<div class="acts">
+				<button class="btn sm ghost" data-keep="${i}"><i data-i="keep"></i>Keep</button>
+				<button class="btn sm outline" data-toast="Live check passed (still unplayed). RemoveDialog opens with ${c.name} preselected.">Remove…</button>
+			</div>
+		</li>`).join("");
+	document.addEventListener("click", (e) => {
+		const k = e.target.closest("[data-keep]");
+		if (!k) return;
+		const row = document.getElementById(`cull-${k.dataset.keep}`);
+		row.classList.add("gone");
+		R.toast("Kept for good. It's under Settings → Library → Maintenance → Kept.", "Undo");
+	});
+</script>
+</body>
+</html>

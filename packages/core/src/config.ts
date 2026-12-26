@@ -250,9 +250,6 @@ export const ConfigSchema = Type.Object({
 	schedule: Type.Object(
 		{
 			nightly_at: Type.String({ default: "03:30" }),
-			/** The weekly programme (docs/weekly-programme.md): its day, or off, and its time. */
-			programme_day: Type.Union([...WEEKDAYS.map((d) => Type.Literal(d)), Type.Literal("off")], { default: "sun" }),
-			programme_at: Type.String({ default: "09:00", pattern: "^([01]?\\d|2[0-3]):[0-5]\\d$" }),
 			timezone: Type.Optional(Type.String()),
 		},
 		{ default: {} },
@@ -494,6 +491,15 @@ function moveBrowserSettings(raw: Record<string, any>): boolean {
 	return true;
 }
 
+export function removeLegacyProgrammeSchedule(raw: Record<string, any>): boolean {
+	const schedule = raw?.schedule;
+	if (!schedule || typeof schedule !== "object" || Array.isArray(schedule)) return false;
+	const removed = Object.hasOwn(schedule, "programme_day") || Object.hasOwn(schedule, "programme_at");
+	delete schedule.programme_day;
+	delete schedule.programme_at;
+	return removed;
+}
+
 /** `keepOwner` stores an owner found in old settings; it runs before the old file is replaced. */
 export function loadConfig(p: DataPaths, keepOwner: (o: MovedOwner) => void): { config: Config; warning?: string } {
 	if (!existsSync(p.config)) return { config: parseConfig({}) };
@@ -502,7 +508,8 @@ export function loadConfig(p: DataPaths, keepOwner: (o: MovedOwner) => void): { 
 		const raw = YAML.parse(yaml) ?? {};
 		const owners: MovedOwner[] = [];
 		const browserMoved = moveBrowserSettings(raw);
-		const moved = moveSettingsToPlugins(raw, owners) || browserMoved;
+		const programmeRemoved = removeLegacyProgrammeSchedule(raw);
+		const moved = moveSettingsToPlugins(raw, owners) || browserMoved || programmeRemoved;
 		const config = parseConfig(raw);
 		owners.forEach(keepOwner);
 		return { config, moved };

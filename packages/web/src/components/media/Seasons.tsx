@@ -164,7 +164,7 @@ function EpisodeCard({ e, season, titleId, poster }: { e: Ep; season: number; ti
 						{e.state === "missing" && (
 							<>
 								<Badge tone="warning">{t("seasons.state.missing")}</Badge>
-								<Link to={`/trends?title=${encodeURIComponent(titleId)}&season=${season}&episode=${e.episode}`} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+								<Link to={`/discover?title=${encodeURIComponent(titleId)}&season=${season}&episode=${e.episode}`} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
 									<Search className="size-3.5" /> {t("seasons.findReleases")}
 								</Link>
 							</>

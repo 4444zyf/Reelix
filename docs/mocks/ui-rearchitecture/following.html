@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Following · Reelix UI rearchitecture mock</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script>
+	window.MOCK_TOGGLES = [
+		{ key: "gaps", label: "Missing seasons", options: [["open", "Open"], ["dismissed", "Dismissed only"], ["none", "None"]] },
+	];
+</script>
+<script src="shared.js"></script>
+<style>
+	html:not([data-gaps="open"]) .gaps-open, html:not([data-gaps="dismissed"]) .gaps-dismissed { display: none !important; }
+	.tb { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	.tb .search { width: 240px; }
+	@container app (max-width: 639px) { .tb .search { width: 100%; } }
+	.folds { display: grid; gap: 10px; margin-bottom: 24px; }
+	.ep .nm { font-weight: 600; font-size: 14px; white-space: nowrap; }
+	.ep .en { color: var(--muted-fg); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+	.capbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 104px; }
+	@container app (max-width: 767px) { .capbar { margin-left: 0; } .ep .en { display: none; } }
+	.gaprow { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+	.gaprow:first-child { border-top: 0; padding-top: 4px; }
+	.gaprow .seasons { display: grid; gap: 4px; margin-top: 4px; }
+	.gaprow .season { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+	.gaprow .season .lnk { color: var(--primary); font-weight: 500; font-size: 13px; }
+	.gaprow .season .lnk:hover { text-decoration: underline; text-underline-offset: 3px; }
+	.gaprow .acts { display: flex; gap: 4px; align-items: center; }
+	@container app (max-width: 639px) { .gaprow { grid-template-columns: 36px 1fr; } .gaprow .acts { grid-column: 2; } }
+	.follow { display: flex; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+	.follow:first-child { border-top: 0; padding-top: 4px; }
+	.follow .thumb { width: 80px; align-self: flex-start; }
+	.follow h2 { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 20px; line-height: 1.2; }
+	.follow .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 13px; color: var(--muted-fg); }
+	.follow .ask { margin-top: 6px; font-size: 14px; }
+	@container app (max-width: 639px) { .follow .thumb { display: none; } }
+</style>
+</head>
+<body class="mock" data-current="following">
+<div class="stage">
+	<p class="frame-label" data-frame-label></p>
+	<div class="frame">
+		<div class="app">
+			<aside class="side panel" data-sidebar></aside>
+			<div class="col">
+				<main class="screen" id="screen">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title"><div>
+								<h1>Following</h1>
+								<p class="subtitle"><span class="pop-only">7 shows · 5 active</span><span class="quiet-only">Not following anything yet</span></p>
+							</div></div>
+							<div class="head-actions">
+								<button class="btn outline" data-toast="Checked 5 follows: 1 grabbed, 4 nothing new."><i data-i="refresh"></i><span class="lbl">Check now</span></button>
+								<button class="btn" data-toast="Chat opened with: “I'd like to follow a show.”"><i data-i="plus"></i><span class="lbl">Follow a show</span></button>
+							</div>
+						</div>
+						<div class="toolbar">
+							<div class="tb">
+								<div class="tabs" role="tablist" aria-label="Follow state">
+									<button role="tab" aria-selected="true" aria-controls="p-active">Active <span class="n pop-only">5</span></button>
+									<button role="tab" aria-selected="false" aria-controls="p-paused">Paused <span class="n pop-only">1</span></button>
+									<button role="tab" aria-selected="false" aria-controls="p-finished">Finished <span class="n pop-only">1</span></button>
+									<button role="tab" aria-selected="false" aria-controls="p-all">All <span class="n pop-only">7</span></button>
+								</div>
+								<label class="search"><i data-i="search"></i><span class="sr-only">Find a followed show</span><input class="input" type="search" placeholder="Find a followed show" /></label>
+							</div>
+						</div>
+					</div>
+
+					<div class="screen-body">
+						<div class="folds">
+							<!-- ====================================================== Upcoming · next 7 days (omitted when empty) -->
+							<details class="fold boxed pop-only" open id="upcoming">
+								<summary>
+									<i data-i="calendar" style="color:var(--primary)"></i>
+									<span class="h">Upcoming</span>
+									<span class="meta">next 7 days · 9 episodes</span>
+									<span class="end meta desk-only">Sat 26 Dec – Fri 1 Jan</span>
+								</summary>
+								<div class="fold-body">
+									<div class="upcoming" data-capped="1">
+										<ol class="days" id="days"></ol>
+										<div class="capbar"><button class="btn sm ghost" data-expand data-more="Show 4 more" data-less="Show fewer" aria-expanded="false" aria-controls="days"><i data-i="chevronDown"></i><span class="lbl">Show 4 more</span></button><span class="muted xs">Dates in the server's time zone (Europe/Berlin)</span></div>
+									</div>
+								</div>
+							</details>
+
+							<!-- ====================================================== Missing seasons (independent of follows) -->
+							<details class="fold boxed gaps-open" id="missing">
+								<summary>
+									<i data-i="layers" style="color:var(--muted-fg)"></i>
+									<span class="h">Missing seasons</span>
+									<span class="meta"><span class="wide-only">3 shows · 3 whole seasons, 2 episodes</span><span class="narrow-only">3 shows</span></span>
+									<span class="end"><span class="quiet-line" style="height:auto"><span>1 dismissed</span><span aria-hidden="true">·</span><button type="button" data-pop="ms-undo" aria-expanded="false" onclick="event.preventDefault()">Undo</button></span></span>
+								</summary>
+								<div class="fold-body" style="position:relative">
+									<div class="popover raised" id="ms-undo" hidden style="right:12px;top:-6px" role="dialog" aria-label="Dismissed shows">
+										<div class="row" style="padding:6px"><span class="grow" style="font-size:13px"><b style="font-weight:600">Pantheon</b> · whole show</span><button class="btn xs outline" data-toast="Pantheon's missing season shows again after the next look.">Undo</button></div>
+									</div>
+									<ul id="gaps"></ul>
+								</div>
+							</details>
+							<p class="quiet-line gaps-dismissed" style="position:relative"><i data-i="check"></i><span>Missing seasons: none open</span><span aria-hidden="true">·</span><span>1 dismissed</span><span aria-hidden="true">·</span><button data-pop="ms-undo2" aria-expanded="false">Undo</button>
+								<span class="popover raised" id="ms-undo2" hidden style="left:0;top:34px" role="dialog" aria-label="Dismissed shows"><span class="row" style="padding:6px"><span class="grow" style="font-size:13px;color:var(--fg)"><b style="font-weight:600">Pantheon</b> · whole show</span><button class="btn xs outline">Undo</button></span></span>
+							</p>
+						</div>
+
+						<!-- ====================================================== the follows themselves -->
+						<div class="pop-only">
+							<ul id="p-active" role="tabpanel"></ul>
+							<ul id="p-paused" role="tabpanel" hidden></ul>
+							<ul id="p-finished" role="tabpanel" hidden></ul>
+							<ul id="p-all" role="tabpanel" hidden></ul>
+						</div>
+						<div class="quiet-only empty">
+							<div class="e-ico"><i data-i="rss"></i></div>
+							<h3>Not following any shows</h3>
+							<p>Follow a show and Reelix grabs each new episode as it airs, the way you asked. Upcoming episodes appear above once there are some.</p>
+							<button class="btn" style="margin-top:6px"><i data-i="plus"></i>Follow a show</button>
+						</div>
+					</div>
+				</main>
+				<nav class="bnav" data-bottomnav></nav>
+			</div>
+		</div>
+		<div class="layer"><div class="overlay"></div></div>
+	</div>
+
+	<section class="notes surface-card">
+		<h2>Following — what to look at</h2>
+		<ol>
+			<li><b>Four states stay four:</b> <code>Active / Paused / Finished / All</code> (paused is never folded into “done”).</li>
+			<li><b>Upcoming</b> is open by default, day-grouped, date-only in the server time zone, deduplicated by <code>(title, season, episode)</code>, paused follows and filed episodes excluded. It caps at <b>5 rows</b> so the follows remain above the fold; <em>Show 4 more</em> expands in place. Omitted entirely when empty.</li>
+			<li><b>Missing seasons</b> is closed by default; its summary still carries the count. One row per show groups several seasons; whole seasons vs exact episodes read differently; each season links to <code>/discover?title=…&amp;season=…</code>; <em>Follow</em> appears only when <code>facts.followable</code> and not already followed.</li>
+			<li>Switch to <b>Quiet · Empty</b> with <em>Missing seasons → Open</em>: the strip still renders above the empty follows list — it never depends on follows.</li>
+		</ol>
+	</section>
+</div>
+
+<script>
+	const DAYS = [
+		{ d: "Today", w: "Sat 26 Dec", today: true, eps: [["Frieren", "frieren", "S2 · E11", "The Land Where Souls Rest", "grabbed"], ["Severance", "severance", "S3 · E02", "Hello, Ms. Cobel", "wanted"]] },
+		{ d: "Sun", w: "27 Dec", eps: [["The Bear", "bear", "S5 · E01", "Doors", "wanted"]] },
+		{ d: "Mon", w: "28 Dec", eps: [["Dandadan", "dandadan", "S2 · E13", "Untitled", "wanted"]] },
+		{ d: "Tue", w: "29 Dec", eps: [["Shōgun", "shogun", "S2 · E04", "The Eighth Fan", "wanted"]] },
+		{ d: "Wed", w: "30 Dec", eps: [["Severance", "severance", "S3 · E03", "Untitled", "wanted"]] },
+		{ d: "Thu", w: "31 Dec", eps: [["Frieren", "frieren", "S2 · E12", "Untitled", "wanted"]] },
+		{ d: "Fri", w: "1 Jan", eps: [["The Bear", "bear", "S5 · E02", "Untitled", "wanted"], ["Dandadan", "dandadan", "S2 · E14", "Untitled", "wanted"]] },
+	];
+	let n = 0;
+	document.getElementById("days").innerHTML = DAYS.map((day) => {
+		const rows = day.eps.map(([t, a, se, en, st]) => {
+			const hide = ++n > 5 ? " cap-hide" : "";
+			return `<li><a class="ep${hide}" href="detail.html?screen=title-show">${R.thumb(a, undefined, 22)}<span class="nm">${t}</span><span class="se">${se}</span><span class="en">${en}</span>${st === "grabbed" ? '<span class="badge info">Grabbed</span>' : '<span class="badge outline">Wanted</span>'}</a></li>`;
+		});
+		const allHidden = rows.every((r) => r.includes("cap-hide"));
+		return `<li class="day${day.today ? " today" : ""}${allHidden ? " cap-hide" : ""}"><p class="when"><b>${day.d}</b>${day.w}</p><ul>${rows.join("")}</ul></li>`;
+	}).join("");
+
+	const GAPS = [
+		{ name: "The Expanse", year: 2015, art: "expanse", seasons: [["Season 3", "whole season · 13 episodes", 3], ["Season 4", "whole season · 10 episodes", 4]], followable: false, why: "Ended · nothing new to follow" },
+		{ name: "Severance", year: 2022, art: "severance", seasons: [["Season 1", "episodes 4 and 7 missing", 1]], followable: true, followed: true },
+		{ name: "Silo", year: 2023, art: "silo", seasons: [["Season 2", "whole season · 10 episodes", 2]], followable: true },
+	];
+	document.getElementById("gaps").innerHTML = GAPS.map((g) => `
+		<li class="gaprow">
+			${R.thumb(g.art, undefined, 40)}
+			<div style="min-width:0">
+				<p><a href="detail.html?screen=title-show" style="font-weight:600">${g.name}</a> <span class="muted xs">${g.year}</span>${g.followed ? ' <span class="badge primary" style="margin-left:4px">Following</span>' : ""}</p>
+				<div class="seasons">${g.seasons.map(([s, d, num]) => `<p class="season"><span>${s}</span><span class="muted">${d}</span><a class="lnk" href="discover.html?q=" aria-label="Find releases for ${g.name} ${s}">Find ${s.replace("Season ", "S")} →</a></p>`).join("")}</div>
+				${g.why ? `<p class="muted xs" style="margin-top:4px">${g.why}</p>` : ""}
+			</div>
+			<div class="acts">
+				${g.followable && !g.followed ? `<button class="btn sm outline" data-toast="Chat opened with: “Follow show tmdb:tv/125988 from season 2.”">${R.icon("rss")}Follow</button>` : ""}
+				<button class="btn sm ghost icon" aria-label="Ask about ${g.name}'s missing seasons" data-toast="Chat opened with an ID-only prompt (season_gap finding).">${R.icon("ask")}</button>
+				<button class="btn sm ghost quiet icon" aria-label="Not interested in ${g.name}'s missing seasons" data-toast="Dismissed for this show." data-toast-action="Undo">${R.icon("x")}</button>
+			</div>
+		</li>`).join("");
+
+	const F = [
+		{ s: "active", name: "Severance", year: 2022, art: "severance", next: "Next S3 · E02 today", state: '<span class="badge outline">Wanted</span>', ask: "2160p if there is one, else 1080p", last: "Last grabbed S3 · E01 · Sat 19 Dec" },
+		{ s: "active", name: "Frieren", year: 2023, art: "frieren", next: "Next S2 · E11 today", state: '<span class="badge info">Grabbed · downloading 64%</span>', ask: "Chinese subtitles, the fansub group's release", last: "Last filed S2 · E10 · Sat 19 Dec" },
+		{ s: "active", name: "The Bear", year: 2022, art: "bear", next: "Next S5 · E01 Sun 27 Dec", state: '<span class="badge outline">Wanted</span>', ask: "", last: "S4 complete · 10 of 10 filed" },
+		{ s: "active", name: "Dandadan", year: 2024, art: "dandadan", next: "Next S2 · E13 Mon 28 Dec", state: '<span class="badge outline">Wanted</span>', ask: "Simulcast, English subtitles", last: "Last filed S2 · E12 · Mon 21 Dec" },
+		{ s: "active", name: "Shōgun", year: 2024, art: "shogun", next: "Next S2 · E04 Tue 29 Dec", state: '<span class="badge warn">Stalled 2 days</span>', ask: "", last: "S2 · E03 has no seeds yet" },
+		{ s: "paused", name: "Slow Horses", year: 2022, art: "slowhorses", next: "Paused since 2 Dec", state: '<span class="badge warn">Paused</span>', ask: "", last: "Upcoming episodes aren't listed while paused", resume: true },
+		{ s: "finished", name: "Pantheon", year: 2022, art: "pantheon", next: "Finished · both seasons filed", state: '<span class="badge ok">Complete</span>', ask: "", last: "" },
+	];
+	const row = (f) => `<li class="follow">
+		<a href="detail.html?screen=title-show" tabindex="-1" aria-hidden="true">${R.thumb(f.art, undefined, 80)}</a>
+		<div style="min-width:0;flex:1">
+			<h2><a href="detail.html?screen=title-show">${f.name}</a> <span class="muted" style="font-family:var(--ui-font);font-size:13px;font-weight:400;letter-spacing:0">${f.year}</span></h2>
+			<div class="facts"><span style="color:var(--fg)">${f.next}</span>${f.state}${f.last ? `<span>${f.last}</span>` : ""}</div>
+			${f.ask ? `<p class="ask owner-words">${f.ask}</p>` : ""}
+			${f.resume ? `<button class="btn sm outline" style="margin-top:8px">${R.icon("play")}Resume</button>` : ""}
+		</div>
+	</li>`;
+	for (const s of ["active", "paused", "finished"]) document.getElementById(`p-${s}`).innerHTML = F.filter((f) => f.s === s).map(row).join("");
+	document.getElementById("p-all").innerHTML = F.map(row).join("");
+</script>
+</body>
+</html>

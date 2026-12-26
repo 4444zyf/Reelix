@@ -156,8 +156,9 @@
 		"askFollow": "追更 ",
 		"tabs": {
 			"active": "进行中",
-			"done": "已暂停和已完成",
-			"all": "全部"
+			"all": "全部",
+			"paused": "已暂停",
+			"finished": "已完结"
 		},
 		"search": "按剧名搜索",
 		"empty": "还没有追更任何剧",
@@ -171,7 +172,33 @@
 		"tabsLabel": "筛选追更",
 		"emptyTab": {
 			"active": "目前没有进行中的追更",
-			"done": "没有已暂停或已完结的追更"
+			"paused": "没有暂停的剧集",
+			"finished": "还没有完结的"
+		},
+		"upcoming": {
+			"title": "即将播出",
+			"range": "{{from}} – {{to}}",
+			"today": "今天",
+			"code": "S{{season}} · E{{episode}}",
+			"grabbed": "已抓取",
+			"wanted": "待抓取",
+			"less": "收起",
+			"tz": "日期按服务器时区（{{tz}}）",
+			"meta_other": "未来 7 天 · {{count}} 集",
+			"more_other": "再显示 {{count}} 条"
+		},
+		"missingSeasons": {
+			"title": "缺失的季",
+			"following": "追更中",
+			"season": "第 {{n}} 季",
+			"partial": "缺第 {{list}} 集",
+			"find": "查找第 {{n}} 季 →",
+			"ended": "已完结 · 没有可追的新集",
+			"followPrompt": "从第 {{n}} 季开始追更剧集 {{id}}。",
+			"askPrompt": "介绍一下缺季发现 {{key}}。",
+			"nothing": "缺失的季：没有待处理的",
+			"meta_other": "{{count}} 部剧 · 整季 {{seasons}} · 单集 {{episodes}}",
+			"whole_other": "整季 · {{count}} 集"
 		}
 	},
 	"downloads": {
@@ -185,7 +212,9 @@
 		"emptyHint": "向 Reelix 提个需求，或在热门中挑选一个资源。",
 		"tabsLabel": "筛选下载",
 		"titleOnly": "仅 {{title}}",
-		"showAll": "显示全部下载"
+		"showAll": "显示全部下载",
+		"free": "下载目录剩余 {{size}}",
+		"freeDownloader": "下载器剩余 {{size}}"
 	},
 	"search": {
 		"sortBest": "最佳匹配",
@@ -219,8 +248,6 @@
 		}
 	},
 	"trends": {
-		"title": "热门",
-		"subtitle": "大家在看什么、什么适合你，以及搜索",
 		"trending": "热门榜单",
 		"all": "全部",
 		"films": "电影",
@@ -241,7 +268,6 @@
 		"noModel": "没有可用的模型来挑选推荐。",
 		"failed": "这次没能生成推荐：{{error}}",
 		"noneFits": "本周榜单里没有合你口味的，稍后再试。",
-		"askSuggestion": "你推荐了 {{name}}（{{year}}）[{{id}}]，理由是：{{reason}} ",
 		"fromHistory_other": "已参考 {{users}} 在媒体服务器上的观看记录（{{count}} 部）。",
 		"historyError": "无法读取媒体服务器的观看记录，本次未使用：{{error}}",
 		"noModelLink": "在 设置 → 模型 中设置",
@@ -255,5 +281,35 @@
 		"choose": "选择播放器…",
 		"none": "此作品暂无可用播放器。Infuse 需要匹配 TMDB；Swiftfin 和 Jellyfin 需要设置好 Jellyfin 插件（设置 → 插件）。",
 		"notInLibrary": "此作品还不在你的媒体库中。"
+	},
+	"discover": {
+		"title": "发现",
+		"subtitle": "搜索、为你推荐、正在流行",
+		"spotlight": "焦点推荐",
+		"findReleases": "查找资源",
+		"ask": "询问",
+		"notForMe": "不感兴趣",
+		"notForMeDone": "已在此设备上从推荐中隐藏。",
+		"askPrompt": "介绍一下推荐 {{id}}。",
+		"findingPrompt": "介绍一下整理发现 {{key}}。",
+		"back": "返回发现",
+		"forYouEmpty": "还没有推荐",
+		"forYouEmptyHint": "Reelix 从媒体服务器读到一些观看记录后就会出现推荐，且不会包含你已有或看过的作品。",
+		"makePicks": "立即生成推荐",
+		"completeShelf": {
+			"title": "补全片架",
+			"nothing": "补全片架：没有缺失",
+			"notThisFilm": "不要这部",
+			"notThisCollection": "不要这个系列",
+			"notThisDirector": "不要这位导演",
+			"count_other": "你收藏的系列和导演中还缺 {{count}} 部"
+		},
+		"migration": {
+			"title": "“整理”标签页已移除——它的建议现在出现在你会用到的地方",
+			"dismiss": "关闭",
+			"seasons_other": "{{count}} 部剧集缺季 → 追更",
+			"collections_other": "你的合集中有 {{count}} 处已上映缺失 → 各合集",
+			"cleanup_other": "{{count}} 条清理建议 → 设置 → 媒体库 → 维护"
+		}
 	}
 }

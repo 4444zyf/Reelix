@@ -303,20 +303,22 @@
 		"matches_other": "Today it would allow {{count}} torrents, {{size}}.",
 		"noMatches": "Today it would allow nothing among the torrents in the downloader."
 	},
-	"programme": {
-		"plainHeadline": "Programme: the week of {{date}}",
-		"quiet": "A quiet week",
-		"digest": {
-			"arrived_one": "Arrived: {{count}} title",
-			"arrived_other": "Arrived: {{count}} titles",
-			"airs": "{{day}}: {{name}} {{episode}}",
-			"pick": "One for you: {{name}}",
-			"leaving_one": "Leaving the trash from {{date}}: {{count}} file, about {{size}}",
-			"leaving_other": "Leaving the trash from {{date}}: {{count}} files, about {{size}}",
-			"trackers_one": "Tracker accounts: {{count}} needs you",
-			"trackers_other": "Tracker accounts: {{count}} need you",
-			"collection_one": "Collection: {{count}} new",
-			"collection_other": "Collection: {{count}} new"
+	"trashExpiring": {
+		"title": "Trash expiring soon",
+		"body": "Removed items expiring in the next seven days: {{count}}. Open the Inbox to review or restore them."
+	},
+	"libraryRemove": {
+		"title": "Approve removing {{name}} ({{id}})?",
+		"cullTitle": "Approve cleanup for {{name}} ({{id}})?",
+		"season": "Season {{season}}. Episodes: {{episodes}}.",
+		"allEpisodes": "All selected episodes",
+		"selection": "Library entries: {{files}}. Measured size: {{size}}.",
+		"downloads": "Affected torrents: {{count}}. Known download size: {{size}}.",
+		"unknownSize": "Some sizes are unknown.",
+		"level": {
+			"entry": "Remove the selected library entries. Last copies go to trash.",
+			"torrent": "Remove the selected library entries and their torrents. Download data stays on disk.",
+			"data": "Remove the selected library entries and their torrents, and delete the downloaded data."
 		}
 	},
 	"watch": {
@@ -621,7 +623,14 @@
 		"watch_ask": "Answering from what you are watching",
 		"watch_recap": "Recalling the story so far",
 		"collection_findings": "Looking through the collection",
-		"programme_show": "Opening the weekly programme",
+		"library_storage": "Measuring library storage",
+		"library_removed": "Checking removed library entries",
+		"library_restore": "Restoring library entries",
+		"collection_dismiss": "Dismissing a collection finding",
+		"collection_restore": "Restoring a collection finding",
+		"collection_cull_check": "Verifying a cleanup suggestion",
+		"collection_check": "Checking the shelf and space",
+		"collections_organize": "Organizing collections",
 		"film_night_plan": "Planning a film night",
 		"film_night_propose": "Choosing the films for film night",
 		"film_night_show": "Checking the film night",
@@ -634,7 +643,7 @@
 		"standing_draft": "Drafting a standing approval",
 		"standing_list": "Checking standing approvals",
 		"library_list": "Looking through the library",
-		"library_remove": "Removing {{name}} from the library",
+		"library_remove": "Requesting approval to remove {{name}}",
 		"follow_add": "Following {{name}}",
 		"follow_list": "Checking followed shows",
 		"follow_check": "Checking followed shows for new episodes",

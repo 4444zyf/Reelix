@@ -1,7 +1,9 @@
 # A weekly programme
 
 Date: 2026-12-07
-Status: agreed on 2026-12-08 (every question answered with its recommendation); built on 2026-12-08, see §Implementation status. Revised on 2026-12-07 after an independent review (§12).
+Status: **Superseded on 2026-12-26 by [ui-rearchitecture.md](ui-rearchitecture.md)** (Programme removal, §1 and §7). Agreed and built on 2026-12-08; kept as the historical record of what the weekly programme was.
+
+> **Superseded.** The weekly programme is gone: no `/programme` page (old links redirect to `/library`), no weekly `programme` job, no `schedule.programme_day` / `schedule.programme_at`, no `programme.*` operations and no `programme` event. Its five parts now live where the owner already looks ([ui-rearchitecture.md](ui-rearchitecture.md) §2.1): **Arrived** → Library → Shelf, sorted *Recently added* with a 7-day "New" badge; **Next week** → Following → *Upcoming · next 7 days*; **One for you** → Discover → *For you* Spotlight; **Leaving the trash** → the title page's banner and a nightly Inbox notice with per-file and bulk Restore; **The house** → Downloads' free space and Settings → Overview → Storage. Historical Inbox items keep their summary and body; their "Open programme" button is removed. Everything below describes the retired feature.
 
 Related: design §5.9 (nightly tidy-up and morning summary), §4.5 (background work, spending), §7.4 (Telegram); [trends.md](trends.md) §2 (suggestions); [web-app.md](web-app.md) (notifications); [ui-themes.md](ui-themes.md); [collection-curator.md](collection-curator.md) §7.1.
 

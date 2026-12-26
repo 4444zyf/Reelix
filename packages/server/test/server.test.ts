@@ -121,3 +121,33 @@ test("web API: first-run password, login, cookie, cross-site refusal, rate limit
 	assert.equal((await req("/api/login", { method: "POST", body: JSON.stringify({ password: "correct horse" }), headers: { "x-forwarded-for": "1.1.1.1" } })).status, 200);
 	app.close();
 });
+
+test("status reports active downloads and transfers that need attention", async () => {
+	const { app } = tempApp();
+	const host = {
+		router: { refreshMagpie: async () => {}, describe: () => ({}) },
+		spendToday: () => ({ reached: false }), availableModels: () => [],
+	};
+	const jobs = { summary: () => ({}) };
+	const api = webApp({ app, host: host as any, jobs: jobs as any });
+	try {
+		const setup = await api.request("http://reelix.local/api/setup-password", {
+			method: "POST", headers: { host: "reelix.local", "content-type": "application/json" },
+			body: JSON.stringify({ password: "status fixture password" }),
+		});
+		const cookie = setup.headers.get("set-cookie")!.split(";")[0]!;
+		const status = async () => {
+			const response = await api.request("http://reelix.local/api/status", { headers: { host: "reelix.local", cookie } });
+			assert.equal(response.status, 200);
+			return (await response.json() as { downloads: { active: number; attention: number } }).downloads;
+		};
+		assert.deepEqual(await status(), { active: 0, attention: 0 });
+		const insert = app.db.prepare("INSERT INTO downloads (hash, name, state, added_at) VALUES (?, ?, ?, ?)");
+		for (const [i, state] of ["added", "downloading", "complete", "complete", "stalled", "needs_agent", "gone", "filed", "removed", "paused"].entries()) {
+			insert.run(String(i), "Download", state, nowIso());
+		}
+		assert.deepEqual(await status(), { active: 4, attention: 3 });
+	} finally {
+		app.close();
+	}
+});

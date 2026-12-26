@@ -74,5 +74,13 @@
 	"image": {
 		"save": "Сохранить изображение",
 		"saveFailed": "Не удалось сохранить изображение."
+	},
+	"dismissed": {
+		"undo": "Вернуть",
+		"label": "Скрытые предложения",
+		"line_one": "{{count}} скрыт",
+		"line_few": "{{count}} скрыто",
+		"line_many": "{{count}} скрыто",
+		"line_other": "{{count}} скрыто"
 	}
 }

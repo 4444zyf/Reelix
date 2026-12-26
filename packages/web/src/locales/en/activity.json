@@ -159,7 +159,7 @@
 			"translation_sweep": "Check subtitle translations",
 			"follow_tick": "Check followed shows",
 			"follow_refresh": "Refresh followed shows' episodes",
-			"programme": "Weekly programme",
+			"programme": "Weekly programme (retired)",
 			"curator": "Library curator",
 			"collections-catchup": "Organize pending collections"
 		}
@@ -219,6 +219,32 @@
 			"today": "Today",
 			"yesterday": "Yesterday",
 			"earlier": "Earlier"
+		},
+		"trash": {
+			"eyebrow": "Nightly · {{time}} · updates itself as files are restored",
+			"lead": "Restore any you still want; the others are deleted for good when their time is up. {{size}} in total.",
+			"showing": "Showing the {{shown}} that expire first ·",
+			"morePrompt": "List removed files expiring within 7 days.",
+			"reviewPrompt": "Review removed files expiring within 7 days with me.",
+			"reviewInChat": "Review in chat",
+			"title_one": "{{count}} removed file leaves the trash within 7 days",
+			"title_other": "{{count}} removed files leave the trash within 7 days",
+			"restoreAll_one": "Restore all {{count}}",
+			"restoreAll_other": "Restore all {{count}}",
+			"more_one": "+{{count}} more in chat",
+			"more_other": "+{{count}} more in chat"
+		},
+		"cleanup": {
+			"lowSpace": "Space is low:",
+			"lowSpaceUnknown": "Space is low",
+			"data": "≈ {{size}} if the data is removed",
+			"entry": "{{size}} later (entry-only, after the trash)",
+			"review": "Review cleanup",
+			"never": "Nothing is removed without you.",
+			"films_one": "{{count}} film unplayed for 2+ years",
+			"films_other": "{{count}} films unplayed for 2+ years",
+			"unknown_one": "{{count}} size unknown",
+			"unknown_other": "{{count}} sizes unknown"
 		}
 	},
 	"browser": {

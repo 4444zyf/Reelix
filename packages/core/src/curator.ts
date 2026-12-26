@@ -7,6 +7,7 @@ import type { TmdbFilm, TmdbMakers } from "./clients/tmdb.ts";
 import { hasAnyCollectionItem, hasPlayableFiles } from "./collections.ts";
 import { json, kvGet, kvSet } from "./db.ts";
 import { LANGUAGE_NAMES, ownerLanguage } from "./i18n.ts";
+import { type CleanupEstimate, cleanupEstimate } from "./library-storage.ts";
 import { keptLookup, lookup } from "./lookups.ts";
 import { activeMediaServer } from "./media-server.ts";
 import { markOutside } from "./outside.ts";
@@ -73,6 +74,8 @@ type Row = Omit<Finding, "facts"> & { facts_json: string };
 const toFinding = ({ facts_json, ...r }: Row): Finding => ({ ...r, facts: json<FindingFacts>(facts_json, {} as FindingFacts) });
 
 const isScope = (key: string) => key.startsWith("dismiss:");
+const userCollectionIds = (f: UserCollectionGapFacts) => [f.primary.id, ...(f.also_in ?? []).map((c) => c.id)];
+const userCollectionScope = (id: string) => `dismiss:user_collection:${id}`;
 
 /** The wider dismissal a finding belongs to, if it has one. */
 function scopeOf(f: { key: string; kind: FindingKind; title_id: string; facts: FindingFacts }): { key: string; scope: ScopeFacts["scope"]; name: string } | undefined {
@@ -84,7 +87,7 @@ function scopeOf(f: { key: string; kind: FindingKind; title_id: string; facts: F
 	if (f.kind === "season_gap") return { key: `dismiss:show:${f.title_id}`, scope: "show", name: (f.facts as SeasonFacts).show.name };
 	if (f.kind === "user_collection_gap") {
 		const u = f.facts as UserCollectionGapFacts;
-		return { key: `dismiss:user_collection:${u.primary.id}`, scope: "user_collection", name: u.primary.name };
+		return { key: userCollectionScope(u.primary.id), scope: "user_collection", name: u.primary.name };
 	}
 	return undefined;
 }
@@ -648,11 +651,11 @@ export function curatorPrompt(app: Reelix, candidates: Finding[], places: number
 	].join("\n");
 	const user = [
 		`Their notes:\n${ownerPreferences(app) || "(none yet)"}`,
-		`Watched on their media server, most recent first:\n${historyText(history)}`,
-		`In their library or followed:\n${libraryText(app)}`,
+		`Watched on their media server, most recent first:\n${markOutside("media-server watch history", historyText(history))}`,
+		`In their library or followed:\n${markOutside("library and follows", libraryText(app))}`,
 		`Candidates (key | what | title | series or director | how much they have):\n${markOutside("TMDB and the library", candidates.map(candidateLine).join("\n"))}`,
 	].join("\n\n");
-	return { system, user };
+	return { system, user: app.redact(user) };
 }
 
 /**
@@ -763,11 +766,6 @@ export async function curatorLook(app: Reelix, o: { complete: Complete; capReach
 	);
 }
 
-/** Findings shown after a moment: the weekly programme's count (§7.1). */
-export function shownSince(app: Reelix, since: string): number {
-	return (app.db.prepare("SELECT COUNT(*) n FROM curator_findings WHERE shown_at > ? AND key NOT LIKE 'dismiss:%'").get(since) as { n: number }).n;
-}
-
 // ------------------------------------------------------------------ operations (§4.3)
 
 const getFinding = (app: Reelix, key: string): Finding | undefined => {
@@ -781,7 +779,7 @@ function requireFinding(app: Reelix, key: string): Finding {
 	return f;
 }
 
-export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; findings: Finding[] };
+export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; cleanup?: CleanupEstimate; findings: Finding[] };
 
 /** A finding in plain words, for the agent and the terminal. */
 function findingText(f: Finding): string {
@@ -792,25 +790,39 @@ function findingText(f: Finding): string {
 	}
 	const line = candidateLine(f).split(" | ").slice(1).join(" | ");
 	const space = f.kind === "cull" ? (f.facts as CullFacts) : undefined;
+	const detail = f.kind === "season_gap" ? ` | missing episodes: ${(f.facts as SeasonFacts).missing.join(", ")}`
+		: f.kind === "user_collection_gap" ? ` | primary collection ID: ${(f.facts as UserCollectionGapFacts).primary.id} | also in collection IDs: ${((f.facts as UserCollectionGapFacts).also_in ?? []).map((c) => c.id).join(", ") || "none"}` : "";
 	const est = space ? ` | about ${space.data.unknown ? "an unknown amount" : humanBytes(space.data.bytes)} freed with its data, ${space.entry.unknown ? "an unknown amount" : space.entry.bytes ? `${humanBytes(space.entry.bytes)} after ${space.entry.after_days} days` : "nothing"} by the entry alone` : "";
-	return `${f.key} [${f.state}] | ${f.title_id} | ${line}${est}${f.why ? ` | comment: ${f.why}` : ""}`;
+	return `${f.key} [${f.state}] | ${f.title_id} | ${line}${detail}${est}${f.why ? ` | comment: ${f.why}` : ""}`;
 }
 
 defineOperation({
 	name: "collection.findings",
 	summary: "The collection curator's findings: films missing from a series or by a director the owner collects, missing seasons, and films nobody played for two years that could be deleted",
-	description: "Shown findings by default; `all` adds candidates not yet chosen and dismissed ones. A cull is only a suggestion: removing is library.remove with `cull` set to the finding's key, which runs its tests again at that moment, and a removal that is your own idea is said first and waits for the owner.",
+	description: "Shown findings by default; `all` adds candidates not yet chosen and dismissed ones. A cull is only a suggestion: removing is library.remove with `cull` set to the finding's key, which runs its tests again at that moment, and requires the owner’s approval.",
 	effect: "read",
 	tool: "collection_findings",
 	input: Type.Object({
 		kind: Type.Optional(Type.Union([Type.Literal("user_collection_gap"), Type.Literal("collection_gap"), Type.Literal("maker_gap"), Type.Literal("season_gap"), Type.Literal("cull")])),
 		all: Type.Optional(Type.Boolean()),
+		state: Type.Optional(Type.Union([Type.Literal("shown"), Type.Literal("dismissed"), Type.Literal("all")])),
+		collection_id: Type.Optional(Type.String({ minLength: 1 })),
 	}),
 	async run(ctx, i) {
 		settleFindings(ctx.app);
-		const states = i.all ? ["candidate", "shown", "dismissed"] : ["shown"];
+		const state = i.state ?? (i.all ? "all" : "shown");
+		const states = state === "all" ? ["candidate", "shown", "dismissed"] : [state];
 		const rows = (ctx.app.db.prepare(`SELECT * FROM curator_findings WHERE state IN (${states.map(() => "?").join(",")}) ORDER BY shown_at DESC, first_seen DESC`).all(...states) as Row[]).map(toFinding);
-		return { ...lookSchedule(ctx.app), media_server: !!activeMediaServer(ctx.app), findings: rows.filter((f) => !i.kind || f.kind === i.kind) } satisfies CollectionFindings;
+		return { ...lookSchedule(ctx.app), media_server: !!activeMediaServer(ctx.app), cleanup: cleanupEstimate(ctx.app), findings: rows.filter((f) => {
+			if (i.kind && f.kind !== i.kind) return false;
+			if (!i.collection_id) return true;
+			if (f.kind !== "user_collection_gap") return false;
+			if (isScope(f.key)) return f.key === userCollectionScope(i.collection_id);
+			if (f.state === "dismissed") {
+				return !!ctx.app.db.prepare("SELECT 1 FROM collection_items WHERE collection_id = ? AND title_id = ?").get(i.collection_id, f.title_id);
+			}
+			return userCollectionIds(f.facts as UserCollectionGapFacts).includes(i.collection_id);
+		}) } satisfies CollectionFindings;
 	},
 	toText: (o: CollectionFindings) =>
 		[
@@ -824,17 +836,31 @@ defineOperation({
 
 defineOperation({
 	name: "collection.dismiss",
-	summary: 'Not interested in a finding; with `scope`, nothing more from its series, director or show. On a cull it is "Keep": never offered again',
+	summary: 'Dismiss a finding or mute a whole collection, director or show. For a user collection gap with multiple collections, specify collection_id. On a cull this means "Keep".',
 	effect: "write",
-	input: Type.Object({ key: Type.String(), scope: Type.Optional(Type.Boolean()) }),
+	tool: "collection_dismiss",
+	input: Type.Object({ key: Type.String(), scope: Type.Optional(Type.Boolean()), collection_id: Type.Optional(Type.String({ minLength: 1 })) }),
 	positional: ["key"],
 	async run(ctx, i) {
 		const f = requireFinding(ctx.app, i.key);
 		if (isScope(f.key)) throw new ReelixError("invalid_input", `${f.key} is already a dismissal.`);
 		const now = nowIso();
+		if (i.collection_id !== undefined && (!i.scope || f.kind !== "user_collection_gap")) {
+			throw new ReelixError("invalid_input", "collection_id applies only to a user collection gap with scope=true.");
+		}
+		let dismissed = f.key;
 		if (i.scope) {
-			const scope = scopeOf(f);
+			let scope = scopeOf(f);
+			if (f.kind === "user_collection_gap") {
+				const ids = userCollectionIds(f.facts as UserCollectionGapFacts);
+				const id = i.collection_id ?? (ids.length === 1 ? ids[0] : undefined);
+				if (!id || !ids.includes(id)) throw new ReelixError("invalid_input", "Choose a collection_id from this finding's primary or secondary collections.");
+				const collection = eligibleCollectionsForTitle(ctx.app, f.title_id, new Set()).find((c) => c.id === id);
+				if (!collection) throw new ReelixError("invalid_input", "The title is no longer in that collection.");
+				scope = { key: userCollectionScope(id), scope: "user_collection", name: collection.name };
+			}
 			if (!scope) throw new ReelixError("invalid_input", "A cull has no wider dismissal: Keep is for this film.");
+			dismissed = scope.key;
 			const facts: ScopeFacts = { scope: scope.scope, name: scope.name, key: f.key };
 			ctx.app.db
 				.prepare("INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen, closed_at) VALUES (?, ?, ?, ?, 'dismissed', ?, ?) ON CONFLICT(key) DO UPDATE SET facts_json = excluded.facts_json, state = 'dismissed', closed_at = excluded.closed_at")
@@ -844,7 +870,7 @@ defineOperation({
 				const updateFacts = ctx.app.db.prepare("UPDATE curator_findings SET facts_json = ? WHERE key = ?");
 				const close = ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?");
 				for (const o of openFindings(ctx.app)) {
-					if (o.kind !== "user_collection_gap" || scopeOf(o)?.key !== scope.key) continue;
+					if (o.kind !== "user_collection_gap" || !userCollectionIds(o.facts as UserCollectionGapFacts).some((id) => userCollectionScope(id) === scope.key)) continue;
 					const cols = eligibleCollectionsForTitle(ctx.app, o.title_id, dismissedScopes);
 					if (cols.length > 0) {
 						updateFacts.run(JSON.stringify({ ...(o.facts as UserCollectionGapFacts), primary: cols[0]!, also_in: cols.slice(1) }), o.key);
@@ -853,21 +879,22 @@ defineOperation({
 					}
 				}
 			} else {
-				ctx.app.db.prepare("UPDATE curator_findings SET state = 'dismissed', closed_at = ? WHERE key = ?").run(now, f.key);
-				// The others under it no longer hold; a restored dismissal brings them back at the next look.
+				// Mark the initiating row and its siblings as scope-closed ('done'), keeping explicit per-item dismissals distinct.
+				ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?").run(now, f.key);
 				for (const o of openFindings(ctx.app)) if (scopeOf(o)?.key === scope.key) ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?").run(now, o.key);
 			}
 		} else {
 			ctx.app.db.prepare("UPDATE curator_findings SET state = 'dismissed', closed_at = ? WHERE key = ?").run(now, f.key);
 		}
 		ctx.app.emit({ type: "collection" });
-		return { dismissed: i.scope ? scopeOf(f)!.key : f.key };
+		return { dismissed };
 	},
 	toText: (o: { dismissed: string }) => `Dismissed ${o.dismissed}.`,
 });
 
 defineOperation({
 	name: "collection.restore",
+	tool: "collection_restore",
 	summary: "Undo a dismissal of the collection curator",
 	description: "A finding that was shown goes back on the tab while fewer than twelve are open; otherwise, and for every cull, it is a candidate again and a later look may show it.",
 	effect: "write",
@@ -878,10 +905,11 @@ defineOperation({
 		if (f.state !== "dismissed") throw new ReelixError("invalid_input", `${f.key} is not dismissed.`);
 		// Back on the tab only if it was there, a place is left among the twelve, and it is not a cull: a cull's evidence
 		// is as old as its dismissal, so it waits as a candidate for a look to prove it again (§3.3).
-		const back = (key: string, allowDoneUserGap: boolean) => {
+		const back = (key: string) => {
 			const was = getFinding(ctx.app, key);
 			if (!was) return;
-			if (was.state !== "dismissed" && !(allowDoneUserGap && was.kind === "user_collection_gap" && was.state === "done")) return;
+			// Only reopen rows closed by the scope itself ('done'); leave explicit individual dismissals untouched.
+			if (isScope(f.key) ? was.state !== "done" : was.state !== "dismissed") return;
 			if (was.kind === "user_collection_gap") {
 				const dismissedScopes = new Set((ctx.app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
 				const cols = eligibleCollectionsForTitle(ctx.app, was.title_id, dismissedScopes);
@@ -897,8 +925,14 @@ defineOperation({
 		};
 		if (isScope(f.key)) {
 			ctx.app.db.prepare("DELETE FROM curator_findings WHERE key = ?").run(f.key);
-			back((f.facts as ScopeFacts).key, true);
-		} else back(f.key, false);
+			back((f.facts as ScopeFacts).key);
+		} else {
+			const parent = scopeOf(f);
+			if (parent && f.kind !== "user_collection_gap" && getFinding(ctx.app, parent.key)?.state === "dismissed") {
+				throw new ReelixError("invalid_input", "Restore the wider dismissal first.");
+			}
+			back(f.key);
+		}
 		ctx.app.emit({ type: "collection" });
 		const now = getFinding(ctx.app, isScope(f.key) ? (f.facts as ScopeFacts).key : f.key);
 		return { restored: f.key, shown: now?.state === "shown" };
@@ -906,7 +940,7 @@ defineOperation({
 	toText: (o: { restored: string; shown: boolean }) => `Restored ${o.restored}${o.shown ? "" : "; it is a candidate again, for a later look to choose"}.`,
 });
 
-export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal };
+export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal | "not_shown" };
 
 /** A finding that is a cull, or a refusal. */
 function requireCullFinding(app: Reelix, key: string): Finding {
@@ -917,8 +951,11 @@ function requireCullFinding(app: Reelix, key: string): Finding {
 
 /** §3.3 again for one cull, with evidence read now: its facts are renewed, or the finding closes and says why. */
 async function checkCull(app: Reelix, f: Finding): Promise<CullCheck> {
+	const evidence = await watchEvidence(app);
+	const live = getFinding(app, f.key);
+	if (!live || live.state !== "shown") return { ok: false, reason: (live?.facts as CullFacts | undefined)?.closed ?? "not_shown" };
 	const row = app.db.prepare("SELECT * FROM titles WHERE id = ?").get(f.title_id) as TitleRow | undefined;
-	const r = row && row.tmdb_id ? cullTests(app, row, await watchEvidence(app)) : { refused: "gone" as const };
+	const r = row && row.tmdb_id ? cullTests(app, row, evidence) : { refused: "gone" as const };
 	if ("facts" in r) {
 		app.db.prepare("UPDATE curator_findings SET facts_json = ? WHERE key = ?").run(JSON.stringify(r.facts), f.key);
 		return { ok: true, facts: r.facts };
@@ -942,19 +979,24 @@ export async function requireCull(app: Reelix, key: string, titleId: string): Pr
 		}
 		throw new ReelixError("cull_in_collection", "The cull no longer holds (in_collection); nothing was removed and the finding is closed.");
 	}
-	if (f.state !== "shown") throw new ReelixError("invalid_input", `${key} is not on the Collection tab (${f.state}); nothing was removed.`);
+	if (f.state !== "shown") throw new ReelixError("cull_not_shown", "The cull is no longer an open cleanup suggestion; nothing was removed.");
 	const r = await checkCull(app, f);
 	if (!r.ok) throw new ReelixError(`cull_${r.reason}`, `The cull no longer holds (${r.reason}); nothing was removed and the finding is closed.`);
 }
 
 defineOperation({
 	name: "collection.cull_check",
+	tool: "collection_cull_check",
 	summary: "Check a cull again before removing: every test is run for this one film; when one no longer holds the finding closes and says why",
 	effect: "read",
 	input: Type.Object({ key: Type.String() }),
 	positional: ["key"],
 	async run(ctx, i): Promise<CullCheck> {
-		return checkCull(ctx.app, requireCullFinding(ctx.app, i.key));
+		const finding = requireCullFinding(ctx.app, i.key);
+		if (finding.state !== "shown") return { ok: false, reason: (finding.facts as CullFacts).closed ?? "not_shown" };
+		return checkCull(ctx.app, finding);
 	},
-	toText: (o: CullCheck) => (o.ok ? "Every test still holds: the film may be removed (library.remove with `cull` set to this key, by the owner)." : `The cull no longer holds (${o.reason}); the finding is closed.`),
+	toText: (o: CullCheck) => o.ok
+		? `The cull still holds. Estimated with its data: ${humanBytes(o.facts.data.bytes)}${o.facts.data.unknown ? " (some sizes unknown)" : ""}. Estimated for the entry alone: ${humanBytes(o.facts.entry.bytes)} after ${o.facts.entry.after_days} days${o.facts.entry.unknown ? " (some sizes unknown)" : ""}. Pass this key as cull to library_remove for approval.`
+		: `This cull is unavailable for removal (${o.reason}).`,
 });

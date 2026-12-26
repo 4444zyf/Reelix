@@ -172,8 +172,9 @@
 		"askFollow": "Suis ",
 		"tabs": {
 			"active": "Actifs",
-			"done": "En pause et terminés",
-			"all": "Tous"
+			"all": "Tous",
+			"paused": "En pause",
+			"finished": "Terminés"
 		},
 		"search": "Rechercher une série",
 		"empty": "Aucune série suivie pour l’instant",
@@ -189,7 +190,41 @@
 		"tabsLabel": "Filtrer les suivis",
 		"emptyTab": {
 			"active": "Aucun suivi en cours",
-			"done": "Aucun suivi en pause ou terminé"
+			"paused": "Aucune série en pause",
+			"finished": "Rien de terminé pour l’instant"
+		},
+		"upcoming": {
+			"title": "À venir",
+			"range": "{{from}} – {{to}}",
+			"today": "Aujourd’hui",
+			"code": "S{{season}} · É{{episode}}",
+			"grabbed": "Récupéré",
+			"wanted": "Voulu",
+			"less": "Afficher moins",
+			"tz": "Dates dans le fuseau horaire du serveur ({{tz}})",
+			"meta_one": "7 prochains jours · {{count}} épisode",
+			"meta_many": "7 prochains jours · {{count}} d’épisodes",
+			"meta_other": "7 prochains jours · {{count}} épisodes",
+			"more_one": "Afficher {{count}} de plus",
+			"more_many": "Afficher {{count}} de plus",
+			"more_other": "Afficher {{count}} de plus"
+		},
+		"missingSeasons": {
+			"title": "Saisons manquantes",
+			"following": "Suivi",
+			"season": "Saison {{n}}",
+			"partial": "épisodes {{list}} manquants",
+			"find": "Chercher S{{n}} →",
+			"ended": "Terminée · rien de nouveau à suivre",
+			"followPrompt": "Suis la série {{id}} à partir de la saison {{n}}.",
+			"askPrompt": "Parle-moi du constat de saisons manquantes {{key}}.",
+			"nothing": "Saisons manquantes : aucune en cours",
+			"meta_one": "{{count}} série · {{seasons}} saisons entières · {{episodes}} épisodes",
+			"meta_many": "{{count}} de séries · {{seasons}} saisons entières · {{episodes}} épisodes",
+			"meta_other": "{{count}} séries · {{seasons}} saisons entières · {{episodes}} épisodes",
+			"whole_one": "saison entière · {{count}} épisode",
+			"whole_many": "saison entière · {{count}} d’épisodes",
+			"whole_other": "saison entière · {{count}} épisodes"
 		}
 	},
 	"downloads": {
@@ -203,7 +238,9 @@
 		"emptyHint": "Demandez quelque chose à Reelix, ou choisissez une version dans Tendances.",
 		"tabsLabel": "Filtrer les téléchargements",
 		"titleOnly": "Seulement {{title}}",
-		"showAll": "Afficher tous les téléchargements"
+		"showAll": "Afficher tous les téléchargements",
+		"free": "{{size}} libres sur les téléchargements",
+		"freeDownloader": "{{size}} libres sur le client de téléchargement"
 	},
 	"search": {
 		"sortBest": "Meilleure correspondance",
@@ -237,8 +274,6 @@
 		}
 	},
 	"trends": {
-		"title": "Tendances",
-		"subtitle": "Ce qui est populaire, ce qui vous plaira, et la recherche",
 		"trending": "Tendances",
 		"all": "Tout",
 		"films": "Films",
@@ -259,7 +294,6 @@
 		"noModel": "Aucun modèle disponible pour choisir des suggestions.",
 		"failed": "Impossible de faire des suggestions cette fois : {{error}}",
 		"noneFits": "Rien dans les listes de la semaine ne correspond à vos goûts. Réessayez plus tard.",
-		"askSuggestion": "Tu as suggéré {{name}} ({{year}}) [{{id}}] parce que : {{reason}} ",
 		"fromHistory_one": "D'après l'historique du serveur multimédia de {{users}} ({{count}} titre).",
 		"fromHistory_other": "D'après l'historique du serveur multimédia de {{users}} ({{count}} titres).",
 		"historyError": "L'historique du serveur multimédia n'a pas pu être lu, il n'a donc pas été utilisé : {{error}}",
@@ -275,5 +309,43 @@
 		"choose": "Lire avec…",
 		"none": "Aucun lecteur n'est disponible pour ce titre. Infuse a besoin d'une correspondance TMDB ; Swiftfin et Jellyfin demandent que le plugin Jellyfin soit configuré (Réglages → Plugins).",
 		"notInLibrary": "Ce titre n'est pas encore dans votre bibliothèque."
+	},
+	"discover": {
+		"title": "Découvrir",
+		"subtitle": "Cherchez tout, des choix pour vous, et ce qui est populaire",
+		"spotlight": "À la une",
+		"findReleases": "Chercher des sorties",
+		"ask": "Demander",
+		"notForMe": "Pas pour moi",
+		"notForMeDone": "Masqué de vos choix sur cet appareil.",
+		"askPrompt": "Parle-moi de la suggestion {{id}}.",
+		"findingPrompt": "Parle-moi du constat du curateur {{key}}.",
+		"back": "Retour à Découvrir",
+		"forYouEmpty": "Pas encore de choix",
+		"forYouEmptyHint": "Les choix apparaissent dès que Reelix a lu un peu d’historique sur votre serveur multimédia. Ils n’incluent jamais ce que vous possédez ou avez vu.",
+		"makePicks": "Faire des choix maintenant",
+		"completeShelf": {
+			"title": "Complétez votre étagère",
+			"nothing": "Complétez votre étagère : rien ne manque",
+			"notThisFilm": "Pas ce film",
+			"notThisCollection": "Pas cette série",
+			"notThisDirector": "Pas ce réalisateur",
+			"count_one": "{{count}} manque dans les séries et réalisateurs que vous gardez",
+			"count_many": "{{count}} manquent dans les séries et réalisateurs que vous gardez",
+			"count_other": "{{count}} manquent dans les séries et réalisateurs que vous gardez"
+		},
+		"migration": {
+			"title": "L’onglet Curateur a disparu — ses suggestions sont désormais là où vous en avez besoin",
+			"dismiss": "Fermer",
+			"seasons_one": "{{count}} série avec des saisons manquantes → Suivis",
+			"seasons_many": "{{count}} de séries avec des saisons manquantes → Suivis",
+			"seasons_other": "{{count}} séries avec des saisons manquantes → Suivis",
+			"collections_one": "{{count}} manque sorti dans vos collections → chaque collection",
+			"collections_many": "{{count}} de manques sortis dans vos collections → chaque collection",
+			"collections_other": "{{count}} manques sortis dans vos collections → chaque collection",
+			"cleanup_one": "{{count}} suggestion de nettoyage → Réglages → Bibliothèque → Entretien",
+			"cleanup_many": "{{count}} de suggestions de nettoyage → Réglages → Bibliothèque → Entretien",
+			"cleanup_other": "{{count}} suggestions de nettoyage → Réglages → Bibliothèque → Entretien"
+		}
 	}
 }

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Title &amp; Collection detail · Reelix UI rearchitecture mock</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script>
+	window.MOCK_TOGGLES = [
+		{ key: "screen", label: "Screen", options: [["title-film", "Film"], ["title-show", "Show"], ["title-clean", "Nothing to say"], ["collection", "Collection"], ["collection-muted", "Collection · muted"]] },
+	];
+</script>
+<script src="shared.js"></script>
+<style>
+	html:not([data-screen^="title"]) .s-title, html:not([data-screen^="collection"]) .s-coll { display: none !important; }
+	html:not([data-screen="title-film"]):not([data-screen="title-clean"]) .s-film, html:not([data-screen="title-show"]) .s-show { display: none !important; }
+	html[data-screen="title-clean"] .s-banner, html[data-state="quiet"] .s-banner { display: none !important; }
+	html:not([data-screen="collection-muted"]) .s-muted, html[data-screen="collection-muted"] .s-unmuted { display: none !important; }
+	.t-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
+	.t-poster { width: 200px; }
+	.t-poster .thumb { width: 100%; border-radius: var(--radius); box-shadow: 0 18px 40px rgb(0 0 0 / .4); }
+	.facts { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; }
+	.facts div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+	.facts dt { color: var(--muted-fg); }
+	.overview { font-family: var(--prose-font); font-size: var(--prose-size); line-height: var(--prose-leading); max-width: 68ch; }
+	.section { padding: 16px; margin-top: 16px; }
+	.section > h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+	.section > h2 svg { color: var(--muted-fg); }
+	.seasons-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+	.seas { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line); font-size: 13px; }
+	.seas.miss { border-style: dashed; color: var(--muted-fg); }
+	.seas b { display: block; font-weight: 600; color: var(--fg); }
+	.banner .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+	.banner .hd .btn { margin-left: auto; }
+	@container app (max-width: 767px) {
+		.t-grid { grid-template-columns: 1fr; gap: 16px; }
+		.t-poster { width: auto; display: grid; grid-template-columns: 110px 1fr; gap: 14px; }
+		.facts { margin-top: 0; }
+		.banner .hd .btn { margin-left: 0; }
+	}
+	/* Collection detail */
+	.c-head { display: grid; grid-template-columns: 150px 1fr; gap: 22px; align-items: start; margin-bottom: 20px; }
+	.c-cover { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius); }
+	.c-cover > span { position: relative; overflow: hidden; }
+	.progress-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; }
+	.progress-line .jump { color: var(--fg); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--primary) 50%, transparent); text-underline-offset: 4px; }
+	.progress-line .jump::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+	.progress-line .jump:hover { text-decoration-color: var(--primary); }
+	.pbar { display: flex; height: 6px; border-radius: 99px; overflow: hidden; background: var(--muted); margin-top: 10px; max-width: 420px; }
+	.pbar .own { background: var(--success); }
+	.pbar .gap { background: var(--primary); opacity: .85; }
+	.pbar .up { background: repeating-linear-gradient(45deg, var(--muted-fg) 0 3px, transparent 3px 6px); opacity: .5; }
+	.c-notes { margin-top: 12px; color: var(--muted-fg); font-size: 14px; max-width: 60ch; }
+	.it-foot { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
+	.it-foot .why { font-size: 11px; color: var(--muted-fg); flex: 1; min-width: 0; line-height: 1.35; }
+	@container app (max-width: 767px) { .c-head { grid-template-columns: 96px 1fr; gap: 14px; } }
+</style>
+</head>
+<body class="mock" data-current="library">
+<div class="stage">
+	<p class="frame-label" data-frame-label></p>
+	<div class="frame">
+		<div class="app">
+			<aside class="side panel" data-sidebar></aside>
+			<div class="col">
+				<!-- ====================================================== TITLE DETAIL -->
+				<main class="screen s-title" id="title-screen">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title">
+								<a class="btn ghost icon sm back" href="library.html" aria-label="Back to Library"><i data-i="arrowLeft"></i></a>
+								<div>
+									<h1><span class="s-film">Mad Max: Fury Road</span><span class="s-show">The Expanse</span></h1>
+									<p class="subtitle"><span class="s-film">2015 · Film · 2 h 0 min</span><span class="s-show">2015 – 2022 · Show · 6 seasons</span></p>
+								</div>
+							</div>
+							<div class="head-actions">
+								<button class="btn"><i data-i="play"></i><span class="lbl">Play</span></button>
+								<button class="btn outline" data-toast="Chat opened with: “Tell me about title tmdb:movie/76341.”"><i data-i="ask"></i><span class="lbl">Ask</span></button>
+								<button class="btn ghost icon" aria-label="More actions"><i data-i="more"></i></button>
+							</div>
+						</div>
+					</div>
+					<div class="screen-body">
+						<!-- TitleContextBanners: zero height when nothing applies -->
+						<div class="banners s-banner" role="region" aria-label="About this title">
+							<!-- 1a · expiring trash (film) -->
+							<section class="banner trash s-film" aria-labelledby="b-trash">
+								<i data-i="hourglass" class="ico"></i>
+								<div class="hd"><p class="t" id="b-trash">2 removed files leave the trash in 3 days</p><p class="d">Deleted for good on Tue 29 Dec unless you restore them.</p>
+									<button class="btn xs outline" data-restore-all="trash-files"><i data-i="restore"></i>Restore all</button></div>
+								<ul class="files" id="trash-files">
+									<li><span class="grow"><b style="font-weight:600">1080p BluRay</b> <span class="muted">· 12.4 GB · removed 30 Nov</span></span><span class="outcome-slot"></span><button class="btn xs ghost" data-restore><i data-i="restore"></i>Restore</button></li>
+									<li><span class="grow"><b style="font-weight:600">Extras</b> <span class="muted">· 2.1 GB · removed 30 Nov</span></span><span class="outcome-slot"></span><button class="btn xs ghost" data-restore data-fail="1"><i data-i="restore"></i>Restore</button></li>
+								</ul>
+							</section>
+							<!-- 3 · unplayed space hint (film) -->
+							<section class="banner space s-film" data-gone-target aria-labelledby="b-space">
+								<i data-i="drive" class="ico"></i>
+								<div><p class="t" id="b-space">Unplayed for 2+ years</p>
+									<p class="d">Last played Jun 2022. Removing the data frees about <b style="color:var(--fg)">31.0 GB</b> now; removing only the library entry frees it after the 30-day trash.</p></div>
+								<div class="acts">
+									<button class="btn xs ghost" data-gone="" data-toast="Kept for good. Undo in Settings → Library → Maintenance." data-toast-action="Undo"><i data-i="keep"></i>Keep</button>
+									<button class="btn xs outline" data-toast="Live check passed (still unplayed, 31.0 GB). RemoveDialog opens.">Remove…</button>
+									<button class="btn xs ghost quiet" data-toast="Chat opened with: “Review cleanup finding cull:tmdb:76341 with me.”"><i data-i="ask"></i>Ask AI</button>
+								</div>
+							</section>
+							<!-- 1b · restorable unlinked hard link (show) -->
+							<section class="banner unlinked s-show" aria-labelledby="b-unl">
+								<i data-i="link" class="ico"></i>
+								<div class="hd"><p class="t" id="b-unl">1 removed episode can be restored</p><p class="d">Taken out of the library, but the download still holds it — no expiry.</p></div>
+								<ul class="files">
+									<li><span class="grow"><b style="font-weight:600">S2 · E05</b> <span class="muted">Home · 2.3 GB · removed 2 Oct</span></span><span class="outcome-slot"></span><button class="btn xs ghost" data-restore><i data-i="restore"></i>Restore</button></li>
+								</ul>
+							</section>
+							<!-- 2 · missing seasons (show) -->
+							<section class="banner gap s-show" data-gone-target aria-labelledby="b-gap">
+								<i data-i="layers" class="ico"></i>
+								<div><p class="t" id="b-gap">Seasons 3 and 4 aren't in your library</p><p class="d">Whole seasons · 23 episodes. The show has ended, so there's nothing to follow.</p></div>
+								<div class="acts">
+									<a class="btn xs outline" href="discover.html"><i data-i="search"></i>Find S3</a>
+									<a class="btn xs outline" href="discover.html"><i data-i="search"></i>Find S4</a>
+									<button class="btn xs ghost quiet" data-gone="" data-toast="Won't mention The Expanse's missing seasons again." data-toast-action="Undo">Not interested</button>
+								</div>
+							</section>
+						</div>
+
+						<div class="t-grid">
+							<div class="t-poster">
+								<span class="thumb s-film"></span>
+								<span class="thumb s-show"></span>
+								<dl class="facts">
+									<div class="s-film"><dt>Files</dt><dd>1 · 61.2 GB</dd></div>
+									<div class="s-show"><dt>Episodes</dt><dd>39 of 62</dd></div>
+									<div><dt>Rating</dt><dd><span style="color:var(--rating)">★</span> 8.1</dd></div>
+									<div class="s-film"><dt>Last played</dt><dd>Jun 2022</dd></div>
+									<div class="s-show"><dt>Follow</dt><dd>Ended</dd></div>
+								</dl>
+							</div>
+							<div>
+								<p class="overview s-film">In a post-apocalyptic wasteland, Max teams up with a mysterious woman, Furiosa, to escape a tyrant and his army — a two-hour chase that never stops moving.</p>
+								<p class="overview s-show">Two hundred years from now, a detective and a rogue ship's captain uncover a conspiracy that threatens the fragile peace between Earth, Mars and the Belt.</p>
+								<section class="section surface-card s-film"><h2><i data-i="film"></i>Files</h2>
+									<ul class="rows"><li><span class="grow"><b style="font-weight:600">2160p Remux</b> <span class="muted">· HDR10 · 61.2 GB · filed Mar 2022</span></span><button class="btn xs ghost"><i data-i="play"></i>Play</button></li></ul>
+								</section>
+								<section class="section surface-card s-show"><h2><i data-i="layers"></i>Seasons</h2>
+									<div class="seasons-grid">
+										<div class="seas"><b>Season 1</b>10 of 10</div>
+										<div class="seas"><b>Season 2</b>12 of 13 <span class="muted">· 1 restorable</span></div>
+										<div class="seas miss"><b>Season 3</b>not in library</div>
+										<div class="seas miss"><b>Season 4</b>not in library</div>
+										<div class="seas"><b>Season 5</b>10 of 10</div>
+										<div class="seas"><b>Season 6</b>6 of 6</div>
+									</div>
+								</section>
+								<section class="section surface-card"><h2><i data-i="layers"></i>Collections</h2><p class="muted" style="font-size:13px"><span class="s-film">Mad Max Collection · 3 of 5</span><span class="s-show">Sci-fi canon · 14 of 18</span></p></section>
+							</div>
+						</div>
+					</div>
+				</main>
+
+				<!-- ====================================================== COLLECTION DETAIL -->
+				<main class="screen s-coll" id="coll-screen">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title">
+								<a class="btn ghost icon sm back" href="library.html?view=collections" aria-label="Back to Collections"><i data-i="arrowLeft"></i></a>
+								<div>
+									<h1>Denis Villeneuve</h1>
+									<div class="subtitle">
+										<p class="progress-line">
+											<span>7 of 10 in library</span><span aria-hidden="true">·</span>
+											<button class="jump s-unmuted" data-jump="missing" aria-controls="items">2 released missing</button>
+											<span class="s-muted">2 missing</span><span aria-hidden="true">·</span>
+											<span>1 not out yet</span>
+											<span class="chip s-muted" role="status"><i data-i="bellOff" class="xs"></i>Gap reminders muted · <button data-set="screen:collection">Undo</button></span>
+										</p>
+									</div>
+								</div>
+							</div>
+							<div class="head-actions">
+								<button class="btn" title="Asks chat to find the 2 released missing titles" data-toast="Chat opened with: “Find the released missing titles in collection col_8f2a.”"><i data-i="download"></i><span class="lbl">Fill missing</span><span class="count" style="background:var(--primary-fg);color:var(--primary)">2</span></button>
+								<span style="position:relative">
+									<button class="btn ghost icon" data-pop="coll-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Collection actions"><i data-i="more"></i></button>
+									<div class="popover raised" id="coll-menu" hidden role="menu" style="right:0;top:46px;min-width:280px">
+										<button class="menu-item" role="menuitem" data-toast="Chat opened with: “Tell me about collection col_8f2a.”"><i data-i="ask"></i>Ask about this collection</button>
+										<button class="menu-item" role="menuitem"><i data-i="layers"></i>Change cover</button>
+										<button class="menu-item" role="menuitem"><i data-i="lock"></i>Lock</button>
+										<div class="menu-sep"></div>
+										<button class="menu-item s-unmuted" role="menuitem" data-set="screen:collection-muted"><i data-i="bellOff"></i>Mute gap reminders here</button>
+										<button class="menu-item s-muted" role="menuitem" data-set="screen:collection"><i data-i="undo"></i>Unmute gap reminders</button>
+										<div class="menu-sep"></div>
+										<button class="menu-item" role="menuitem" style="color:var(--destructive-fg)"><i data-i="trash"></i>Delete collection…</button>
+									</div>
+								</span>
+							</div>
+						</div>
+						<div class="toolbar">
+							<div class="tabs" role="tablist" aria-label="Show" id="ctabs">
+								<button role="tab" aria-selected="true" data-f="all">All <span class="n">10</span></button>
+								<button role="tab" aria-selected="false" data-f="owned">In library <span class="n">7</span></button>
+								<button role="tab" aria-selected="false" data-f="missing">Released missing <span class="n">2</span></button>
+								<button role="tab" aria-selected="false" data-f="upcoming">Not out yet <span class="n">1</span></button>
+							</div>
+						</div>
+					</div>
+					<div class="screen-body">
+						<div class="c-head">
+							<div class="c-cover" id="c-cover"></div>
+							<div>
+								<div class="pbar" role="img" aria-label="7 owned, 2 released missing, 1 not out yet"><span class="own" style="width:70%"></span><span class="gap" style="width:20%"></span><span class="up" style="width:10%"></span></div>
+								<p class="c-notes owner-words">Everything he directs, in the best version I can find.</p>
+								<p class="muted xs" style="margin-top:8px">Made by you · from TMDB credits · updated 3 days ago</p>
+							</div>
+						</div>
+						<div class="wall" id="items"></div>
+					</div>
+				</main>
+				<nav class="bnav" data-bottomnav></nav>
+			</div>
+		</div>
+		<div class="layer"><div class="overlay"></div></div>
+	</div>
+
+	<section class="notes surface-card">
+		<h2>Detail screens — what to look at</h2>
+		<ol>
+			<li><b>TitleContextBanners</b> sits between the header and the hero. Each banner is one tone: <b>amber/warning</b> = expiring trash (a deadline), <b>info</b> = unlinked hard link (restorable, no deadline), <b>primary</b> = missing season, <b>muted</b> = unplayed space. <em>Nothing to say</em> shows the zero-height slot.</li>
+			<li>Restore works per file and for all files; try <em>Restore all</em> on the film: one file restores, the other reports <em>unavailable</em> honestly (per-ID <code>RestoreOutcome</code>).</li>
+			<li>The space hint says which estimate it is: data now vs entry-only after the trash. <em>Remove…</em> runs a live cull check before the existing RemoveDialog.</li>
+			<li><b>Collection:</b> the released-gap count lives inside the progress line and jumps to the <em>Released missing</em> filter; there is exactly one <em>Fill missing</em>, with its target count on the button.</li>
+			<li>Open ⋯ → <em>Mute gap reminders here</em> (passes this collection's <code>collection_id</code>): the gap count turns plain and a <em>Gap reminders muted · Undo</em> chip appears.</li>
+		</ol>
+	</section>
+</div>
+
+<script>
+	document.querySelector(".t-poster .s-film").innerHTML = R.art("madmax", 1, "Fury Road");
+	document.querySelector(".t-poster .s-show").innerHTML = R.art("expanse", 4, "The Expanse");
+	document.getElementById("c-cover").innerHTML = ["dune", "arrival", "br2049", "sicario"].map((a) => `<span>${R.art(a)}</span>`).join("");
+	const ITEMS = [
+		{ name: "Dune: Part Two", year: 2024, art: "dune", f: "owned", m: 1 },
+		{ name: "Dune", year: 2021, art: "arrival", f: "missing", why: "Part One of the saga you own" },
+		{ name: "Blade Runner 2049", year: 2017, art: "br2049", f: "owned", m: 5 },
+		{ name: "Arrival", year: 2016, art: "arrival", f: "owned", m: 4 },
+		{ name: "Sicario", year: 2015, art: "sicario", f: "owned" },
+		{ name: "Enemy", year: 2013, art: "enemy", f: "owned" },
+		{ name: "Prisoners", year: 2013, art: "prisoners", f: "owned" },
+		{ name: "Incendies", year: 2010, art: "incendies", f: "owned" },
+		{ name: "Polytechnique", year: 2009, art: "prisoners", f: "missing", why: "His breakthrough, rarely seen" },
+		{ name: "Rendezvous with Rama", year: 2028, art: "interstellar", f: "upcoming" },
+	];
+	function renderItems(filter = "all") {
+		const muted = document.documentElement.dataset.screen === "collection-muted";
+		document.getElementById("items").innerHTML = ITEMS.filter((i) => filter === "all" || i.f === filter).map((i) => {
+			const card = R.poster({ name: i.name, year: i.year, art: i.art, m: i.m, href: i.f === "owned" ? "detail.html?screen=title-film" : "discover.html", dim: i.f !== "owned", missing: i.f === "missing", foot: i.f === "owned" ? "1 file" : i.f === "missing" ? "Missing" : "Not out yet" });
+			if (i.f !== "missing") return card;
+			return card.replace(/<\/div>\s*$/, `<div class="it-foot"><span class="why">${muted ? "" : i.why}</span>
+				<a class="btn xs ghost icon" href="discover.html" aria-label="Find releases for ${i.name}">${R.icon("search")}</a>
+				${muted ? "" : `<button class="btn xs ghost quiet icon" aria-label="Not interested in ${i.name}" data-toast="Won't suggest ${i.name} for any collection." data-toast-action="Undo">${R.icon("x")}</button>`}</div></div>`);
+		}).join("");
+	}
+	renderItems();
+	const select = (f) => {
+		document.querySelectorAll("#ctabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.f === f)));
+		renderItems(f);
+	};
+	document.getElementById("ctabs").addEventListener("click", (e) => { const t = e.target.closest("[role=tab]"); if (t) select(t.dataset.f); });
+	document.addEventListener("click", (e) => {
+		if (e.target.closest("[data-jump]")) { select("missing"); document.getElementById("items").scrollIntoView({ block: "nearest" }); }
+		const one = e.target.closest("[data-restore]");
+		if (one) restore(one.closest("li"), one.dataset.fail === "1");
+		const all = e.target.closest("[data-restore-all]");
+		if (all) {
+			document.querySelectorAll(`#${all.dataset.restoreAll} li`).forEach((li) => restore(li, !!li.querySelector('[data-fail="1"]'), true));
+			R.toast("1 restored · 1 unavailable (the trash file is gone).");
+		}
+	});
+	function restore(li, fail, quiet) {
+		const slot = li.querySelector(".outcome-slot");
+		li.querySelector("[data-restore]")?.remove();
+		slot.innerHTML = fail ? `<span class="outcome bad">${R.icon("alert", "xs")}Unavailable — trash file is gone</span>` : `<span class="outcome ok">${R.icon("check", "xs")}Restored</span>`;
+		if (!quiet) R.toast(fail ? "Couldn't restore: the trash file is gone." : "Restored to the library.");
+	}
+	document.addEventListener("mock:change", (e) => { if (e.detail.key === "screen") { renderItems(); if (e.detail.value === "collection-muted") R.toast("Gap reminders muted for Denis Villeneuve.", "Undo"); } });
+	window.MOCK_CURRENT = () => "library";
+</script>
+</body>
+</html>

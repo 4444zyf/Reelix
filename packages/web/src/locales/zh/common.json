@@ -71,5 +71,10 @@
 	"image": {
 		"save": "保存图片",
 		"saveFailed": "图片未能保存。"
+	},
+	"dismissed": {
+		"undo": "撤销",
+		"label": "已忽略的建议",
+		"line_other": "已忽略 {{count}} 项"
 	}
 }

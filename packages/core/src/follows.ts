@@ -1,4 +1,4 @@
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import type { Reelix } from "./app.ts";
 import { tr } from "./i18n.ts";
 import { addInbox } from "./inbox.ts";
@@ -91,16 +91,21 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 			out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "error", detail: errorMessage(err) });
 		}
 	}
+	let finished = false;
 	// A follow is finished when everything is filed.
 	// (A whole-show follow stays active for future seasons; a one-season follow ends.)
 	for (const f of app.db.prepare("SELECT id FROM follows WHERE active = 1 AND season IS NOT NULL").all() as { id: string }[]) {
 		const left = app.db.prepare("SELECT COUNT(*) n FROM follow_episodes WHERE follow_id = ? AND state != 'filed'").get(f.id) as { n: number };
 		const total = app.db.prepare("SELECT COUNT(*) n FROM follow_episodes WHERE follow_id = ?").get(f.id) as { n: number };
-		if (total.n > 0 && left.n === 0) app.db.prepare("UPDATE follows SET active = 0 WHERE id = ?").run(f.id);
+		if (total.n > 0 && left.n === 0) {
+			app.db.prepare("UPDATE follows SET active = 0 WHERE id = ?").run(f.id);
+			finished = true;
+		}
 	}
 	// The server gives these to the agent, whether the check was the schedule's or the owner's "Check now".
 	const toAgent = out.filter((o) => o.result === "needs_agent");
 	if (toAgent.length) app.emit({ type: FOLLOWS_TO_AGENT, outcomes: toAgent });
+	if (finished || out.length) app.emit({ type: "follows" });
 	return out;
 }
 
@@ -110,9 +115,10 @@ export const FOLLOWS_TO_AGENT = "follows.to_agent";
 function followSummary(app: Reelix, f: Follow): string {
 	const eps = app.db.prepare("SELECT season, episode, state, next_check_at, air_date FROM follow_episodes WHERE follow_id = ? ORDER BY season, episode").all(f.id) as FollowEpisode[];
 	const count = (s: string) => eps.filter((e) => e.state === s).length;
-	const next = eps.find((e) => e.state === "wanted" && e.next_check_at);
+	const state = f.active ? "active" : eps.length > 0 && eps.every((e) => e.state === "filed") ? "finished" : "paused";
+	const next = f.active ? eps.find((e) => e.state === "wanted" && e.next_check_at) : undefined;
 	const t = requireTitle(app, f.title_id);
-	return `${f.id} | ${t.name}${f.season !== null ? ` S${f.season}` : ""} | ${f.active ? "active" : "finished"} | filed ${count("filed")}, grabbed ${count("grabbed")}, wanted ${count("wanted")}${next ? ` | next S${next.season}E${next.episode} check ${next.next_check_at?.slice(0, 16)}` : ""}\n  "${f.instruction}"${f.quick_accept ? `\n  quick-accept: ${f.quick_accept}` : ""}`;
+	return `${f.id} | ${t.name}${f.season !== null ? ` S${f.season}` : ""} | ${state} | filed ${count("filed")}, grabbed ${count("grabbed")}, wanted ${count("wanted")}${next ? ` | next S${next.season}E${next.episode} check ${next.next_check_at?.slice(0, 16)}` : ""}\n  "${f.instruction}"${f.quick_accept ? `\n  quick-accept: ${f.quick_accept}` : ""}`;
 }
 
 defineOperation({
@@ -128,7 +134,11 @@ defineOperation({
 		const id = newId("f_");
 		ctx.app.db.prepare("INSERT INTO follows (id, title_id, instruction, quick_accept, season, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, t.id, i.instruction, i.quick_accept ?? null, i.season ?? null, nowIso());
 		const f = ctx.app.db.prepare("SELECT * FROM follows WHERE id = ?").get(id) as Follow;
-		await refreshFollow(ctx.app, f);
+		try {
+			await refreshFollow(ctx.app, f);
+		} finally {
+			ctx.app.emit({ type: "follows" });
+		}
 		// Episodes that aired long ago and are not filed are wanted now.
 		return { id, summary: followSummary(ctx.app, f) };
 	},
@@ -136,20 +146,73 @@ defineOperation({
 	titleOf: (i) => i.title_id,
 });
 
+const DateOnly = Type.String({ pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" });
+const FollowListInput = Type.Object({
+	all: Type.Optional(Type.Boolean()),
+	from: Type.Optional(DateOnly),
+	to: Type.Optional(DateOnly),
+	upcoming_days: Type.Optional(Type.Integer({ minimum: 1, maximum: 366 })),
+});
+
+export type FollowAiring = { title_id: string; title_name: string; poster_path: string | null; season: number; episode: number; air_date: string; state: string };
+export type FollowCalendar = { from: string; to: string; timezone: string; upcoming: FollowAiring[] };
+
+export function followCalendar(app: Reelix, query: Static<typeof FollowListInput> = {}, now = new Date()): FollowCalendar {
+	const timezone = app.config.schedule.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const parts = new Intl.DateTimeFormat("en-US", {
+		timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+	}).formatToParts(now);
+	const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+	const from = query.from ?? `${part("year")}-${part("month")}-${part("day")}`;
+	const date = (value: string) => {
+		const parsed = Date.parse(value);
+		if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== value) throw new ReelixError("invalid_input", "Use a valid YYYY-MM-DD calendar date.");
+		return parsed;
+	};
+	const start = date(from);
+	const to = query.to ?? new Date(start + (query.upcoming_days ?? 7) * DAY).toISOString().slice(0, 10);
+	if (date(to) <= start) throw new ReelixError("invalid_input", "The exclusive end date must be after the start date.");
+	const upcoming = app.db.prepare(`
+		WITH airings AS (
+			SELECT f.title_id, t.name AS title_name, t.poster_path, e.season, e.episode, e.air_date, e.state,
+				ROW_NUMBER() OVER (PARTITION BY f.title_id, e.season, e.episode
+					ORDER BY e.state = 'grabbed' DESC, e.air_date, f.id) AS pick
+			FROM follow_episodes e JOIN follows f ON f.id = e.follow_id JOIN titles t ON t.id = f.title_id
+			WHERE f.active = 1 AND e.state != 'filed' AND e.air_date >= ? AND e.air_date < ?
+		)
+		SELECT title_id, title_name, poster_path, season, episode, air_date, state FROM airings WHERE pick = 1
+		ORDER BY air_date, title_name COLLATE NOCASE, season, episode, title_id
+	`).all(from, to) as FollowAiring[];
+	return { from, to, timezone, upcoming };
+}
+
 defineOperation({
 	name: "follow.list",
-	summary: "Followed shows and where each episode stands (wanted, grabbed, filed)",
+	summary: "Followed shows and episode states, with an optional date-only upcoming calendar",
+	description: "Use upcoming_days: 7 for the coming week, or specify from and/or to (exclusive) as YYYY-MM-DD in the server timezone.",
 	effect: "read",
-	input: Type.Object({ all: Type.Optional(Type.Boolean()) }),
+	tool: "follow_list",
+	input: FollowListInput,
 	async run(ctx, i) {
 		const rows = ctx.app.db.prepare(`SELECT * FROM follows ${i.all ? "" : "WHERE active = 1"} ORDER BY created_at DESC`).all() as Follow[];
-		return rows.map((f) => {
+		const follows = rows.map((f) => {
 			const t = requireTitle(ctx.app, f.title_id);
 			const episodes = ctx.app.db.prepare("SELECT season, episode, air_date, state, next_check_at, misses FROM follow_episodes WHERE follow_id = ? ORDER BY season, episode").all(f.id) as Omit<FollowEpisode, "follow_id" | "download_hash">[];
 			return { ...f, summary: followSummary(ctx.app, f), title: { id: t.id, name: t.name, year: t.year, poster_path: t.poster_path }, episodes };
 		});
+		if (i.from !== undefined || i.to !== undefined || i.upcoming_days !== undefined) return { follows, ...followCalendar(ctx.app, i) };
+		return follows;
 	},
-	toText: (o: any[]) => o.map((f) => f.summary).join("\n") || "Nothing followed.",
+	toText: (o) => {
+		const follows = Array.isArray(o) ? o : o.follows;
+		const summary = follows.map((f) => f.summary).join("\n") || "Nothing followed.";
+		if (Array.isArray(o)) return summary;
+		const airings = o.upcoming.map((e) => `${e.air_date} | ${e.title_id} | ${e.title_name} S${e.season}E${e.episode} | ${e.state}`).join("\n");
+		return `Upcoming from ${o.from} through ${o.to} (exclusive):
+${airings || "No dated upcoming episodes."}
+
+${summary}`;
+	},
 });
 
 defineOperation({
@@ -162,6 +225,7 @@ defineOperation({
 		const f = ctx.app.db.prepare("SELECT * FROM follows WHERE id = ?").get(i.id) as Follow | undefined;
 		if (!f) throw new ReelixError("not_found", `No follow ${i.id}`);
 		ctx.app.db.prepare("UPDATE follows SET instruction = COALESCE(?, instruction), quick_accept = CASE WHEN ? IS NULL THEN quick_accept WHEN ? = '' THEN NULL ELSE ? END, active = COALESCE(?, active) WHERE id = ?").run(i.instruction ?? null, i.quick_accept ?? null, i.quick_accept ?? null, i.quick_accept ?? null, i.active === undefined ? null : i.active ? 1 : 0, i.id);
+		ctx.app.emit({ type: "follows" });
 		return { summary: followSummary(ctx.app, ctx.app.db.prepare("SELECT * FROM follows WHERE id = ?").get(i.id) as Follow) };
 	},
 	toText: (o: any) => o.summary,
@@ -176,6 +240,7 @@ defineOperation({
 	async run(ctx, i) {
 		ctx.app.db.prepare("DELETE FROM follow_episodes WHERE follow_id = ?").run(i.id);
 		ctx.app.db.prepare("DELETE FROM follows WHERE id = ?").run(i.id);
+		ctx.app.emit({ type: "follows" });
 		return { id: i.id };
 	},
 	toText: (o: any) => `Stopped following (${o.id}).`,
@@ -197,7 +262,9 @@ defineOperation({
 					refresh_errors.push({ follow: f.id, error: errorMessage(e) });
 				}
 			}
-		return { due: await followTick(ctx.app, ctx.actor), refresh_errors };
+		const due = await followTick(ctx.app, ctx.actor);
+		ctx.app.emit({ type: "follows" });
+		return { due, refresh_errors };
 	},
 	toText: (o: { due: DueOutcome[]; refresh_errors: { follow: string; error: string }[] }) =>
 		[...o.refresh_errors.map((r) => `${r.follow}: episode list not refreshed — ${r.error}`), ...o.due.map((x) => `${x.follow} S${x.season}E${x.episode}: ${x.result} — ${x.detail}`)].join("\n") || "Nothing due.",

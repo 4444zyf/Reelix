@@ -41,6 +41,13 @@ export function insertTitle(app: Reelix, t: { id: string; kind: "movie" | "tv"; 
 /** Remove tables from recent migrations when a fixture rewinds a new database to before them. */
 export function dropRecentTables(db: DatabaseSync): void {
 	db.exec(`
+		ALTER TABLE files DROP COLUMN filed_at;
+		ALTER TABLE removed DROP COLUMN download_hash;
+		ALTER TABLE removed DROP COLUMN version_label;
+		ALTER TABLE removed DROP COLUMN episodes_json;
+		ALTER TABLE removed DROP COLUMN is_disc;
+		ALTER TABLE removed DROP COLUMN original_created_at;
+		ALTER TABLE removed DROP COLUMN original_filed_at;
 		DROP TABLE IF EXISTS collection_arrival_queue;
 		DROP TABLE IF EXISTS collection_exclusions;
 		DROP TABLE IF EXISTS collection_items;

@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getCollectionCardSnapshot, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, sameData, tr, typedToolsOff } from "@reelix/core";
+import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type LibraryRemovalInput, type Reelix, ReelixError, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getCollectionCardSnapshot, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, libraryRemovalApproval, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, sameData, tr, typedToolsOff } from "@reelix/core";
 import { MAX_IMAGE_BYTES, MAX_REVIEW_BYTES, imageMimeType, isAllowedArtifactPath, makeReviewFrame } from "../media.ts";
 
 /** A film night's operations that are the owner's decision, and those whose result is shown as the plan's card. */
@@ -83,7 +83,7 @@ export type ApprovalAsk = { title: string; body: string; request: ApprovalReques
  */
 export async function ownerApproves(tc: ToolContext, signal: AbortSignal | undefined, a: ApprovalAsk) {
 	const [yes, no] = APPROVE_OPTIONS(tc.app) as [string, string];
-	if (tc.ask && tc.mayApprove()) {
+	if (tc.kind !== "job" && tc.ask && tc.mayApprove()) {
 		const answer = await tc.ask({ id: newId("q_"), question: `${a.title}\n\n${a.body}`, kind: "choice", options: [yes, no] }, signal);
 		if (answer.value !== yes) return textResult(`The owner declined: ${a.what}. Nothing was changed.`, { declined: true });
 		createApproval(tc.app, { ...a.request, approvedBy: answer.by });
@@ -119,6 +119,34 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 			const id = p.hash || p.all_titles ? undefined : title_id?.trim() || threadTitle(tc.app, tc.threadId);
 			params = id ? { ...p, title_id: id } : p;
 			if (id) scope = { id, name: getTitle(tc.app, id)?.name ?? id };
+		}
+		if (opName === "library.remove") {
+			if (tc.actor.startsWith("mcp:")) throw new ReelixError("not_allowed", "library.remove is not available to other agents.");
+			if (tc.actor.startsWith("agent:") || tc.actor.startsWith("job:")) {
+				const request = prepareInput(tc.app.operations.get(opName)!, params) as LibraryRemovalInput;
+				const preview = libraryRemovalApproval(tc.app, request);
+				if (!hasApproval(tc.app, opName, preview.input, tc.actor, preview.target)) {
+					const titleKey = request.cull ? "libraryRemove.cullTitle" : "libraryRemove.title";
+					const title = tc.app.redact(tr(tc.app, titleKey, { name: preview.title.replace(/\s+/g, " ").slice(0, 150), id: request.title_id }));
+					const scope = request.season === undefined ? "" : `
+${tr(tc.app, "libraryRemove.season", { season: request.season, episodes: preview.input.episodes?.join(", ") ?? tr(tc.app, "libraryRemove.allEpisodes") })}`;
+					const details = tr(tc.app, "libraryRemove.selection", { files: preview.fileCount, size: humanBytes(preview.target.target_bytes) });
+					const data = request.level === "entry" ? "" : `
+${tr(tc.app, "libraryRemove.downloads", { count: preview.downloadCount, size: humanBytes(preview.target.download_bytes) })}`;
+					const unknown = preview.sizeUnknown ? `
+${tr(tc.app, "libraryRemove.unknownSize")}` : "";
+					const body = `${tr(tc.app, `libraryRemove.level.${request.level}`)}
+${details}${scope}${data}${unknown}`;
+					const refused = await ownerApproves(tc, signal, {
+						title, body,
+						request: approvalRequest(opName, preview.input, tc.actor, new Date(Date.now() + APPROVAL_MS).toISOString(), preview.target),
+						what: `removal of ${request.title_id}`,
+						again: "call library_remove with the exact same arguments",
+						againLater: "Call library_remove with the exact same arguments after approval.",
+					});
+					if (refused) return refused;
+				}
+			}
 		}
 		// A magpie change that needs approval asks the owner first (docs/magpie.md).
 		if (opName === "magpie.apply") {
@@ -214,7 +242,9 @@ async function runAsTool(tc: ToolContext, opName: string, params: unknown, toolC
 		const card = FILM_NIGHT_CARDS.includes(opName) ? { kind: "film_night", id: out?.plan?.id ?? out?.id } : opName === "download.status" ? { kind: "downloads", downloads: out, title: scope, one: !!(params as { hash?: string }).hash } : opName === "watch.ask" ? { kind: "watch", answer: out } : pluginCard(tc.app, opName, out);
 		return textResult(r.text + (r.repeated ? "\n(This exact request already ran; this is its recorded result.)" : ""), { op: opName, output: out, actionId: r.actionId, card }, images);
 	} catch (e) {
-		throw new Error(tc.app.redact(errorMessage(e)));
+		const message = tc.app.redact(errorMessage(e));
+		if (opName === "library.remove" && e instanceof ReelixError) throw new ReelixError(e.code, message);
+		throw new Error(message);
 	}
 }
 
@@ -1418,6 +1448,7 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 			const name = p.command.trim().replace(/\s+/g, ".");
 			const op = tc.app.operations.get(name);
 			if (!op) throw new Error(`No operation "${name}". Use command=help.`);
+			if (name === "library.remove" && tc.actor.startsWith("mcp:")) throw new ReelixError("not_allowed", "library.remove is not available to other agents.");
 			if (name === "secret.set" || (name === "plugin.configure" && p.input?.secrets)) throw new Error("Secrets are entered by the owner through the secret field (ask with kind=secret), not by you.");
 			if (p.input === undefined && Object.keys((op.input as any).properties ?? {}).length) {
 				return textResult(`${op.name}: ${op.summary}\ninput schema: ${JSON.stringify((op.input as any).properties)}`);

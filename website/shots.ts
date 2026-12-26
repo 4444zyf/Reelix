@@ -6,7 +6,9 @@
  *
  * It sets the owner's language first, so titles, the agent's answers and Inbox questions are in that language.
  * The chat asks the agent for a film (this spends model tokens), which starts the download whose finish brings
- * the subtitle question the Inbox shows; the curator's look and the weekly programme spend one model call each. The demo's TMDB has no pictures, so posters are drawn here (a gradient
+ * the subtitle question the Inbox shows; the curator's look spends one model call. The `trends` and `collection` shots
+ * keep their file names (the website's tabs name them) but show Discover and its Complete your shelf section
+ * (docs/ui-rearchitecture.md §3.3). The demo's TMDB has no pictures, so posters are drawn here (a gradient
  * and the title) and never reach the product. A plugin's screen draws with the system's fonts, not the app's own: for
  * zh on a machine without a CJK font, run with FONTCONFIG_FILE naming a fonts.conf that adds one.
  */
@@ -45,7 +47,7 @@ const FOLLOW = {
 	fr: ["Saison 2 en 4K HDR ou Dolby Vision, audio anglais, sans sous-titres incrustés", "Chaque nouvel épisode en 1080p avec sous-titres chinois"],
 	ru: ["Второй сезон в 4K HDR или Dolby Vision, английская дорожка, без вшитых субтитров", "Каждую новую серию в 1080p с китайскими субтитрами"],
 }[lang];
-const ALL = ["chat", "trends", "library", "collection", "programme", "title", "following", "downloads", "inbox", "plugins", "trackers"];
+const ALL = ["chat", "trends", "library", "collection", "title", "following", "downloads", "inbox", "plugins", "trackers"];
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Poster art by TMDB id: the demo's four titles and the films its curator finds missing; anything else gets a neutral card. */
@@ -202,19 +204,12 @@ async function filed(): Promise<void> {
 }
 
 /**
- * The curator's weekly look and this week's programme, once the film is filed (docs/collection-curator.md,
- * docs/weekly-programme.md). Both are the real operations and each spends one model call. A programme covers the week
- * that ended on its day, so the owner's day and time are set to the next full minute: the week then holds what just arrived.
+ * The curator's weekly look, once the film is filed (docs/collection-curator.md): the real operation, one model call.
+ * Its findings surface in Discover (Complete your shelf), Following, the title page and Settings → Library → Maintenance.
  */
 async function weekly(): Promise<void> {
 	await filed();
 	if (!(await op<{ looked_at?: string }>("collection.findings", {})).looked_at) await op("collection.check", {});
-	if ((await op<unknown[]>("programme.list", {})).length) return;
-	await page.waitForTimeout(61_000 - (Date.now() % 60_000));
-	const now = new Date();
-	await op("config.set", { path: "schedule.programme_day", value: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][now.getDay()] });
-	await op("config.set", { path: "schedule.programme_at", value: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` });
-	await op("programme.make", {});
 }
 
 const shots: Record<string, () => Promise<void>> = {
@@ -245,31 +240,28 @@ const shots: Record<string, () => Promise<void>> = {
 		}
 		await save("chat");
 	},
+	/** Discover: search, For you with its Spotlight, Complete your shelf and Trending (file name kept for the website's tab). */
 	async trends() {
-		await go("/trends");
+		await weekly();
+		await go("/discover");
 		// "For you" is picked by the model; wait for its spinner to go.
 		await page.locator(".animate-spin").first().waitFor({ state: "detached", timeout: 120_000 }).catch(() => {});
 		await save("trends");
 	},
-	/** The film from the chat, under the line that leads to this week's programme. */
+	/** The film from the chat on the Shelf, newest first, with its 7-day "New" badge. */
 	async library() {
 		await weekly();
 		await go("/library");
-		await page.locator('a[href="/programme"]').first().waitFor({ timeout: 30_000 });
+		await page.locator('main a[href^="/library/"]').first().waitFor({ timeout: 30_000 });
 		await save("library");
 	},
-	/** What the curator noticed about the shelf: the demo's TMDB puts Sintel in a series of three. */
+	/** What the curator noticed about the shelf, in Discover's Complete your shelf: the demo's TMDB puts Sintel in a series of three. */
 	async collection() {
 		await weekly();
-		await go("/library?tab=collection");
-		await page.locator("main article, main li").first().waitFor({ timeout: 30_000 }).catch(() => {});
+		await go("/discover#complete");
+		await page.locator("#complete").first().waitFor({ timeout: 30_000 }).catch(() => {});
+		await page.waitForTimeout(500);
 		await save("collection");
-	},
-	async programme() {
-		await weekly();
-		await go("/programme");
-		await page.locator("main h2").first().waitFor({ timeout: 30_000 }).catch(() => {});
-		await save("programme");
 	},
 	/** A show, for its seasons and episodes (docs/title-page.md). Opened by its address. */
 	async title() {

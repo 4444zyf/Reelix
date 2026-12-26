@@ -132,6 +132,7 @@ export function setMcpCheck(check: McpCheck): void {
 
 /** Who may run what (docs/plugins.md §11.2). */
 function checkActor(op: Operation, actor: string): void {
+	if (op.name === "library.remove" && actor.startsWith("mcp:")) throw new ReelixError("not_allowed", "library.remove is not available to other agents.");
 	if (op.effect !== "admin" || actor.startsWith("owner:")) return;
 	if (actor.startsWith("plugin:")) throw new ReelixError("owner_only", `${op.name} changes how Reelix is set up; plugins can never run it.`);
 	if (actor.startsWith("mcp:")) throw new ReelixError("owner_only", `${op.name} changes how Reelix is set up; other agents can never run it.`);

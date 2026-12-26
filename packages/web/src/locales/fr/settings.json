@@ -314,11 +314,7 @@
 		"dailyUsdHelp": "Ce que les tâches de fond peuvent dépenser en modèles par jour, en dollars US. Une fois atteint, elles s'arrêtent et reprennent le lendemain ; le chat n'est pas limité. 0 signifie illimité.",
 		"dailyTokensHelp": "Combien de jetons les tâches de fond peuvent utiliser par jour, compté à part des dollars : utile avec un fournisseur qui n'indique pas ses prix. Tapez le nombre sans séparateurs, par exemple 100000. 0 signifie illimité.",
 		"badTime": "Indiquez une heure en heures et minutes, par exemple 03:30.",
-		"badTimezone": "Ce n'est pas un fuseau horaire. Utilisez un nom comme Europe/Paris ou Asia/Shanghai.",
-		"programmeDay": "Programme de la semaine le",
-		"programmeAt": "Programme de la semaine à",
-		"programmeOff": "Désactivé",
-		"programmeHelp": "Une courte page par semaine : ce qui est arrivé, ce qui passe la semaine prochaine, un choix pour vous, ce qui quitte la corbeille. Elle arrive sur votre téléphone ; les résumés nocturnes sans souci restent dans la boîte de réception."
+		"badTimezone": "Ce n'est pas un fuseau horaire. Utilisez un nom comme Europe/Paris ou Asia/Shanghai."
 	},
 	"agent": {
 		"editPrefsPrompt": "Montre-moi ma note de préférences, puis modifions-la : "
@@ -1055,5 +1051,54 @@
 			"confirm": "Confirmer la carte",
 			"confirmed": "Carte confirmée"
 		}
+	},
+	"storage": {
+		"title": "Stockage",
+		"description": "Mesuré à l’ouverture de la Vue d’ensemble : espace libre, corbeille restaurable et suggestions de nettoyage.",
+		"asOf": "au {{time}}",
+		"freeUnknown": "Espace libre inconnu",
+		"trash": "Corbeille restaurable",
+		"unlinked": "Déliés, restaurables",
+		"noExpiry": "sans échéance",
+		"cleanup": "Suggestions de nettoyage",
+		"cleanupData": "≈ {{size}} avec les données",
+		"openMaintenance": "Entretien de la bibliothèque →",
+		"failed": "Impossible de mesurer le stockage.",
+		"retry": "Réessayer",
+		"trashSoon_one": "{{count}} part d’ici 7 jours",
+		"trashSoon_many": "{{count}} partent d’ici 7 jours",
+		"trashSoon_other": "{{count}} partent d’ici 7 jours"
+	},
+	"maintenance": {
+		"sectionTitle": "Entretien",
+		"sectionDescription": "L’endroit discret pour revoir et annuler ce que Reelix a suggéré ou retiré.",
+		"row": "Suggestions de nettoyage, éléments gardés et écartés, fichiers retirés",
+		"open": "Ouvrir",
+		"title": "Entretien de la bibliothèque",
+		"lastLook": "dernier passage le {{date}}",
+		"neverLooked": "Aucun passage pour l’instant",
+		"nextLook": "prochain possible le {{date}}",
+		"checkNow": "Vérifier l’étagère et l’espace maintenant",
+		"looking": "Vérification…",
+		"notDue": "Une vérification au plus tous les 7 jours — disponible le {{date}}.",
+		"noServer": "Les vérifications de films non lus sont en pause tant qu’aucun serveur multimédia n’est connecté.",
+		"capReached": "Le plafond de dépenses du jour est atteint : la partie IA du prochain passage attend sa remise à zéro. Les manques et l’espace sont quand même vérifiés.",
+		"tabsLabel": "Sections de l’entretien",
+		"tabs": {
+			"cleanup": "Suggestions de nettoyage",
+			"kept": "Gardés / Écartés",
+			"removed": "Fichiers retirés"
+		},
+		"groups": {
+			"cull": "Gardés",
+			"discover": "Sans intérêt dans Découvrir",
+			"season": "Saisons manquantes",
+			"user_collection": "Collections en sourdine"
+		},
+		"unmute": "Réactiver",
+		"nothingKept": "Rien de gardé ni d’écarté.",
+		"noRemoved": "Aucun fichier retiré.",
+		"footer": "Rien ici ne s’exécute tout seul. Le chat sait aussi tout faire.",
+		"close": "Fermer"
 	}
 }

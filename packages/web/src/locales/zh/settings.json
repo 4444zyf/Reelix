@@ -307,11 +307,7 @@
 		"dailyUsdHelp": "后台任务每天在模型上最多可花的金额（美元）。达到后暂停，第二天继续；聊天不受限制。0 表示不限。",
 		"dailyTokensHelp": "后台任务每天最多可用的 token 数，与金额分开计算：适合不报价格的服务商。数字不要加分隔符，例如 100000。0 表示不限。",
 		"badTime": "请按“时:分”输入时间，例如 03:30。",
-		"badTimezone": "这不是一个时区。请使用 Europe/Paris 或 Asia/Shanghai 这样的名称。",
-		"programmeDay": "每周节目单的日子",
-		"programmeAt": "每周节目单的时间",
-		"programmeOff": "关闭",
-		"programmeHelp": "每周一页简短的节目单：新到了什么、下周播什么、为你挑的一部、哪些将离开回收站。它会发到你的手机；平静的每晚摘要只留在收件箱。"
+		"badTimezone": "这不是一个时区。请使用 Europe/Paris 或 Asia/Shanghai 这样的名称。"
 	},
 	"agent": {
 		"editPrefsPrompt": "给我看看我的偏好笔记，然后我们来修改："
@@ -1028,5 +1024,52 @@
 			"confirm": "确认规则卡",
 			"confirmed": "规则卡已确认"
 		}
+	},
+	"storage": {
+		"title": "存储",
+		"description": "打开概览时测量：剩余空间、可恢复的回收站和清理建议。",
+		"asOf": "截至 {{time}}",
+		"freeUnknown": "剩余空间未知",
+		"trash": "可恢复的回收站",
+		"unlinked": "已解除链接，可恢复",
+		"noExpiry": "不过期",
+		"cleanup": "清理建议",
+		"cleanupData": "含数据约 {{size}}",
+		"openMaintenance": "媒体库维护 →",
+		"failed": "无法测量存储。",
+		"retry": "重试",
+		"trashSoon_other": "{{count}} 个将在 7 天内清出"
+	},
+	"maintenance": {
+		"sectionTitle": "维护",
+		"sectionDescription": "安静地查看并撤销 Reelix 的建议或移除操作。",
+		"row": "清理建议、已保留和已忽略的项目、已移除的文件",
+		"open": "打开",
+		"title": "媒体库维护",
+		"lastLook": "上次检查 {{date}}",
+		"neverLooked": "尚未检查",
+		"nextLook": "下次可检查 {{date}}",
+		"checkNow": "立即检查片架与空间",
+		"looking": "检查中…",
+		"notDue": "每 7 天最多检查一次——{{date}} 起可用。",
+		"noServer": "连接媒体服务器之前，未播放检查暂停。",
+		"capReached": "今日支出上限已到：下次检查的 AI 部分要等上限重置。缺失与空间仍会检查。",
+		"tabsLabel": "维护分区",
+		"tabs": {
+			"cleanup": "清理建议",
+			"kept": "已保留 / 已忽略",
+			"removed": "已移除的文件"
+		},
+		"groups": {
+			"cull": "已保留",
+			"discover": "发现中不感兴趣",
+			"season": "缺失的季",
+			"user_collection": "已静音的合集"
+		},
+		"unmute": "取消静音",
+		"nothingKept": "没有保留或忽略的项目。",
+		"noRemoved": "没有已移除的文件。",
+		"footer": "这里的一切都不会自动运行。对话也能完成所有这些操作。",
+		"close": "关闭"
 	}
 }

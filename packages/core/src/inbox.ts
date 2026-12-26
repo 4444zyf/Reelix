@@ -62,9 +62,12 @@ function plainSummary(body: string): string | null {
 
 /**
  * Anything that needs the owner goes to their phone; routine notices and quiet morning summaries stay in the Inbox
- * (§5.9, §7.4). The weekly programme is sent once (docs/weekly-programme.md §5); a film night's notices all go (docs/film-night.md §1).
+ * (§5.9, §7.4). A film night's notices all go (docs/film-night.md §1).
  */
-export const inboxNeedsOwner = (it: Pick<InboxItem, "kind" | "payload">): boolean => (it.kind === "notice" || it.kind === "summary" ? !!it.payload?.urgent || !!it.payload?.programme || !!it.payload?.filmNight : true);
+export function inboxNeedsOwner(it: Pick<InboxItem, "kind" | "payload">): boolean {
+	if (it.payload?.trashExpiring) return it.payload.urgent === true;
+	return it.kind === "notice" || it.kind === "summary" ? !!it.payload?.urgent || !!it.payload?.filmNight : true;
+}
 
 function rowToItem(r: any): InboxItem {
 	const payload = json(r.payload_json, {} as { approval?: unknown });

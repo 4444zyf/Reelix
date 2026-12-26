@@ -293,8 +293,14 @@ export function webApp(d: ServerDeps): Hono {
 		// Reelix's spending on magpie changes as it works: read it again, at most once a minute.
 		await host.router.refreshMagpie(60_000);
 		const openInbox = (app.db.prepare("SELECT COUNT(*) n FROM inbox WHERE status = 'open'").get() as { n: number }).n;
+		const downloads = app.db.prepare(`
+			SELECT COUNT(CASE WHEN state IN ('added','downloading','complete') THEN 1 END) AS active,
+				COUNT(CASE WHEN state IN ('stalled','needs_agent','gone') THEN 1 END) AS attention
+			FROM downloads WHERE state IN ('added','downloading','complete','stalled','needs_agent','gone')
+		`).get() as { active: number; attention: number };
 		return c.json({
 			spend: host.spendToday(),
+			downloads,
 			inbox: openInbox,
 			models: host.availableModels(),
 			model: host.router.describe(),

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Plus, Sparkles } from "lucide-react";
+import { BellOff, Lock, Plus, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { endpoints } from "../../lib/api";
+import { collectionsOf, useCuratorFindings } from "../../lib/curator";
 import { Badge } from "../common/Badge";
 import { Empty, ErrorState, Loading, Spinner } from "../common/States";
 import { toast } from "../hooks/use-toast";
@@ -19,6 +20,14 @@ export function CollectionsTab({ query }: { query: string }) {
 	const { t } = useTranslation(["library", "common"]);
 	const qc = useQueryClient();
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["collections"], queryFn: () => endpoints.collections() });
+	// Open released gaps per collection, so a gap never disappears unseen inside a closed collection (docs/ui-redesign-opus.md §5.5).
+	const findings = useCuratorFindings();
+	const gaps = useMemo(() => {
+		const m = new Map<string, number>();
+		for (const f of findings.byKind.userCollectionGaps) for (const id of collectionsOf(f)) m.set(id, (m.get(id) ?? 0) + 1);
+		return m;
+	}, [findings.byKind.userCollectionGaps]);
+	const muted = useMemo(() => new Set(findings.scopes.filter((s) => s.facts.scope === "user_collection").map((s) => s.key.slice("dismiss:user_collection:".length))), [findings.scopes]);
 	const [createOpen, setCreateOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [notes, setNotes] = useState("");
@@ -108,6 +117,23 @@ export function CollectionsTab({ query }: { query: string }) {
 										{t("collections.progress", { owned: c.owned_count, total: c.item_count })}
 									</Badge>
 								</div>
+								<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+									{muted.has(c.id) ? (
+										<>
+											<BellOff aria-hidden className="size-3" />
+											{t("collections.muted")}
+										</>
+									) : gaps.get(c.id) ? (
+										<span className="inline-flex items-center gap-1.5 text-foreground">
+											<span aria-hidden className="size-1.5 rounded-full bg-primary" />
+											{t("collections.releasedMissing", { count: gaps.get(c.id)! })}
+										</span>
+									) : c.item_count > 0 && c.missing_count === 0 ? (
+										t("collections.complete")
+									) : (
+										t("collections.progressLine", { owned: c.owned_count, total: c.item_count })
+									)}
+								</p>
 								{c.notes ? (
 									<p className="line-clamp-2 text-xs text-muted-foreground">{c.notes}</p>
 								) : (

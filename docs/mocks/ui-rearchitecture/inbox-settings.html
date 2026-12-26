@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inbox · Downloads · Settings · Reelix UI rearchitecture mock</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script>
+	window.MOCK_TOGGLES = [
+		{ key: "screen", label: "Screen", options: [["inbox", "Inbox"], ["downloads", "Downloads"], ["settings", "Settings"]] },
+		{ key: "space", label: "Space", options: [["ok", "1.8 TB free"], ["low", "38 GB free"]] },
+		{ key: "dl", label: "Transfers", options: [["attention", "Needs you"], ["active", "Active only"], ["idle", "Idle"]] },
+		{ key: "sgroup", label: "Settings", options: [["overview", "Overview"], ["library", "Library"]] },
+	];
+</script>
+<script src="shared.js"></script>
+<style>
+	html:not([data-screen="inbox"]) .s-inbox, html:not([data-screen="downloads"]) .s-dl, html:not([data-screen="settings"]) .s-set { display: none !important; }
+	html:not([data-space="low"]) .space-low, html[data-space="low"] .space-ok { display: none !important; }
+	html:not([data-sgroup="library"]) .g-library, html[data-sgroup="library"] .g-overview { display: none !important; }
+	html:not([data-dl="attention"]) .dl-att, html[data-dl="idle"] .dl-busy, html:not([data-dl="idle"]) .dl-idle { display: none !important; }
+	/* Inbox: list + reading pane (= InboxScreen wide layout). */
+	.ib { display: grid; grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr); gap: 24px; align-items: start; }
+	.ib-list { overflow: clip; border-radius: var(--radius); }
+	.ib-list h2 { display: flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--muted-fg); border-bottom: 1px solid var(--line); background: var(--card); }
+	.ib-list h2.need { color: var(--primary); }
+	.ib-row { display: flex; gap: 10px; width: 100%; padding: 12px; text-align: left; border-bottom: 1px solid var(--line); }
+	.ib-row:hover { background: var(--surface-hover); }
+	.ib-row[aria-current="true"] { background: var(--accent); box-shadow: inset 3px 0 0 var(--primary); }
+	.ib-row .ico { color: var(--muted-fg); margin-top: 2px; }
+	.ib-row .tt { font-size: 14px; font-weight: 600; line-height: 1.3; }
+	.ib-row .sm { font-size: 12px; color: var(--muted-fg); margin-top: 2px; }
+	.ib-pane { padding: 28px; min-width: 0; }
+	.ib-pane h2.big { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 30px; line-height: 1.15; text-wrap: balance; }
+	.ib-pane .eyebrow { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted-fg); margin-bottom: 10px; }
+	.ib-pane .lead { margin-top: 10px; font-family: var(--prose-font); font-size: var(--prose-size); line-height: var(--prose-leading); max-width: 64ch; }
+	.trows { margin-top: 18px; border-top: 1px solid var(--line); }
+	.trows li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+	.trows .when { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-fg); white-space: nowrap; }
+	.trows .when.soon { color: var(--warning); font-weight: 600; }
+	.trows li.stale { color: var(--muted-fg); }
+	.ib-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+	.result { margin-top: 16px; padding: 12px 14px; font-size: 13px; }
+	.cleanup-card { margin-top: 20px; padding: 16px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+	.cleanup-card .ico { color: var(--warning); margin-top: 3px; }
+	.cleanup-card .nums { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted-fg); margin-top: 4px; }
+	.cleanup-card .nums b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+	.cleanup-card .acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+	@container app (max-width: 1099px) { .ib { grid-template-columns: 1fr; } .ib-list { display: none; } }
+	@container app (max-width: 767px) { .ib-pane { padding: 18px; } .ib-pane h2.big { font-size: 24px; } .trows li { grid-template-columns: 1fr auto; } .trows .when { grid-column: 1; grid-row: 2; } }
+	/* Downloads (= DownloadRow grid). */
+	.dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr)); gap: 12px; align-items: start; }
+	.drow { padding: 14px; display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: start; }
+	.drow .bar { height: 4px; border-radius: 4px; background: var(--muted); margin-top: 8px; overflow: hidden; }
+	.drow .bar span { display: block; height: 100%; background: var(--primary); }
+	.free { display: inline-flex; align-items: center; gap: 6px; }
+	.free.low { color: var(--warning); font-weight: 500; }
+	.free.low::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+	/* Settings (= SettingsScreen two-column). */
+	.set { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
+	.set-nav { display: grid; gap: 2px; position: sticky; top: calc(var(--screen-header, 120px) + 8px); }
+	.set-nav button { text-align: left; padding: 8px 12px; border-radius: var(--radius-control); font-size: 14px; color: var(--muted-fg); }
+	.set-nav button[aria-pressed="true"] { background: var(--accent); color: var(--fg); font-weight: 600; }
+	.set-nav button:hover { background: var(--surface-hover); }
+	.set-card { padding: 18px 20px; margin-bottom: 14px; }
+	.set-card > h2 { font-size: 15px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+	.set-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+	.set-row:first-of-type { border-top: 0; }
+	.set-row .k { flex: 1; min-width: 0; }
+	.set-row .k small { display: block; color: var(--muted-fg); font-size: 12px; margin-top: 2px; }
+	@container app (max-width: 767px) { .set { grid-template-columns: 1fr; } .set-nav { position: static; display: flex; overflow-x: auto; } .set-nav button { white-space: nowrap; } }
+	/* Maintenance dialog. */
+	.notice { display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--radius); font-size: 13px; margin-bottom: 8px; background: color-mix(in srgb, var(--tone, var(--info)) 10%, transparent); color: var(--fg); }
+	.notice svg { color: var(--tone, var(--info)); margin-top: 1px; }
+	.mrow { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
+	.mrow:first-child { border-top: 0; }
+	.mgroup { margin-top: 14px; }
+	.mgroup:first-child { margin-top: 4px; }
+	@container app (max-width: 639px) { .mrow { grid-template-columns: 32px 1fr; } .mrow > :last-child { grid-column: 2; justify-self: start; } }
+</style>
+</head>
+<body class="mock" data-current="inbox">
+<div class="stage">
+	<p class="frame-label" data-frame-label></p>
+	<div class="frame">
+		<div class="app">
+			<aside class="side panel" data-sidebar></aside>
+			<div class="col">
+				<!-- ====================================================== INBOX -->
+				<main class="screen s-inbox">
+					<div class="screen-head">
+						<div class="head-row"><div class="head-title"><div><h1>Inbox</h1><p class="subtitle"><span>What needs you, and what Reelix did overnight</span></p></div></div></div>
+					</div>
+					<div class="screen-body">
+						<div class="ib pop-only">
+							<nav class="ib-list surface-card" aria-label="Inbox items">
+								<h2 class="need">Needs you <span class="tnum muted">1</span></h2>
+								<button class="ib-row" data-item="trash" aria-current="true"><i data-i="hourglass" class="ico"></i><span><span class="tt" style="display:block">17 removed files leave the trash this week</span><span class="sm">Nightly · today 03:10</span></span></button>
+								<h2>Today <span class="tnum muted">2</span></h2>
+								<button class="ib-row" data-item="nightly"><i data-i="drive" class="ico"></i><span><span class="tt" style="display:block">Nightly summary</span><span class="sm"><span class="space-low">Space is low · 6 cleanup suggestions</span><span class="space-ok">2 filed · 1 stalled</span></span></span></button>
+								<button class="ib-row" data-item="plain"><i data-i="check" class="ico"></i><span><span class="tt" style="display:block">Frieren S2 · E10 filed</span><span class="sm">Following · 01:42</span></span></button>
+								<h2>Earlier</h2>
+								<button class="ib-row" data-item="programme"><i data-i="book" class="ico"></i><span><span class="tt" style="display:block">The programme · No. 42</span><span class="sm">Weekly · 14 Dec</span></span></button>
+							</nav>
+
+							<article class="ib-pane surface-card">
+								<!-- trashExpiring: bounded preview, per-item + bulk restore, honest outcomes -->
+								<div data-pane="trash">
+									<p class="eyebrow"><i data-i="hourglass" class="xs"></i>Nightly · today 03:10 · updates itself as files are restored</p>
+									<h2 class="big">17 removed files leave the trash within 7 days</h2>
+									<p class="lead">Restore any you still want; the others are deleted for good when their time is up. 73.4 GB in total.</p>
+									<ul class="trows" id="trows"></ul>
+									<p class="muted xs" style="margin-top:8px">Showing the 15 that expire first · <button class="btn link" style="font-size:12px" data-toast="Chat opened with: “List removed files expiring within 7 days.”">+2 more in chat</button></p>
+									<div class="ib-acts">
+										<button class="btn" id="restore-all"><i data-i="restore"></i>Restore all 15</button>
+										<button class="btn ghost" data-toast="Chat opened with: “Review removed files expiring within 7 days with me.”"><i data-i="ask"></i>Review in chat</button>
+										<button class="btn ghost quiet">Done</button>
+									</div>
+									<div class="result well" id="result" hidden role="status">
+										<p><b>12 restored</b> · 1 already restored · <span style="color:var(--destructive-fg)">2 unavailable</span></p>
+										<p class="muted xs" style="margin-top:4px">Unavailable: <i>Porco Rosso</i> (trash file is gone), <i>Inception · Extras</i> (a file with that name is back in the library — conflict). Nothing else changed.</p>
+									</div>
+								</div>
+								<!-- nightly summary with structured low-space cleanup link -->
+								<div data-pane="nightly" hidden>
+									<p class="eyebrow"><i data-i="drive" class="xs"></i>Nightly · today 03:10</p>
+									<h2 class="big">Nightly summary</h2>
+									<p class="lead">Two episodes were filed (Frieren S2 · E10, Dandadan S2 · E12). Shōgun S2 · E03 is still waiting for seeds; Reelix will try another release tonight.</p>
+									<div class="cleanup-card surface-card space-low" role="group" aria-labelledby="cc-t">
+										<i data-i="drive" class="ico"></i>
+										<div>
+											<p id="cc-t" style="font-weight:600">Space is low: 38 GB free on downloads</p>
+											<p class="nums"><span><b>6</b> films unplayed for 2+ years</span><span><b>≈ 142 GB</b> if the data is removed</span><span><b>61 GB</b> later (entry-only, after the trash)</span><span><b>1</b> size unknown</span></p>
+										</div>
+										<div class="acts">
+											<button class="btn sm" data-open="cleanup">Review cleanup</button>
+											<button class="btn sm ghost" data-toast="Chat opened with: “Review cleanup suggestions (cull findings) with me.”"><i data-i="ask"></i>Review in chat</button>
+											<span class="muted xs" style="align-self:center">Nothing is removed without you.</span>
+										</div>
+									</div>
+								</div>
+								<div data-pane="plain" hidden>
+									<p class="eyebrow"><i data-i="check" class="xs"></i>Following · 01:42</p>
+									<h2 class="big">Frieren S2 · E10 filed</h2>
+									<p class="lead">1080p, Chinese subtitles, as you asked. It's on the shelf with a New badge.</p>
+									<div class="ib-acts"><a class="btn outline" href="detail.html?screen=title-show"><i data-i="play"></i>Open</a></div>
+								</div>
+								<div data-pane="programme" hidden>
+									<p class="eyebrow"><i data-i="book" class="xs"></i>Weekly · 14 Dec</p>
+									<h2 class="big">The programme · No. 42</h2>
+									<p class="lead">Three arrivals, four episodes next week and one pick for you. <em>(Historical issue: still readable here; the weekly programme was retired, so there is no “Open programme” button.)</em></p>
+								</div>
+							</article>
+						</div>
+						<div class="quiet-only empty">
+							<div class="e-ico"><i data-i="inbox"></i></div>
+							<h3>Nothing needs you</h3>
+							<p>Questions, approvals and overnight notes appear here. Expiring trash and low space show up only when they matter.</p>
+						</div>
+					</div>
+				</main>
+
+				<!-- ====================================================== DOWNLOADS -->
+				<main class="screen s-dl">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title"><div><h1>Downloads</h1>
+								<p class="subtitle"><span>Active transfers</span><span aria-hidden="true">·</span><span class="free space-ok">1.8 TB free on downloads</span><span class="free low space-low">38 GB free on downloads</span></p>
+							</div></div>
+							<div class="head-actions"><button class="btn outline"><i data-i="refresh"></i><span class="lbl">Refresh</span></button></div>
+						</div>
+						<div class="toolbar"><div class="tabs" role="tablist" aria-label="Downloads"><button role="tab" aria-selected="true">Active</button><button role="tab" aria-selected="false">Recent</button><button role="tab" aria-selected="false">History</button></div></div>
+					</div>
+					<div class="screen-body">
+						<div class="dgrid dl-busy" id="dgrid"></div>
+						<div class="empty dl-idle"><div class="e-ico"><i data-i="download"></i></div><h3>Nothing is downloading</h3><p>Ask in chat or follow a show; transfers show up here with live progress.</p></div>
+					</div>
+				</main>
+
+				<!-- ====================================================== SETTINGS -->
+				<main class="screen s-set">
+					<div class="screen-head">
+						<div class="head-row"><div class="head-title"><div><h1>Settings</h1><p class="subtitle"><span>Reelix 0.42 · everything is saved as you go</span></p></div></div></div>
+					</div>
+					<div class="screen-body">
+						<div class="set">
+							<nav class="set-nav" aria-label="Settings groups">
+								<button data-set="sgroup:overview" aria-pressed="true">Overview</button>
+								<button data-set="sgroup:library" aria-pressed="false">Library</button>
+								<button>Downloads</button><button>Models</button><button>Schedule</button><button>Plugins</button><button>Appearance</button>
+							</nav>
+							<div>
+								<!-- Overview: library.storage queried only while this group is active -->
+								<div class="g-overview">
+									<section class="set-card surface-card" aria-labelledby="st-h">
+										<h2 id="st-h"><i data-i="drive"></i>Storage</h2>
+										<p class="muted xs">Measured when you open Overview · as of 02:20</p>
+										<div style="margin-top:14px">
+											<div class="row" style="justify-content:space-between;font-size:14px"><span><b class="space-ok">1.8 TB</b><b class="space-low" style="color:var(--warning)">38 GB</b> free on downloads</span><span class="muted xs">of 8 TB</span></div>
+											<div class="meter" style="margin-top:8px" role="img" aria-label="Disk use"><span class="space-ok" style="width:76%"></span><span class="space-low" style="width:99%"></span><span class="trash pop-only" style="width:1%"></span></div>
+										</div>
+										<div class="kv pop-only" style="margin-top:16px">
+											<div class="well"><p class="k">Restorable trash</p><p class="v">12 · 84 GB</p><p class="muted xs">3 leave within 7 days</p></div>
+											<div class="well"><p class="k">Unlinked, restorable</p><p class="v">4</p><p class="muted xs">no expiry</p></div>
+											<div class="well"><p class="k">Cleanup suggestions</p><p class="v">6</p><p class="muted xs">≈ 142 GB with data</p></div>
+										</div>
+										<div class="row pop-only" style="margin-top:12px"><button class="btn sm outline" data-set="sgroup:library">Library maintenance →</button></div>
+									</section>
+									<section class="set-card surface-card"><h2>Status</h2><div class="set-row"><span class="k">Media server<small>Jellyfin · connected</small></span><span class="badge ok">OK</span></div><div class="set-row"><span class="k">Downloader<small>qBittorrent 5.0</small></span><span class="badge ok">OK</span></div></section>
+								</div>
+								<!-- Library: the unified Maintenance entry -->
+								<div class="g-library">
+									<section class="set-card surface-card">
+										<h2>Library</h2>
+										<div class="set-row"><span class="k">Library folders<small>/media/films, /media/shows</small></span><button class="btn sm outline">Edit</button></div>
+										<div class="set-row"><span class="k">Keep removed files in the trash<small>Then they're deleted for good</small></span><select class="select sm"><option>30 days</option><option>14 days</option><option>7 days</option></select></div>
+										<div class="set-row"><span class="k">Maintenance<small>Cleanup suggestions, kept &amp; dismissed items, removed files · last look Sun 21 Dec</small></span><button class="btn sm" data-open="maint"><i data-i="wrench"></i>Open</button></div>
+									</section>
+								</div>
+							</div>
+						</div>
+					</div>
+				</main>
+				<nav class="bnav" data-bottomnav></nav>
+			</div>
+		</div>
+
+		<div class="layer">
+			<div class="overlay"></div>
+			<!-- ====================================================== Maintenance dialog -->
+			<div class="dialog" id="maint" role="dialog" aria-modal="true" aria-labelledby="maint-t" style="--w:780px">
+				<div class="grab"></div>
+				<header>
+					<div class="grow">
+						<h2 id="maint-t">Library maintenance</h2>
+						<p class="muted xs" style="margin-top:4px">Last look Sun 21 Dec · next possible Sun 28 Dec</p>
+					</div>
+					<button class="btn ghost icon sm" data-close aria-label="Close"><i data-i="x"></i></button>
+				</header>
+				<div class="body">
+					<div class="row wrap" style="margin-bottom:12px">
+						<button class="btn sm outline" aria-disabled="true" aria-describedby="look-why"><i data-i="refresh"></i>Check shelf &amp; space now</button>
+						<span class="muted xs" id="look-why">Looks run at most once every 7 days — available Sun 28 Dec.</span>
+					</div>
+					<div class="notice" style="--tone:var(--warning)"><i data-i="alert"></i><span>Spending cap reached: the AI part of the next look waits until 1 Jan. Gaps and space are still checked.</span></div>
+					<div class="notice"><i data-i="info"></i><span>2 titles couldn't be checked last time (TMDB timed out). They aren't counted anywhere.</span></div>
+					<div class="tabs" role="tablist" aria-label="Maintenance" style="margin:6px 0 4px">
+						<button role="tab" aria-selected="true" aria-controls="m-cull">Cleanup suggestions <span class="n">6</span></button>
+						<button role="tab" aria-selected="false" aria-controls="m-kept">Kept / Dismissed <span class="n">5</span></button>
+						<button role="tab" aria-selected="false" aria-controls="m-rem">Removed files <span class="n">16</span></button>
+					</div>
+					<div role="tabpanel" id="m-cull"></div>
+					<div role="tabpanel" id="m-kept" hidden></div>
+					<div role="tabpanel" id="m-rem" hidden></div>
+				</div>
+				<footer><span class="muted xs grow">Nothing here runs by itself. Chat can do all of it too.</span><button class="btn secondary" data-close>Close</button></footer>
+			</div>
+			<!-- ====================================================== CleanupSheet (from Review cleanup) -->
+			<div class="dialog" id="cleanup" role="dialog" aria-modal="true" aria-labelledby="cl-t" style="--w:640px">
+				<div class="grab"></div>
+				<header><div class="grow"><h2 id="cl-t">Unplayed films</h2><p class="muted xs" style="margin-top:4px">≈ 142 GB with data now · 61 GB entry-only after the trash · 1 unknown</p></div><button class="btn ghost icon sm" data-close aria-label="Close"><i data-i="x"></i></button></header>
+				<div class="body" id="cl-body"></div>
+				<footer><button class="btn ghost quiet" data-toast="Chat opened with: “Review cleanup suggestions (cull findings) with me.”"><i data-i="ask"></i>Ask in chat</button><span class="grow"></span><button class="btn secondary" data-close>Done</button></footer>
+			</div>
+		</div>
+	</div>
+
+	<section class="notes surface-card">
+		<h2>Inbox · Downloads · Settings — what to look at</h2>
+		<ol>
+			<li><b>Expiring trash</b> is one reconciled notice (never one per night). It shows the 15 rows that expire first plus “+N more in chat”, each with its own <em>Restore</em>, and <em>Restore all</em>. Try <em>Restore all</em>: the result line counts restored / already restored / unavailable and names the failures — a stale notice never claims success.</li>
+			<li>Set <b>Space → 38 GB</b> and open <em>Nightly summary</em>: the structured <code>payload.cleanup</code> card offers <em>Review cleanup</em> (CleanupSheet) independent of the model's prose.</li>
+			<li><b>Downloads</b> appends free space to the subtitle; under 50 GiB it turns warning-coloured with a dot. <em>Transfers</em> drives the BottomNav <em>More</em> dot: solid = needs you, hollow pulsing = active only (try 390).</li>
+			<li><b>Settings → Overview</b> is the only place that measures storage on open. <b>Library → Maintenance</b> is the single recovery home: suggestions, kept/dismissed with Undo, removed files with Restore, and the 7-day manual look.</li>
+		</ol>
+	</section>
+</div>
+
+<script>
+	const TR = [
+		["Porco Rosso", "1080p", "4.1 GB", "in 1 day", true, "unavailable"], ["Inception", "Extras", "2.0 GB", "in 1 day", true, "conflict"], ["Mad Max: Fury Road", "1080p BluRay", "12.4 GB", "in 3 days", false],
+		["Mad Max: Fury Road", "Extras", "2.1 GB", "in 3 days", false], ["The Bear", "S1 · E03", "1.2 GB", "Tue 29 Dec", false, "already"], ["Enemy", "720p", "3.4 GB", "Wed 30 Dec", false],
+		["Prisoners", "1080p", "9.8 GB", "Wed 30 Dec", false], ["Arrival", "Director's commentary", "1.1 GB", "Thu 31 Dec", false],
+	];
+	const label = { unavailable: "Unavailable — trash file is gone", conflict: "Conflict — already back in the library", already: "Already restored" };
+	document.getElementById("trows").innerHTML = TR.map(([t, v, b, w, soon, res], i) => `
+		<li data-res="${res ?? "ok"}"><span style="min-width:0"><b style="font-weight:600">${t}</b> <span class="muted">· ${v} · ${b}</span></span><span class="when${soon ? " soon" : ""}">${w}</span><span class="slot"><button class="btn xs outline" data-one="${i}">${R.icon("restore")}Restore</button></span></li>`).join("") +
+		`<li class="stale"><span class="muted" style="font-size:13px">+ 7 more rows in this preview…</span><span></span><span></span></li>`;
+	const outcome = (li) => {
+		const r = li.dataset.res;
+		li.querySelector(".slot").innerHTML = r === "ok" ? `<span class="outcome ok">${R.icon("check", "xs")}Restored</span>` : r === "already" ? `<span class="outcome warn">${R.icon("info", "xs")}${label.already}</span>` : `<span class="outcome bad">${R.icon("alert", "xs")}${label[r]}</span>`;
+	};
+	document.addEventListener("click", (e) => {
+		const one = e.target.closest("[data-one]");
+		if (one) { const li = one.closest("li"); outcome(li); R.toast(li.dataset.res === "ok" ? "Restored to the library." : `Not restored: ${label[li.dataset.res]}.`); }
+		if (e.target.closest("#restore-all")) {
+			document.querySelectorAll("#trows li[data-res]").forEach((li) => li.querySelector("button") && outcome(li));
+			document.getElementById("result").hidden = false;
+			e.target.closest("#restore-all").setAttribute("disabled", "");
+		}
+		const it = e.target.closest("[data-item]");
+		if (it) {
+			document.querySelectorAll("[data-item]").forEach((b) => b.setAttribute("aria-current", String(b === it)));
+			document.querySelectorAll("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== it.dataset.item));
+		}
+	});
+
+	const DL = [
+		{ t: "Shōgun S2 · E03", s: "Stalled · no seeds for 2 days", a: "shogun", p: 12, att: true, badge: '<span class="badge warn">Stalled</span>' },
+		{ t: "Severance S3 · E02", s: "Needs you · two releases look equally good", a: "severance", p: 0, att: true, badge: '<span class="badge primary">Needs you</span>' },
+		{ t: "Frieren S2 · E11", s: "Downloading · 6.2 MB/s · 4 min left", a: "frieren", p: 64, badge: '<span class="badge info">64%</span>' },
+		{ t: "Dune: Part Two · 2160p", s: "Downloading · 21 MB/s · 38 min left", a: "dune", p: 31, badge: '<span class="badge info">31%</span>' },
+	];
+	document.getElementById("dgrid").innerHTML = DL.map((d) => `<div class="drow surface-card${d.att ? " dl-att" : ""}">${R.thumb(d.a, undefined, 40)}<div style="min-width:0"><p style="font-weight:600">${d.t}</p><p class="muted xs">${d.s}</p><div class="bar"><span style="width:${d.p}%"></span></div></div>${d.badge}</div>`).join("");
+
+	const CULL = [["The Grand Budapest Hotel", 2014, "wind", "Never played", "38.2 GB"], ["Inception", 2010, "interstellar", "Last played Aug 2021", "24.6 GB"], ["Mad Max: Fury Road", 2015, "madmax", "Last played Jun 2022", "31.0 GB"], ["Enemy", 2013, "enemy", "Never played", "9.8 GB"], ["Porco Rosso", 1992, "porco", "Last played Nov 2022", "unknown size"], ["Prisoners", 2013, "prisoners", "Last played Feb 2022", "38.4 GB"]];
+	const cullRow = ([n, y, a, p, s]) => `<div class="mrow">${R.thumb(a, undefined, 36)}<div style="min-width:0"><p style="font-weight:600">${n} <span class="muted" style="font-weight:400">${y}</span></p><p class="muted xs">${p} · ${s}</p></div><div class="row" style="gap:4px"><button class="btn xs ghost" data-toast="Kept for good." data-toast-action="Undo">${R.icon("keep")}Keep</button><button class="btn xs outline" data-toast="Live check passed. RemoveDialog opens.">Remove…</button></div></div>`;
+	document.getElementById("m-cull").innerHTML = CULL.map(cullRow).join("");
+	document.getElementById("cl-body").innerHTML = CULL.map(cullRow).join("");
+	const group = (h, rows) => `<div class="mgroup"><p class="label">${h}</p>${rows.join("")}</div>`;
+	const kept = (a, n, d, act) => `<div class="mrow">${R.thumb(a, undefined, 36)}<div style="min-width:0"><p style="font-weight:600">${n}</p><p class="muted xs">${d}</p></div><button class="btn xs outline" data-toast="${act === "Unmute" ? "Gap reminders are back for this collection." : "Undone — it returns after the next look."}">${act}</button></div>`;
+	document.getElementById("m-kept").innerHTML =
+		group("Kept (never suggest removing)", [kept("aftersun", "Aftersun 2022", "Kept 12 Nov", "Undo")]) +
+		group("Not interested · Discover", [kept("godzilla", "Godzilla 1954", "Not this film", "Undo"), kept("interstellar", "Christopher Nolan", "Whole director", "Undo")]) +
+		group("Not interested · missing seasons", [kept("pantheon", "Pantheon", "Whole show", "Undo")]) +
+		group("Gap reminders muted · collections", [kept("shoplifters", "Hirokazu Kore-eda", "Muted 3 Dec", "Unmute")]);
+	const rem = (a, n, d, tag, tone) => `<div class="mrow">${R.thumb(a, undefined, 36)}<div style="min-width:0"><p style="font-weight:600">${n}</p><p class="muted xs"><span class="badge ${tone}" style="height:18px;margin-right:6px">${tag}</span>${d}</p></div><button class="btn xs outline" data-toast="Restored to the library.">${R.icon("restore")}Restore</button></div>`;
+	document.getElementById("m-rem").innerHTML =
+		`<div class="row wrap" style="margin:8px 0"><button class="btn sm outline">${R.icon("restore")}Restore the 3 that expire this week</button><span class="muted xs">Each row also restores on its own.</span></div>` +
+		rem("porco", "Porco Rosso · 1080p", "4.1 GB · deleted for good tomorrow", "Trash · 1 day", "warn") +
+		rem("madmax", "Mad Max: Fury Road · 1080p BluRay", "12.4 GB · deleted for good Tue 29 Dec", "Trash · 3 days", "warn") +
+		rem("expanse", "The Expanse · S2 · E05", "2.3 GB · the download still holds it", "Unlinked · no expiry", "info") +
+		rem("leaves", "Fallen Leaves · 720p", "3.0 GB · deleted for good 19 Jan", "Trash · 24 days", "outline");
+	window.MOCK_CURRENT = () => document.documentElement.dataset.screen;
+</script>
+</body>
+</html>

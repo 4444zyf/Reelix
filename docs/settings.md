@@ -361,7 +361,7 @@ Every one of them is **0 by default, shown as "Unlimited" beside the field**: 0 
 
 **What a number field reads** (2026-12-02: "100,000" was taken as 100). Digits with an optional minus and one decimal point. A comma is a decimal comma only where it cannot be a thousands separator ("1,5", not "1,500"). Grouped digits ("100,000", "100 000", and in a whole-number field "100.000") are refused, not guessed. Text that is not a number keeps the field invalid with a line saying why ("Type the number without separators, for example 100000"), not a red border alone, and the form does not save it. The nightly time must be hours and minutes and the time zone a real one (Europe/Paris), checked before anything is sent.
 
-**The weekly programme** ([weekly-programme.md](weekly-programme.md)) has two fields in the same section and under the same Save: its day (`schedule.programme_day`: a weekday by name, or Off; default Sunday) and its time (`schedule.programme_at`, hours and minutes, default 09:00; hidden while it is off). A changed nightly time, programme day or time takes effect at once, without waiting for the old time to pass.
+**The weekly programme** was retired on 2026-12-26 ([ui-rearchitecture.md](ui-rearchitecture.md) §7): `schedule.programme_day` and `schedule.programme_at` are gone from this section and are removed from `config.yaml` on start. A changed nightly time takes effect at once, without waiting for the old time to pass.
 
 A plugin page that says "no daily budget" now says "no limit of its own; the background limit still applies", with that limit as set ("$5 a day", or "no limit"). Shell time limits move to Advanced.
 
@@ -541,3 +541,10 @@ Different from the text above, and why:
 - The switch "main model reads images" is gone instead of becoming "Image reading": nothing read it (`models.main_reads_images` is dropped from old settings).
 - `KNOWN_SECRETS` keeps its English descriptions: the command line and the agent read them. The web UI has its own labels in four languages.
 - The browser plugin is offered in the proxy list once it has asked for its proxy (it drives Chromium itself and declares no network hosts).
+
+## Updated 2026-12-26: Storage and Maintenance
+
+See [ui-redesign-opus.md](ui-redesign-opus.md) §4.11, §5.8.
+
+- **Overview → Storage** reads `library.storage` only while Overview is the open group (the other groups stay mounted, hidden): free space on downloads (warning under 50 GiB), then — only when non-zero — tiles for restorable trash (and how much leaves within 7 days), unlinked restorable files (no expiry) and cleanup suggestions (≈ bytes with data), and a *Library maintenance →* button.
+- **Library → Maintenance**: one row ("Cleanup suggestions, kept & dismissed items, removed files · last look …") opening the **Library maintenance** dialog (a bottom sheet on a phone), the single recovery home: *Check shelf & space now* (`collection.check`; enabled only when a look is due, otherwise it says when, by `aria-describedby`), notices (no media server; spending cap), and three tabs — **Cleanup suggestions** (Keep / Remove…), **Kept / Dismissed** (grouped: Kept, Not interested in Discover, Missing seasons, Collections muted; each with Undo or Unmute) and **Removed files** (per-file Restore with a trash/unlinked badge, plus "Restore the n that expire this week"). `/settings/library?maintenance=open` opens it.

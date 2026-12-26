@@ -16,24 +16,40 @@
 			"movie": "电影",
 			"show": "剧集",
 			"anime": "动画",
-			"following": "追更中",
-			"collections": "合集",
-			"curator": "整理"
+			"collections": "合集"
 		},
-		"filter": "按名称筛选",
+		"filter": "按名称或别名筛选",
 		"noMatch": "没有匹配的作品",
-		"empty": "媒体库是空的",
-		"emptyHint": "让 Reelix 帮你找点想看的，或手动查找作品。",
+		"empty": "片架还是空的",
+		"emptyHint": "Reelix 下载并归档的内容会出现在这里，最新的在前。已有媒体文件夹？登记后即可显示，不会带“新”标记。",
 		"files_other": "{{count}} 个文件",
 		"followed": "追更中",
-		"noFollows": "还没有追更任何剧集",
 		"untracked_other": "媒体库中有 {{count}} 个文件夹未被 Reelix 跟踪",
-		"register": "匹配并原地登记"
+		"register": "匹配并原地登记",
+		"views": {
+			"shelf": "片架",
+			"collections": "合集"
+		},
+		"viewLabel": "媒体库视图",
+		"typeLabel": "媒体类型",
+		"sortLabel": "排序",
+		"sorts": {
+			"recent": "最近入库",
+			"name": "名称",
+			"year": "年份"
+		},
+		"newBadge": "新",
+		"newBadgeSr": "最近 7 天入库",
+		"sortAndMore": "排序与更多",
+		"noMatchHint": "筛选也会匹配原名和别名。试试少输几个字，或换一个媒体类型。",
+		"discoverSomething": "去发现",
+		"registerFolders": "登记文件夹",
+		"newEpisodes_other": "+{{count}} 集"
 	},
 	"title": {
 		"fallbackTitle": "作品",
 		"notFound": "未找到",
-		"unknown": "Reelix 还不认识这部作品。请先在“热门”里找到它。",
+		"unknown": "Reelix 还不认识这部作品。请先在“发现”中查找。",
 		"backToLibrary": "返回媒体库",
 		"remove": "移除",
 		"runtime": "{{min}} 分钟",
@@ -83,7 +99,25 @@
 			"default": "没有规则能决定，使用默认文件夹。",
 			"there": "这部影片已经在这个文件夹里。"
 		},
-		"libraryFolderFailed": "无法设置文件夹"
+		"libraryFolderFailed": "无法设置文件夹",
+		"banners": {
+			"label": "关于此作品",
+			"trashDesc": "除非恢复，否则将于 {{date}} 永久删除。",
+			"unlinkedDesc": "已从媒体库移除，但下载目录里仍有——不会过期。",
+			"seasonPartial": "第 {{season}} 季缺少第 {{list}} 集",
+			"seasonDesc": "可以逐季查找资源，或追更此剧以在新集播出时获取。",
+			"seasonDescFollowed": "你正在追更此剧；更早的季只在你要求时查找。",
+			"find": "查找第 {{n}} 季",
+			"spaceTitle": "超过 2 年未播放",
+			"spaceUnknown": "大小未知：Reelix 无法测出删除后能释放多少空间。",
+			"askAi": "问 AI",
+			"trashTitle_other": "{{count}} 个已移除的文件将在 {{days}} 天后清出回收站",
+			"unlinkedTitle_other": "{{count}} 个已移除的文件可以恢复",
+			"seasonsWhole_other": "第 {{list}} 季不在你的媒体库中",
+			"seasonsMixed_other": "{{count}} 季有缺失",
+			"spaceDesc_other": "上次播放于 {{date}}。{{data}}；{{entry}}。",
+			"spaceDescNever_other": "从未播放。{{data}}；{{entry}}。"
+		}
 	},
 	"remove": {
 		"title": "移除 {{title}}？",
@@ -111,7 +145,11 @@
 				"label": "同时删除已下载的数据",
 				"detail": "移除一切。仅存在于下载文件夹中的数据会立即删除；最后剩余的一份副本会在回收站中保留一段时间。"
 			}
-		}
+		},
+		"removedTitle": "已移除 {{title}}",
+		"partial": "部分移除 {{title}}",
+		"nothingRemoved": "未能移除 {{title}}",
+		"summary": "解除链接 {{unlinked}} 个 · 移入回收站 {{trashed}} 个"
 	},
 	"review": {
 		"scan": "扫描",
@@ -194,48 +232,6 @@
 		"more": "展开",
 		"less": "收起"
 	},
-	"programme": {
-		"title": "节目单",
-		"issue": "第 {{number}} 期 · {{date}}",
-		"number": "第 {{number}} 期",
-		"quiet": "平静的一周",
-		"plainHeadline": "{{date}} 这一周",
-		"arrived": "新到",
-		"arrivedMore_other": "还有 {{count}} 部",
-		"next": "下周播出",
-		"pick": "为你挑选",
-		"findReleases": "查找资源",
-		"notForMe": "不适合我",
-		"notForMePrompt": "不适合我：{{name}}（{{year}}）[{{id}}]，这是每周节目单为我挑选的。请把原因写进我的笔记，以后不要再推荐：",
-		"leaving": "即将离开回收站",
-		"leavesOn": "{{date}} 永久删除",
-		"restore": "恢复",
-		"restored": "已恢复",
-		"restoreFailed": "无法恢复",
-		"house": "家里的情况",
-		"free": "剩余空间：{{size}}",
-		"freeUp": "比上一期多 {{size}}",
-		"freeDown": "比上一期少 {{size}}",
-		"downloaded": "本周下载：{{size}}",
-		"trash": "回收站中：{{size}}",
-		"trackers_other": "站点账号：{{count}} 个需要你处理",
-		"trackersNone": "站点账号：都不需要你处理",
-		"waiting_other": "收件箱里有 {{count}} 项在等你",
-		"earlier": "往期",
-		"previous": "上一期",
-		"nextIssue": "下一期",
-		"empty": "还没有节目单",
-		"emptyHint": "Reelix 每周做一页简短的节目单：新到了什么、下周播什么、为你挑的一部、哪些将离开回收站，以及家里的情况。",
-		"firstComes": "第一期将在 {{when}} 到来。",
-		"off": "节目单已关闭。可在 设置 → 限额与计划 中选择它的日子。",
-		"makeNow": "现在制作本周的",
-		"makeFailed": "无法制作节目单",
-		"notFound": "没有这一期",
-		"open": "打开节目单",
-		"line": "本周节目单：{{headline}}",
-		"lineShort": "本周节目单",
-		"collection_other": "整理：{{count}} 条新发现"
-	},
 	"collection": {
 		"newThisWeek_other": "本周新增 {{count}} 条",
 		"lookedOn": "{{date}} 已查看",
@@ -276,8 +272,6 @@
 		"noMoreDirector": "不再提这位导演",
 		"notThisShow": "不要这部剧",
 		"noMoreUserCollection": "不再提这个合集",
-		"askPrompt": "关于整理发现 {{key}}（{{name}}）：",
-		"followPrompt": "追更 {{name}} [{{id}}]：",
 		"closed": "不再建议",
 		"refused": {
 			"unproven": "媒体服务器现在无法证明没人看过它。",
@@ -288,7 +282,8 @@
 			"followed": "它正在追更。",
 			"downloaded": "最近 30 天内下载过。",
 			"gone": "它已不在库中。",
-			"in_collection": "它属于你的某个合集。"
+			"in_collection": "它属于你的某个合集。",
+			"not_shown": "它已不再是待处理的清理建议。"
 		},
 		"failed": "操作失败",
 		"restoredLater": "已恢复。之后的查看可能会再次提出它。",
@@ -300,7 +295,8 @@
 			"show": "不要剧集 {{name}}",
 			"user_collection": "不再提合集 {{name}}"
 		},
-		"undo": "撤销"
+		"undo": "撤销",
+		"dismissedToast": "已忽略，不会再建议。"
 	},
 	"collections": {
 		"count_other": "{{count}} 个合集",
@@ -318,7 +314,6 @@
 		"empty": "还没有合集",
 		"emptyHint": "将电影、剧集和动画自由组合为片单、系列或观影顺序，支持手动或 AI 自动维护。",
 		"progress": "{{owned}}/{{total}}",
-		"progressDetail": "已入库 {{owned}} / 共 {{total}} · 缺失 {{missing}}",
 		"noNotes": "暂无备注。",
 		"locked": "锁定",
 		"lockedHelp": "开启后禁止后台 AI 修改此合集。",
@@ -335,10 +330,7 @@
 		"changeCover": "更换封面",
 		"cover": "封面",
 		"autoCover": "自动 2×2 拼图",
-		"ask": "问助手",
-		"askPrompt": "关于我的合集“{{name}}”（{{id}}）：",
 		"fillMissing": "补齐未入库作品",
-		"fillMissingPrompt": "请帮我查找并获取合集“{{name}}”（{{id}}）中缺失的作品。",
 		"delete": "删除",
 		"deleteTitle": "删除“{{name}}”？",
 		"deleteDesc": "仅删除合集记录，不会影响媒体库条目或磁盘文件。",
@@ -364,7 +356,8 @@
 		"filters": {
 			"all": "全部",
 			"owned": "已入库",
-			"missing": "未入库"
+			"missing": "未入库",
+			"released": "已上映缺失"
 		},
 		"reorderDisabledHint": "切换到“自定义顺序”并显示“全部”条目时可调整顺序。",
 		"reorderTooLargeHint": "仅当所有条目都在同一页内时才支持调整顺序。",
@@ -380,6 +373,75 @@
 		"itemNotePlaceholder": "为这部作品写句简短备注…",
 		"moveUp": "上移",
 		"moveDown": "下移",
-		"removeItem": "从合集移出"
+		"removeItem": "从合集移出",
+		"progressLine": "库中已有 {{owned}} / {{total}}",
+		"muted": "缺失提醒已静音",
+		"mute": "在此静音缺失提醒",
+		"unmute": "恢复缺失提醒",
+		"undo": "撤销",
+		"complete": "已齐全",
+		"fillMissingNone": "目前没有已上映但缺失的作品",
+		"fillPrompt": "查找合集 {{id}} 中已上映但缺失的作品。",
+		"askPromptId": "介绍一下合集 {{id}}。",
+		"askAbout": "询问这个合集",
+		"more": "更多操作",
+		"lock": "锁定",
+		"unlock": "解锁",
+		"deleteEllipsis": "删除合集…",
+		"progressAria": "库中 {{owned}} 部，已上映缺失 {{released}} 部，其他缺失 {{other}} 部",
+		"releasedMissing_other": "{{count}} 部已上映但缺失",
+		"moreMissing_other": "另缺 {{count}} 部",
+		"missingCount_other": "缺 {{count}} 部",
+		"fillMissingTitle_other": "让对话查找 {{count}} 部已上映但缺失的作品"
+	},
+	"cleanup": {
+		"review": "查看",
+		"reviewInChat": "在对话中查看",
+		"hideForNow": "暂时隐藏",
+		"hidden": "在出现新建议前不再显示。所有建议都保留在“设置 → 媒体库 → 维护”中。",
+		"title": "未播放的电影",
+		"provenance": "在你的媒体服务器上超过 2 年未播放。Reelix 上次检查于 {{date}}。未经你确认，不会删除任何内容。",
+		"estData": "删除数据可立即释放（共享下载只计一次）",
+		"estEntry": "仅移除条目：回收站保留 {{days}} 天后释放",
+		"estUnknown": "大小未知",
+		"keep": "保留",
+		"kept": "已永久保留。可在“设置 → 媒体库 → 维护”中撤销。",
+		"remove": "移除…",
+		"askInChat": "在对话中询问",
+		"footerHint": "“保留”会让电影永久不再被建议 · 可在“设置 → 媒体库 → 维护”中撤销。",
+		"done": "完成",
+		"nothingLeft": "没有需要查看的了。",
+		"prompt": "和我一起查看清理建议（cull 发现）。",
+		"findingPrompt": "和我一起查看清理发现 {{key}}。",
+		"hint_other": "{{count}} 部电影超过 2 年未播放，约可释放 {{size}}。",
+		"hintUnknown_other": "{{count}} 部电影超过 2 年未播放。"
+	},
+	"restore": {
+		"one": "恢复",
+		"restored": "已恢复",
+		"already_restored": "此前已恢复",
+		"unavailable": "无法恢复——回收站文件已不存在",
+		"conflict": "冲突——媒体库中已有该文件",
+		"failed": "无法恢复：{{error}}",
+		"notRestored": "并非全部恢复",
+		"count": {
+			"restored_other": "已恢复 {{count}} 个",
+			"already_restored_other": "{{count}} 个此前已恢复",
+			"unavailable_other": "{{count}} 个无法恢复",
+			"conflict_other": "{{count}} 个冲突",
+			"failed_other": "{{count}} 个失败"
+		},
+		"unnamed": "未命名文件",
+		"sizeUnknown": "大小未知",
+		"removedOn": "移除于 {{date}}",
+		"loadFailed": "无法加载详情——仍可恢复。",
+		"kindUnlinked": "已解除链接 · 不过期",
+		"today": "今天",
+		"noExpiry": "不过期",
+		"all_other": "全部恢复（{{count}}）",
+		"failedNames_other": "未恢复（{{count}}）：{{names}}",
+		"kindTrash_other": "回收站 · {{count}} 天",
+		"inDays_other": "{{count}} 天后",
+		"restoreExpiring_other": "恢复本周到期的 {{count}} 个"
 	}
 }

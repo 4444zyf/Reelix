@@ -1,4 +1,4 @@
-# Trends, suggestions, and paths on screen
+# Discover (formerly Trends), suggestions, and paths on screen
 
 Date: 2026-11-18
 Status: asked for by the owner on 2026-11-18; built the same day (see Implementation status).
@@ -87,3 +87,13 @@ Not verified against a real Jellyfin server; the requests follow Jellyfin's docu
 Moved on 2026-11-19 (plugins.md §21, 6b): the Jellyfin client is the `jellyfin` plugin (`plugins/jellyfin`) behind `reelix:media.server@1`; `trends.ts` reads the history through the seam (`items` with `played` and `favourite`), and the choice of users stays in core (`chooseWatchUsers`, with the provider's `watchUsers`). Its tests are in `packages/core/test/trends.test.ts` and `plugins/jellyfin/test`, with the fake moved to `plugins/jellyfin/test/fake-jellyfin.ts`. The Bangumi trends of §3 are tested there too, with a fake Bangumi (`plugins/bangumi/test/fake-bangumi.ts`); not against the real Bangumi API.
 
 Updated on 2026-12-25: "For you" also reads the owner's collections ([collections.md](collections.md) §6.2) via deterministic `collectionsTasteText()` (wrapped with `markOutside` in `suggestionPrompt()`, hashed into `suggestionBasis()`, and counted in `nothing_known`).
+
+## Updated 2026-12-26: Trends and Search became Discover
+
+See [ui-rearchitecture.md](ui-rearchitecture.md) §1 (principle 5), §3.3, §4.4 and [ui-redesign-opus.md](ui-redesign-opus.md) §5.2.
+
+- One page, **Discover** (`/discover`, `Compass` in the navigation). `/trends` and `/search` redirect there with every query parameter (`title`, `q`, `kind`, `season`, `episode`) and the hash. The search fields follow the address, so Back/Forward and same-title season links update them; a search (`?q=` or `?title=`) replaces the body and always wins over `#complete`.
+- **For you:** the first *live-eligible* pick — not in the library now, not hidden on this device — becomes the **Spotlight** (`.feature`: Marquee washes the poster art with the card colour; Paper sets a ruled lead with an italic pull quote and only the one poster). The next three sit in a rail beside it, the rest in a row below. *Not for me* hides a pick on this device, with Undo. *Ask* sends "Tell me about suggestion {id}." and nothing else.
+- **Complete your shelf** (`#complete`): the curator's `collection_gap` and `maker_gap` findings as finding cards, quieter than For you. With only dismissed findings it is one line, "Complete your shelf: nothing missing · N dismissed · Undo", which owns the anchor; with none it is not rendered. Opening `#complete` scrolls below the sticky header and focuses the heading, once per history entry.
+- After the old Curator tab's address, a one-time hint says where its suggestions went (Following, each collection, Settings → Library → Maintenance) when Discover itself has no open gaps.
+- **Trending** is unchanged.

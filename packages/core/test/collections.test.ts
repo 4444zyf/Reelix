@@ -58,7 +58,7 @@ test("Migration #26 replays cleanly and files_title_kind index is used by owners
 	try {
 		const dbPath = join(root, "data", "reelix.db");
 		const v = (app.db.prepare("SELECT v FROM schema_version").get() as { v: number }).v;
-		assert.equal(v, 26);
+		assert.equal(v, 27);
 		// Re-open the same database file to verify idempotency.
 		const reopened = openDb(dbPath);
 		try {

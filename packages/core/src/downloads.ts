@@ -469,10 +469,15 @@ export async function markFiled(app: Reelix, hash: string, titleId: string | und
 	}
 	const folder = titleFolderOf(plan);
 	if (titleId && folder) app.db.prepare("UPDATE titles SET library_folder = ? WHERE id = ?").run(folder, titleId);
-	// follows: mark filed episodes
-	for (const e of plan.items.flatMap((i) => i.episodes ?? [])) {
-		app.db.prepare("UPDATE follow_episodes SET state = 'filed' WHERE season = ? AND episode = ? AND follow_id IN (SELECT id FROM follows WHERE title_id = ?)").run(e.season, e.episode, titleId ?? "");
+	// Follow calendars change as soon as a download has filed its episodes.
+	const updateFollow = app.db.prepare("UPDATE follow_episodes SET state = 'filed' WHERE season = ? AND episode = ? AND state != 'filed' AND follow_id IN (SELECT id FROM follows WHERE title_id = ?)");
+	let followsChanged = false;
+	if (titleId) {
+		for (const e of plan.items.flatMap((i) => i.episodes ?? [])) {
+			if (updateFollow.run(e.season, e.episode, titleId).changes) followsChanged = true;
+		}
 	}
+	if (followsChanged) app.emit({ type: "follows" });
 	await tellMediaServer(app, plan.items.map((i) => i.dest)).catch(() => {});
 	app.pluginEvents.emit("download.filed", { hash, titleId, paths: plan.items.map((i) => i.dest), via });
 }

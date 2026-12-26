@@ -20,6 +20,7 @@ import { useChat } from "../lib/chat";
 import { FollowsPanel } from "../components/media/Follows";
 import { SeasonsAndEpisodes } from "../components/media/Seasons";
 import { RemoveDialog } from "../components/media/RemoveDialog";
+import { TitleContextBanners } from "../components/media/TitleContextBanners";
 import { SubtitlesPanel } from "../components/media/Subtitles";
 import type { PlayTarget, Title, TitleShow } from "../lib/types";
 import { episodeLabel, percent, timeAgo, titleLabel, formatNumber } from "../lib/utils";
@@ -370,7 +371,7 @@ export function TitleScreen() {
 				<>
 					{play.data?.in_library && <PlayButton target={play.data} size={scrolled ? "sm" : "default"} />}
 					<Button asChild size={scrolled ? "sm" : "default"} variant="outline" className="hidden sm:inline-flex">
-						<Link to={`/trends?title=${encodeURIComponent(t.id)}`}>
+						<Link to={`/discover?title=${encodeURIComponent(t.id)}`}>
 							<Search /> {tr("title.findReleases")}
 						</Link>
 					</Button>
@@ -383,8 +384,10 @@ export function TitleScreen() {
 				</>
 			)}
 		>
+			{/* Zero height when nothing applies (docs/ui-redesign-opus.md §4.7): removed files, missing seasons, unplayed space. */}
+			<TitleContextBanners title={t} />
 			<div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-				<div className="space-y-3">
+				<div className="min-w-0 space-y-3">
 					<Poster path={t.poster_path} alt={t.name} size="w500" className="mx-auto w-40 sm:w-52 lg:w-full" />
 					<div className="flex flex-wrap gap-1">
 						<Badge tone="muted">{t.id}</Badge>
@@ -406,7 +409,7 @@ export function TitleScreen() {
 					</div>
 					<div className="flex flex-col gap-1">
 						<Button asChild variant="outline" size="sm" className="sm:hidden">
-							<Link to={`/trends?title=${encodeURIComponent(t.id)}`}>
+							<Link to={`/discover?title=${encodeURIComponent(t.id)}`}>
 								<Search /> {tr("title.findReleases")}
 							</Link>
 						</Button>

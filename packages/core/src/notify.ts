@@ -32,24 +32,24 @@ const openInboxCount = (app: Reelix) => (app.db.prepare("SELECT COUNT(*) n FROM 
  */
 async function noticeFor(app: Reelix, it: InboxItem): Promise<Notice> {
 	const options = it.options.map((label, i) => ({ id: String(i), label }));
-	// The weekly programme has a notice of its own (docs/weekly-programme.md §6.3): its digest, no reply, a tap opens the page.
-	const programme = typeof it.payload?.programme === "string" ? it.payload.programme : undefined;
+	const trash = it.payload?.trashExpiring;
+	const trashCount = typeof trash?.count === "number" && Number.isSafeInteger(trash.count) && trash.count >= 0 ? trash.count : 0;
 	// A film night's notice opens its page (docs/film-night.md §1).
 	const filmNight = typeof it.payload?.filmNight === "string" ? it.payload.filmNight : undefined;
 	const notice: Notice = {
 		inboxId: it.id,
 		kind: it.kind,
-		title: app.redact(it.title),
+		title: trash ? tr(app, "trashExpiring.title") : app.redact(it.title),
 		// A long body is summed up (#7): the full text stays one tap away in the Inbox.
-		body: programme ? app.redact(it.body) : it.summary ? app.redact(it.summary) : it.body ? app.redact(it.body) : undefined,
-		answer: { kind: options.length ? "choice" : programme || it.kind === "notice" || it.payload?.proposal ? "none" : "text", options },
+		body: trash ? tr(app, "trashExpiring.body", { count: trashCount }) : it.summary ? app.redact(it.summary) : it.body ? app.redact(it.body) : undefined,
+		answer: { kind: trash ? "none" : options.length ? "choice" : it.kind === "notice" || it.payload?.proposal ? "none" : "text", options },
 		image: it.image_path && existsSync(it.image_path) ? new Uint8Array(readFileSync(it.image_path)) : undefined,
-		path: programme ? `/programme/${encodeURIComponent(programme)}` : filmNight ? `/film-night/${encodeURIComponent(filmNight)}` : `/inbox?item=${encodeURIComponent(it.id)}`,
+		path: !trash && filmNight ? `/film-night/${encodeURIComponent(filmNight)}` : `/inbox?item=${encodeURIComponent(it.id)}`,
 		urgent: !!it.payload?.urgent || options.length > 0,
 		badge: openInboxCount(app),
 	};
 	// What the owner approves is worded by Reelix alone.
-	if (it.payload?.approval || it.payload?.proposal || !app.hooks.has("notify.before@1")) return notice;
+	if (trash || it.payload?.approval || it.payload?.proposal || !app.hooks.has("notify.before@1")) return notice;
 	const reasons: ReasonInput[] = [];
 	const edited = await app.hooks.pipeline("notify.before@1", notice, (value, { reason, ...change }, plugin) => {
 		reasons.push({ kind: "edited", plugin, reason });

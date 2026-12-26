@@ -52,7 +52,7 @@ export function withLive(d: Download, l: Live | undefined): Download {
 }
 
 /** What shows a title's name or overview, which the server re-reads in the owner's language (docs/i18n.md). */
-const TITLE_VIEWS = new Set(["library", "title", "follows", "season", "trending", "suggestions", "find", "downloads", "download", "play", "play-links", "collections", "collection-detail"]);
+const TITLE_VIEWS = new Set(["library", "title", "follows", "season", "trending", "suggestions", "find", "downloads", "download", "play", "play-links", "collections", "collection-detail", "removed"]);
 export const refreshTitleViews = (qc: QueryClient) => qc.invalidateQueries({ predicate: (q) => TITLE_VIEWS.has(String(q.queryKey[0])) });
 
 /** Asked again on a language switch: everything but the session and what runs searches or checks (indexers, sites, Doctor). */
@@ -120,6 +120,8 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 						queueInvalidate(["downloads"]);
 						queueInvalidate(["download", e.hash]);
 						queueInvalidate(["title"]);
+						// The phone's More dot counts active and attention transfers from /api/status (docs/ui-rearchitecture.md §5.6).
+						queueInvalidate(["status"]);
 						if (e.state === "filed") {
 							queueInvalidate(["library"]);
 							queueInvalidate(["collections"]);
@@ -128,9 +130,20 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					}
 					break;
 				}
+				// The invalidation matrix of docs/ui-rearchitecture.md §5.6: the same keys whoever changed it (web, chat, Telegram, jobs).
+				case "library":
+					for (const key of ["library", "title", "removed", "storage", "play-links", "collection", "collections", "collection-detail", "suggestions"]) queueInvalidate([key]);
+					break;
+				case "follows":
+					queueInvalidate(["follows"]);
+					queueInvalidate(["library"]);
+					queueInvalidate(["collection"]);
+					break;
 				case "inbox":
 					queueInvalidate(["inbox"]);
 					queueInvalidate(["status"]);
+					queueInvalidate(["removed"]);
+					queueInvalidate(["storage"]);
 					break;
 				case "action":
 					queueInvalidate(["activity"]);
@@ -153,12 +166,9 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					if (e.change === "badge") qc.invalidateQueries({ queryKey: ["plugins"] });
 					else for (const fn of screenListeners.get(e.plugin) ?? []) fn();
 					break;
-				case "programme":
-					queueInvalidate(["programme"]);
-					queueInvalidate(["programmes"]);
-					break;
 				case "collection":
 					queueInvalidate(["collection"]);
+					queueInvalidate(["storage"]);
 					break;
 				case "collections":
 					queueInvalidate(["collections"]);

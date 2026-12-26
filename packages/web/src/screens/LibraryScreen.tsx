@@ -1,101 +1,101 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, FolderCheck, FolderInput, FolderSearch, Library, Newspaper, Search } from "lucide-react";
+import { Compass, FolderCheck, FolderInput, FolderSearch, Library, Search, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
+import { FilterPills } from "../components/common/FilterPills";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState } from "../components/common/States";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { endpoints } from "../lib/api";
-import { CollectionTab } from "../components/media/CollectionTab";
+import { CleanupHint } from "../components/media/CleanupHint";
 import { CollectionsTab } from "../components/media/CollectionsTab";
 import { useFollows } from "../components/media/Follows";
-import { MEDIA_GRID, MediaCard, type MediaCardItem } from "../components/media/MediaCard";
-import { cn } from "../lib/utils";
+import { MEDIA_GRID, MediaCard } from "../components/media/MediaCard";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { ResponsiveDialog } from "../components/ui/responsive-dialog";
+import { Select } from "../components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { endpoints } from "../lib/api";
+import { intlLocale } from "../lib/i18n";
 import { useShortPath } from "../lib/paths";
-import { OPENED_KEY } from "./ProgrammeScreen";
+import type { LibraryTitle } from "../lib/types";
+import { cn } from "../lib/utils";
 
-type Item = MediaCardItem;
+type View = "shelf" | "collections";
+type Type = "all" | "movie" | "show" | "anime";
+type Sort = "recent" | "name" | "year";
+const TYPES: Type[] = ["all", "movie", "show", "anime"];
+const SORTS: Sort[] = ["recent", "name", "year"];
+const pick = <T extends string>(v: string | null, all: readonly T[], fallback: T): T => (v && (all as readonly string[]).includes(v) ? (v as T) : fallback);
 
-/** How long the line about the latest programme stays at the top: a week, and a day's grace for a late issue. */
-const PROGRAMME_LINE_MS = 8 * 86_400_000;
-
-/**
- * This week's programme at the top of the Library, until the next issue (docs/weekly-programme.md §6.2); once this
- * browser has opened it, a small link.
- */
-function ProgrammeLine() {
-	const { t } = useTranslation("library");
-	const { data } = useQuery({ queryKey: ["programmes"], queryFn: endpoints.programmes, staleTime: 5 * 60_000 });
-	const latest = data?.[0];
-	if (!latest || latest.quiet || Date.now() - Date.parse(latest.made_at) > PROGRAMME_LINE_MS) return null;
-	let opened = false;
-	try {
-		opened = localStorage.getItem(OPENED_KEY) === latest.id;
-	} catch {
-		// No storage: the full line.
-	}
-	if (opened)
-		return (
-			<Link to="/programme" className="mb-4 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-				<Newspaper className="size-3.5" />
-				{t("programme.lineShort")}
-			</Link>
-		);
-	return (
-		<Link to="/programme" className="surface-card mb-6 flex items-center gap-3 rounded-xl p-3 transition-colors hover:bg-surface-hover">
-			<Newspaper className="size-5 shrink-0 text-primary" />
-			<span className="display min-w-0 text-lg leading-snug">{t("programme.line", { headline: latest.headline })}</span>
-			<ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
-		</Link>
-	);
+/** Newest arrivals first (`last_filed_at`, never registered or restored files), then the server's own order. */
+function sorted(list: LibraryTitle[], sort: Sort): LibraryTitle[] {
+	const out = [...list];
+	if (sort === "name") {
+		const collator = new Intl.Collator(intlLocale(), { sensitivity: "base", numeric: true });
+		out.sort((a, b) => collator.compare(a.name, b.name));
+	} else if (sort === "year") out.sort((a, b) => (b.year ?? -1) - (a.year ?? -1));
+	else out.sort((a, b) => (b.last_filed_at ? Date.parse(b.last_filed_at) : 0) - (a.last_filed_at ? Date.parse(a.last_filed_at) : 0));
+	return out;
 }
 
-/** The poster wall (what Dashboard was). */
+/**
+ * The Library (docs/ui-redesign-opus.md §5.1): Level 1 switches Shelf | Collections; under Shelf, Level 2 filters the
+ * media type, sorts (Recently added first) and searches names, original names and aliases. All of it in the address,
+ * so Back and Forward return to the same view. The cleanup hint is the only intelligence surface, and only when unseen.
+ */
 export function LibraryScreen() {
 	const { t: tr } = useTranslation(["library", "common"]);
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList });
-	// In the address, so going back to the Library returns to the same tab and filter (docs/web-app.md, "Touch and the Home Screen app").
 	const [params, setParams] = useSearchParams();
-	// Normalize legacy `?tab=collection` alias to `curator` before Tabs, rendering, and search input visibility.
-	const rawTab = params.get("tab") ?? "all";
-	const cls = rawTab === "collection" ? "curator" : rawTab;
+	const view = pick<View>(params.get("view"), ["shelf", "collections"], "shelf");
+	const type = pick<Type>(params.get("type"), TYPES, "all");
+	const sort = pick<Sort>(params.get("sort"), SORTS, "recent");
 	const q = params.get("q") ?? "";
-	const setParam = (k: string, v: string, none: string) =>
+	// A view, type or sort is a step Back returns to; typing a filter replaces the entry instead.
+	const setParam = (k: string, v: string, none: string, replace = false) =>
 		setParams(
 			(p) => {
 				if (v === none) p.delete(k);
 				else p.set(k, v);
+				if (k === "view") p.delete("q");
 				return p;
 			},
-			{ replace: true },
+			{ replace },
 		);
-	const setCls = (v: string) => setParam("tab", v, "all");
-	const setQ = (v: string) => setParam("q", v, "");
 	const [showUntracked, setShowUntracked] = useState(false);
+	const [searchOpen, setSearchOpen] = useState(!!q);
+	const [moreOpen, setMoreOpen] = useState(false);
 	const follows = useFollows();
 	const short = useShortPath();
 	// Fetched ahead so a poster's button opens the player within the tap itself.
-	const play = useQuery({ queryKey: ["play-links"], queryFn: endpoints.playLinks, staleTime: 60_000 });
-	const active = useMemo(() => (follows.data ?? []).filter((f) => Number(f.active)), [follows.data]);
-	const followed = useMemo(() => new Set(active.map((f) => f.title_id)), [active]);
+	const play = useQuery({ queryKey: ["play-links"], queryFn: endpoints.playLinks, staleTime: 60_000, enabled: view === "shelf" });
+	const followed = useMemo(() => new Set((follows.data ?? []).filter((f) => Number(f.active)).map((f) => f.title_id)), [follows.data]);
+	const all = data?.titles ?? [];
+	const counts = useMemo(() => {
+		const c: Record<Type, number> = { all: all.length, movie: 0, show: 0, anime: 0 };
+		for (const t of all) if (t.media_class === "movie" || t.media_class === "show" || t.media_class === "anime") c[t.media_class]++;
+		return c;
+	}, [all]);
 	const titles = useMemo(() => {
 		const needle = q.trim().toLowerCase();
-		const inLibrary: Item[] = data?.titles ?? [];
-		const inLibraryIds = new Set(inLibrary.map((t) => t.id));
-		// Following is built from the follows, so a followed show with nothing filed yet is on it too.
-		const pool: Item[] =
-			cls === "following"
-				? [
-						...inLibrary.filter((t) => followed.has(t.id)),
-						...[...new Map(active.filter((f) => !inLibraryIds.has(f.title_id)).map((f) => [f.title_id, { ...f.title, file_count: 0 }])).values()],
-					]
-				: inLibrary.filter((t) => cls === "all" || t.media_class === cls);
-		return pool.filter((t) => !needle || [t.name, t.original_name, ...(t.names ?? [])].some((n) => n?.toLowerCase().includes(needle)));
-	}, [data, cls, q, followed, active]);
+		const pool = all.filter((t) => (type === "all" || t.media_class === type) && (!needle || [t.name, t.original_name, ...(t.names ?? [])].some((n) => n?.toLowerCase().includes(needle))));
+		return sorted(pool, sort);
+	}, [all, type, q, sort]);
 	const untracked = data?.untracked_folders ?? [];
+	const shelf = view === "shelf";
+
+	const sortSelect = <Select value={sort} onValueChange={(v) => setParam("sort", v, "recent")} aria-label={tr("wall.sortLabel")} className="h-10 w-auto min-w-40" options={SORTS.map((s) => ({ value: s, label: tr(`wall.sorts.${s}`) }))} />;
+	const searchInput = (className?: string) => (
+		<Input
+			type="search"
+			aria-label={shelf ? tr("wall.filter") : tr("collections.filter")}
+			value={q}
+			onChange={(e) => setParam("q", e.target.value, "", true)}
+			placeholder={shelf ? tr("wall.filter") : tr("collections.filter")}
+			className={cn("h-10", className)}
+		/>
+	);
 
 	return (
 		<Screen
@@ -103,42 +103,58 @@ export function LibraryScreen() {
 			subtitle={data ? `${tr("wall.titles", { count: data.titles.length })}${untracked.length ? ` · ${tr("wall.untrackedShort", { count: untracked.length })}` : ""}` : tr("wall.subtitleEmpty")}
 			actions={(scrolled) => (
 				<>
-				<Button asChild variant="outline" size={scrolled ? "sm" : "default"}>
-					<Link to="/library/adopt">
-						<FolderInput />
-						<span className="sr-only lg:not-sr-only">{tr("wall.adopt")}</span>
-					</Link>
-				</Button>
-				<Button asChild size={scrolled ? "sm" : "default"}>
-					<Link to="/trends">
-						<Search />
-						<span className={cn(scrolled && "hidden sm:inline")}>{tr("wall.find")}</span>
-					</Link>
-				</Button>
+					<Button asChild variant="outline" size={scrolled ? "sm" : "default"}>
+						<Link to="/library/adopt" aria-label={tr("wall.adopt")}>
+							<FolderInput />
+							<span className="sr-only lg:not-sr-only">{tr("wall.adopt")}</span>
+						</Link>
+					</Button>
+					<Button asChild size={scrolled ? "sm" : "default"}>
+						<Link to="/discover" aria-label={tr("wall.find")}>
+							<Search />
+							<span className="sr-only sm:not-sr-only">{tr("wall.find")}</span>
+						</Link>
+					</Button>
 				</>
 			)}
 			toolbar={
-				<div className="flex flex-wrap items-center gap-2">
-					<Tabs value={cls} onValueChange={setCls}>
-						<TabsList className="max-w-full justify-start overflow-x-auto">
-							<TabsTrigger value="all">{tr("wall.tabs.all")}</TabsTrigger>
-							<TabsTrigger value="movie">{tr("wall.tabs.movie")}</TabsTrigger>
-							<TabsTrigger value="show">{tr("wall.tabs.show")}</TabsTrigger>
-							<TabsTrigger value="anime">{tr("wall.tabs.anime")}</TabsTrigger>
-							<TabsTrigger value="following">{tr("wall.tabs.following")}</TabsTrigger>
-							<TabsTrigger value="collections">{tr("wall.tabs.collections")}</TabsTrigger>
-							<TabsTrigger value="curator">{tr("wall.tabs.curator")}</TabsTrigger>
+				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+					<Tabs value={view} onValueChange={(v) => setParam("view", v, "shelf")}>
+						<TabsList aria-label={tr("wall.viewLabel")}>
+							<TabsTrigger value="shelf">{tr("wall.views.shelf")}</TabsTrigger>
+							<TabsTrigger value="collections">{tr("wall.views.collections")}</TabsTrigger>
 						</TabsList>
 					</Tabs>
-					{cls !== "curator" && <Input type="search" aria-label={cls === "collections" ? tr("collections.filter") : tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={cls === "collections" ? tr("collections.filter") : tr("wall.filter")} className="h-10 w-full sm:w-60" />}
+					{shelf ? (
+						<>
+							<span aria-hidden className="h-6 w-px bg-line max-sm:hidden" />
+							<FilterPills
+								label={tr("wall.typeLabel")}
+								value={type}
+								onChange={(v) => setParam("type", v, "all")}
+								options={TYPES.map((k) => ({ value: k, label: tr(`wall.tabs.${k}`), count: data ? counts[k] : undefined }))}
+								className="max-sm:-mx-4 max-sm:order-last max-sm:w-[calc(100%+2rem)] max-sm:px-4"
+							/>
+							<div className="ml-auto flex items-center gap-2">
+								<div className="max-sm:hidden">{sortSelect}</div>
+								{searchInput("w-60 max-[1100px]:w-50 max-sm:hidden")}
+								<Button variant="outline" size="icon" className="size-10 sm:hidden" aria-label={tr("wall.filter")} aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)}>
+									{searchOpen ? <X /> : <Search />}
+								</Button>
+								<Button variant="outline" size="icon" className="size-10 sm:hidden" aria-label={tr("wall.sortAndMore")} onClick={() => setMoreOpen(true)}>
+									<SlidersHorizontal />
+								</Button>
+							</div>
+							{searchOpen && <div className="w-full sm:hidden">{searchInput("w-full")}</div>}
+						</>
+					) : (
+						<div className="ml-auto w-full sm:w-60">{searchInput("w-full")}</div>
+					)}
 				</div>
 			}
 		>
-			<ProgrammeLine />
-			{cls === "collections" ? (
+			{!shelf ? (
 				<CollectionsTab query={q} />
-			) : cls === "curator" ? (
-				<CollectionTab />
 			) : error ? (
 				<ErrorState error={error} onRetry={() => refetch()} />
 			) : isLoading ? (
@@ -147,23 +163,44 @@ export function LibraryScreen() {
 						<div key={i} className="aspect-[2/3] w-full animate-pulse rounded-lg bg-muted" />
 					))}
 				</div>
-			) : titles.length === 0 ? (
-				cls === "following" && !active.length ? (
-					<Empty icon={<Library />} title={tr("wall.noFollows")} />
-				) : (
-					<Empty icon={<Library />} title={data?.titles.length || cls === "following" ? tr("wall.noMatch") : tr("wall.empty")}>
-						{data?.titles.length || cls === "following" ? null : tr("wall.emptyHint")}
-					</Empty>
-				)
 			) : (
-				<div className={MEDIA_GRID}>
-					{titles.map((t) => (
-						<MediaCard key={t.id} t={t} followed={followed.has(t.id)} play={play.data?.targets[t.id]} />
-					))}
-				</div>
+				<>
+					<CleanupHint />
+					{titles.length === 0 ? (
+						all.length ? (
+							<Empty icon={<Library />} title={tr("wall.noMatch")}>
+								{tr("wall.noMatchHint")}
+							</Empty>
+						) : (
+							<Empty icon={<Library />} title={tr("wall.empty")}>
+								<p>{tr("wall.emptyHint")}</p>
+								<div className="mt-4 flex flex-wrap justify-center gap-2">
+									<Button asChild>
+										<Link to="/discover">
+											<Compass />
+											{tr("wall.discoverSomething")}
+										</Link>
+									</Button>
+									<Button asChild variant="outline">
+										<Link to="/library/register">
+											<FolderCheck />
+											{tr("wall.registerFolders")}
+										</Link>
+									</Button>
+								</div>
+							</Empty>
+						)
+					) : (
+						<div className={MEDIA_GRID}>
+							{titles.map((t) => (
+								<MediaCard key={t.id} t={t} followed={followed.has(t.id)} play={play.data?.targets[t.id]} showNew hideKind={type === "show" || type === "anime"} />
+							))}
+						</div>
+					)}
+				</>
 			)}
 
-			{untracked.length > 0 && cls !== "curator" && cls !== "collections" && (
+			{shelf && untracked.length > 0 && (
 				<div className="surface-card mt-8 rounded-xl p-4">
 					<div className="flex flex-wrap items-center gap-2">
 						<FolderSearch className="h-4 w-4 text-warning" />
@@ -189,6 +226,33 @@ export function LibraryScreen() {
 					)}
 				</div>
 			)}
+
+			<ResponsiveDialog open={moreOpen} onOpenChange={setMoreOpen} title={tr("wall.sortAndMore")}>
+				<div className="space-y-4">
+					<div role="radiogroup" aria-label={tr("wall.sortLabel")} className="grid gap-1">
+						{SORTS.map((s) => (
+							<label key={s} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-surface-hover">
+								<input type="radio" name="library-sort" checked={sort === s} onChange={() => setParam("sort", s, "recent")} />
+								<span className="text-sm">{tr(`wall.sorts.${s}`)}</span>
+							</label>
+						))}
+					</div>
+					<div className="grid gap-2 border-t border-line pt-4">
+						<Button asChild variant="outline">
+							<Link to="/library/adopt">
+								<FolderInput />
+								{tr("wall.adopt")}
+							</Link>
+						</Button>
+						<Button asChild variant="outline">
+							<Link to="/library/register">
+								<FolderCheck />
+								{tr("wall.registerFolders")}
+							</Link>
+						</Button>
+					</div>
+				</div>
+			</ResponsiveDialog>
 		</Screen>
 	);
 }

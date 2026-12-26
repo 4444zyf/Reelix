@@ -164,8 +164,9 @@
 		"askFollow": "Follow ",
 		"tabs": {
 			"active": "Active",
-			"done": "Paused and finished",
-			"all": "All"
+			"all": "All",
+			"paused": "Paused",
+			"finished": "Finished"
 		},
 		"search": "Search by show",
 		"empty": "Nothing is followed yet",
@@ -180,7 +181,37 @@
 		"tabsLabel": "Filter follows",
 		"emptyTab": {
 			"active": "No show is being followed right now",
-			"done": "Nothing is paused or finished"
+			"paused": "No paused shows",
+			"finished": "Nothing finished yet"
+		},
+		"upcoming": {
+			"title": "Upcoming",
+			"range": "{{from}} – {{to}}",
+			"today": "Today",
+			"code": "S{{season}} · E{{episode}}",
+			"grabbed": "Grabbed",
+			"wanted": "Wanted",
+			"less": "Show fewer",
+			"tz": "Dates in the server's time zone ({{tz}})",
+			"meta_one": "next 7 days · {{count}} episode",
+			"meta_other": "next 7 days · {{count}} episodes",
+			"more_one": "Show {{count}} more",
+			"more_other": "Show {{count}} more"
+		},
+		"missingSeasons": {
+			"title": "Missing seasons",
+			"following": "Following",
+			"season": "Season {{n}}",
+			"partial": "episodes {{list}} missing",
+			"find": "Find S{{n}} →",
+			"ended": "Ended · nothing new to follow",
+			"followPrompt": "Follow show {{id}} from season {{n}}.",
+			"askPrompt": "Tell me about missing seasons finding {{key}}.",
+			"nothing": "Missing seasons: none open",
+			"meta_one": "{{count}} show · {{seasons}} whole seasons · {{episodes}} episodes",
+			"meta_other": "{{count}} shows · {{seasons}} whole seasons · {{episodes}} episodes",
+			"whole_one": "whole season · {{count}} episode",
+			"whole_other": "whole season · {{count}} episodes"
 		}
 	},
 	"downloads": {
@@ -194,7 +225,9 @@
 		"emptyHint": "Ask Reelix for something, or pick a release in Trends.",
 		"tabsLabel": "Filter downloads",
 		"titleOnly": "Only {{title}}",
-		"showAll": "Show all downloads"
+		"showAll": "Show all downloads",
+		"free": "{{size}} free on downloads",
+		"freeDownloader": "{{size}} free on the downloader"
 	},
 	"search": {
 		"sortBest": "Best match",
@@ -228,8 +261,6 @@
 		}
 	},
 	"trends": {
-		"title": "Trends",
-		"subtitle": "What's popular, what suits you, and search",
 		"trending": "Trending",
 		"all": "All",
 		"films": "Films",
@@ -250,7 +281,6 @@
 		"noModel": "No model is available to pick suggestions.",
 		"failed": "Could not make suggestions this time: {{error}}",
 		"noneFits": "Nothing in this week's lists fits your taste. Try again later.",
-		"askSuggestion": "You suggested {{name}} ({{year}}) [{{id}}] because: {{reason}} ",
 		"fromHistory_one": "Using the media server's watch history of {{users}} ({{count}} title).",
 		"fromHistory_other": "Using the media server's watch history of {{users}} ({{count}} titles).",
 		"historyError": "The media server's watch history could not be read, so it was not used: {{error}}",
@@ -265,5 +295,39 @@
 		"choose": "Play with…",
 		"none": "No player is available for this title yet. Infuse needs a TMDB match; Swiftfin and Jellyfin need the Jellyfin plugin set up (Settings → Plugins).",
 		"notInLibrary": "This title is not in your library yet."
+	},
+	"discover": {
+		"title": "Discover",
+		"subtitle": "Search anything, picks for you, and what's popular",
+		"spotlight": "Spotlight",
+		"findReleases": "Find releases",
+		"ask": "Ask",
+		"notForMe": "Not for me",
+		"notForMeDone": "Hidden from your picks on this device.",
+		"askPrompt": "Tell me about suggestion {{id}}.",
+		"findingPrompt": "Tell me about curator finding {{key}}.",
+		"back": "Back to Discover",
+		"forYouEmpty": "No picks yet",
+		"forYouEmptyHint": "Picks appear once Reelix has read some watch history from your media server. They never include what you own or have watched.",
+		"makePicks": "Make picks now",
+		"completeShelf": {
+			"title": "Complete your shelf",
+			"nothing": "Complete your shelf: nothing missing",
+			"notThisFilm": "Not this film",
+			"notThisCollection": "Not this collection",
+			"notThisDirector": "Not this director",
+			"count_one": "{{count}} missing from collections and directors you keep",
+			"count_other": "{{count}} missing from collections and directors you keep"
+		},
+		"migration": {
+			"title": "The Curator tab is gone — its suggestions now live where you'd use them",
+			"dismiss": "Dismiss",
+			"seasons_one": "{{count}} show with missing seasons → Following",
+			"seasons_other": "{{count}} shows with missing seasons → Following",
+			"collections_one": "{{count}} released gap in your collections → each collection",
+			"collections_other": "{{count}} released gaps in your collections → each collection",
+			"cleanup_one": "{{count}} cleanup suggestion → Settings → Library → Maintenance",
+			"cleanup_other": "{{count}} cleanup suggestions → Settings → Library → Maintenance"
+		}
 	}
 }

@@ -32,7 +32,7 @@ Reelix is a self-hosted assistant for one person's media collection on a NAS. It
 5. **Subtitle**: find, check, clean up and place subtitles, or translate one when none exists.
 6. **Follow** a show in your own words and fetch new episodes as they air; every follow is on one Following page.
 
-Around that loop it looks after the collection: a weekly programme, a curator's look at what the shelf lacks, questions answered while something plays, a film night chosen by vote.
+Around that loop it looks after the collection quietly: what arrived this week on the Library's shelf, upcoming episodes on Following, picks and missing films in Discover, questions answered while something plays, a film night chosen by vote.
 
 Most tools in this space are rule systems with a chat box added. Reelix is the other way round: it is built around the [pi](https://github.com/earendil-works/pi) agent, and the agent is the product.
 
@@ -52,9 +52,9 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 | **Voice** | Hold the microphone in the web app, or send the Telegram bot a voice message: the words land in the composer for you to check and send, and the answer's first sentences are read aloud by your device. Listening needs a speech service you connect yourself (the `speech-api` plugin: a provider's, or a server at home); none is set by default. |
 | **Hard-link library** | Movies, shows and anime in Jellyfin's layout, in one folder per type or several (for example Chinese-language and international films), sorted by rules the assistant learns from your library. Removal is safe: a last copy goes to a 14-day trash. |
 | **Subtitles** | Sources are searched and the content of each file is checked, not just its name. Missing languages can be translated by your own models into a separate styled file. |
-| **Trends and suggestions** | TMDB trending, anime airing now from Bangumi, and suggestions from your Jellyfin watch history. |
+| **Discover** | One page for search, picks for you (the first one in a Spotlight), films missing from series and directors you keep (*Complete your shelf*), TMDB trending and anime airing now from Bangumi. |
 | **Collection curator** | Once a week a look at your library as a collection: the missing part of a series, a director's film you lack, a missing season, and films nobody in the house has played for two years, with the space they would free. A few at a time, on the Library's Collection tab; nothing is fetched or deleted without you. |
-| **Weekly programme** | On the day you choose, a short magazine page: what arrived, what airs next week, one pick for you and what leaves the trash. The facts are written by code and the commentary by your model. |
+| **Invisible intelligence** | No dashboards to tend: new arrivals carry a 7-day "New" badge on the Shelf, Following shows the next 7 days of episodes and missing seasons, a title's page says when removed files leave the trash, and Settings → Library → Maintenance holds every suggestion, dismissal and removed file with Undo or Restore. |
 | **Watch-along** | While something plays in Jellyfin, ask "who is that?" or "what did I miss?" from the chat screen or with `/watch` in Telegram. The model is given only subtitle lines up to where you are, and summaries of earlier episodes. |
 | **Film night** | One sentence ("Friday, four of us, under two hours") becomes three films. Each guest votes from an invitation link, with no account, on a separate port; the winner is downloaded and subtitled before the evening, and the next film takes its place if it cannot be had in time. |
 | **Inbox and approvals** | Questions, plans and notices wait in one place. Destructive actions need your yes, and an approval is used once. A standing approval is the one exception you can grant: a rule in plain words, restated by Reelix, that lets one plugin remove finished downloads within daily limits and until an end date, with every use recorded. |
@@ -68,9 +68,9 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 | **Any model** | Every model is reached through pi. Roles with fallback, and an optional [magpie](https://github.com/yetone/magpie) gateway. |
 
 <p align="center">
-<img src="website/assets/shots/en/marquee/trends.webp" alt="Trends" width="49%"> <img src="website/assets/shots/en/marquee/downloads.webp" alt="Downloads" width="49%">
+<img src="website/assets/shots/en/marquee/trends.webp" alt="Discover" width="49%"> <img src="website/assets/shots/en/marquee/downloads.webp" alt="Downloads" width="49%">
 <img src="website/assets/shots/en/marquee/plugins.webp" alt="Plugins in Settings" width="49%"> <img src="website/assets/shots/en/paper/library.webp" alt="The library in the Paper theme" width="49%">
-<img src="website/assets/shots/en/marquee/programme.webp" alt="The weekly programme" width="49%"> <img src="website/assets/shots/en/marquee/collection.webp" alt="The Library's Collection tab: what the curator noticed" width="49%">
+<img src="website/assets/shots/en/marquee/collection.webp" alt="Discover's Complete your shelf: what the curator noticed" width="49%">
 <img src="website/assets/shots/en/marquee/trackers.webp" alt="Tracker accounts: every private-tracker account at a glance" width="98.5%">
 </p>
 
@@ -244,8 +244,8 @@ A plugin that runs in the server process is trusted like Reelix itself. The sepa
 | [MCP server](docs/mcp-server.md) | Other agents as clients: the tools, tokens and grants, and what each client may ask. |
 | [Models](docs/models.md) · [magpie](docs/magpie.md) | Roles, fallback, and the optional gateway. |
 | [Subtitle translation](docs/subtitle-translation.md) | When and how a subtitle is translated. |
-| [Trends](docs/trends.md) | Trending, suggestions and paths on screen. |
-| [Collection curator](docs/collection-curator.md) · [Weekly programme](docs/weekly-programme.md) | The weekly look at the shelf; the weekly page and how its facts and commentary are made. |
+| [Discover (trends)](docs/trends.md) · [UI rearchitecture](docs/ui-rearchitecture.md) | Discover, suggestions and paths on screen; where every screen's intelligence lives and why. |
+| [Collection curator](docs/collection-curator.md) · [Weekly programme (superseded)](docs/weekly-programme.md) | The weekly look at the shelf and where its findings surface; the retired weekly page, kept for the record. |
 | [Watch-along](docs/watch-along.md) · [Voice](docs/voice.md) | Questions while something plays, and what the model is given; hold-to-talk, voice messages and the speech service. |
 | [Film night](docs/film-night.md) | Three films, a vote by invitation link, and the winner ready for the evening. |
 | [Standing approvals](docs/standing-approvals.md) | A yes given in advance to one kind of action by one plugin, with limits. |
@@ -282,7 +282,7 @@ Coding agents working in this repository (Claude Code) are stopped before every 
 
 ## Status and roadmap
 
-- **Built:** the media loop (identify, search, download, organise, subtitles), follows, adoption of existing downloads, registering an existing library in place, the web UI and installable web app, Telegram, background jobs, trends, subtitle translation, the plugin system with its process runtime and separate system users in the container, several library folders per media type, and Settings with a card per service, a Doctor in your language and model sign-in in the page. Built most recently, and tested against fake services only: standing approvals (one operation, `download.remove`, for a named plugin), the weekly programme, the collection curator, watch-along, voice, film night, the MCP server and the tracker strategy.
+- **Built:** the media loop (identify, search, download, organise, subtitles), follows, adoption of existing downloads, registering an existing library in place, the web UI and installable web app, Telegram, background jobs, trends, subtitle translation, the plugin system with its process runtime and separate system users in the container, several library folders per media type, and Settings with a card per service, a Doctor in your language and model sign-in in the page. Built most recently, and tested against fake services only: standing approvals (one operation, `download.remove`, for a named plugin), the collection curator, watch-along, voice, film night, the MCP server and the tracker strategy.
 - **Next:** a long run on a real NAS under Compose; the owner's review of the plugin API before it is declared `api: 1`; and the live checks the newest features still lack: watch-along against a real Jellyfin and its players, voice on an iPhone and with a real speech service, film night with guests over an HTTPS proxy, Claude Desktop as an MCP client, and the tracker strategy's first run on its one site and on a real qBittorrent.
 - **Reserved, not built:** a plugin index, published images and packages, an MCP plugin runtime (Reelix using an MCP server as a plugin), guest voting over Telegram.
 

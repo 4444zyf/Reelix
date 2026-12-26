@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Reelix, addInbox, downloader, downloaderFreeSpace, emptyExpiredTrash, errorMessage, forgetOldBallots, freeSpace, humanBytes, indexerHealth, markOutside, nowIso, shorten, standingSummaryLine, tr } from "@reelix/core";
+import { type Reelix, LOW_DOWNLOAD_SPACE, addInbox, cleanupEstimate, downloadFreeSpace, downloader, emptyExpiredTrash, errorMessage, forgetOldBallots, sameData, humanBytes, indexerHealth, markOutside, nowIso, reconcileExpiringTrash, shorten, standingSummaryLine, tr } from "@reelix/core";
 import type { JobRunner } from "./jobs.ts";
 
 /** Back up the database and config to /data/backups, keeping 14 days. */
@@ -21,7 +21,7 @@ export function backup(app: Reelix): string {
 /**
  * The nightly tidy-up and morning summary (§5.9): code first; the agent only if code found
  * something; one summary to the Inbox every night, which reaches the owner's devices only when something is
- * wrong or waiting (`payload.urgent`, docs/weekly-programme.md §5). Returns the step that schedules it again.
+ * wrong or waiting (`payload.urgent`). Returns the step that schedules it again.
  */
 export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
 	const schedule = () => jobs.schedule("nightly", "nightly", `daily ${app.config.schedule.nightly_at}`);
@@ -39,6 +39,7 @@ export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
 			problems.push(tr(app, "nightly.backupFailed", { error: errorMessage(e) }));
 		}
 		const trash = emptyExpiredTrash(app);
+		reconcileExpiringTrash(app);
 		if (trash.deleted) lines.push(tr(app, "nightly.trash", { count: trash.deleted, size: humanBytes(trash.bytes) }));
 		// Guests' names and ballots go 30 days after their film night (docs/film-night.md §8).
 		forgetOldBallots(app);
@@ -60,8 +61,8 @@ export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
 			failed.downloader = true;
 			problems.push(tr(app, "nightly.downloaderFailing", { error: errorMessage(e) }));
 		}
-		const free = freeSpace(app) ?? (await downloaderFreeSpace(app));
-		if (free !== undefined && free < 50 * 1024 ** 3) {
+		const { free_bytes: free } = await downloadFreeSpace(app);
+		if (free !== undefined && free < LOW_DOWNLOAD_SPACE) {
 			failed.space = true;
 			problems.push(tr(app, "nightly.lowSpace", { size: humanBytes(free) }));
 		}
@@ -115,7 +116,16 @@ export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
 		]
 			.filter(Boolean)
 			.join("\n");
-		addInbox(app, { kind: "summary", title: tr(app, "nightly.title", { date: nowIso().slice(0, 10) }), body, summary, payload: { urgent: problems.length > 0 || openQuestions > 0 }, dedupeKey: `summary:${nowIso().slice(0, 10)}` });
+		const cleanup = failed.space ? cleanupEstimate(app) : undefined;
+		const item = addInbox(app, { kind: "summary", title: tr(app, "nightly.title", { date: nowIso().slice(0, 10) }), body, summary,
+			payload: { urgent: problems.length > 0 || openQuestions > 0, ...(cleanup?.count ? { cleanup } : {}) },
+			dedupeKey: `summary:${nowIso().slice(0, 10)}` });
+		const actionable = cleanup?.count ? cleanup : undefined;
+		if (!sameData(item.payload.cleanup, actionable)) {
+			app.db.prepare("UPDATE inbox SET payload_json = ? WHERE id = ? AND status = 'open'")
+				.run(JSON.stringify({ ...item.payload, cleanup: actionable }), item.id);
+			app.emit({ type: "inbox", id: item.id, status: "updated" });
+		}
 		return { state: "succeeded", summary: body.slice(0, 2000) };
 	});
 	return schedule;

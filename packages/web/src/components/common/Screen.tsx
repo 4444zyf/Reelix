@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation } from "react-router";
 import { cn } from "../../lib/utils";
 
@@ -11,6 +11,50 @@ const ENTER = 48;
 const EXIT = 12;
 /** Scroll positions by history entry, so going back returns to the same place (docs/web-app.md, "Touch and the Home Screen app"). */
 const positions = new Map<string, number>();
+
+/** The screen's scroller, for in-page anchors (`useScreenAnchor`); `restoring`: this history entry had a scroll position. */
+const ScreenScroll = createContext<{ ref: RefObject<HTMLDivElement | null>; restoring: boolean } | null>(null);
+/** History entries whose anchor was scrolled to already: Back/Forward returns to where the owner was, not the anchor. */
+const anchored = new Set<string>();
+
+/**
+ * Scrolls the `Screen` to the element with `id` when the address's hash names it (`#complete`, or `#complete&from=…`),
+ * once `ready` (async content settled): below the sticky header, focusing the target for screen readers. It does not
+ * scroll again on Back/Forward restoration, nor twice for one history entry.
+ */
+export function useScreenAnchor(id: string, { ready, enabled = true }: { ready: boolean; enabled?: boolean }) {
+	const ctx = useContext(ScreenScroll);
+	const { hash, key } = useLocation();
+	const wanted = hash.slice(1).split("&")[0] === id;
+	useEffect(() => {
+		if (!ctx || !enabled || !ready || !wanted || ctx.restoring || anchored.has(key)) return;
+		let frame = 0;
+		let tries = 0;
+		const go = () => {
+			const scroller = ctx.ref.current;
+			const el = document.getElementById(id);
+			if (!scroller || !el) {
+				if (++tries < 30) frame = requestAnimationFrame(go);
+				return;
+			}
+			anchored.add(key);
+			const header = Number.parseFloat(getComputedStyle(scroller).getPropertyValue("--screen-header")) || 0;
+			const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - header - 8;
+			scroller.scrollTo({ top: Math.max(0, top) });
+			const focusable = el.matches("h1, h2, h3, [tabindex]") ? el : (el.querySelector<HTMLElement>("h2, h3, [tabindex='-1']") ?? el);
+			if (!focusable.hasAttribute("tabindex")) focusable.setAttribute("tabindex", "-1");
+			focusable.focus({ preventScroll: true });
+		};
+		go();
+		return () => cancelAnimationFrame(frame);
+	}, [ctx, enabled, ready, wanted, id, key]);
+}
+
+/** Descendant helper so screens can anchor an element inside `<Screen>`'s scroll provider. */
+export function ScreenAnchor({ id, ready, enabled = true }: { id: string; ready: boolean; enabled?: boolean }) {
+	useScreenAnchor(id, { ready, enabled });
+	return null;
+}
 
 export function Screen({
 	title,
@@ -33,6 +77,10 @@ export function Screen({
 	const entry = useRef(key);
 	entry.current = key;
 	const ref = useRef<HTMLDivElement>(null);
+	// Read once per history entry, before this entry's own scrolling records a position.
+	const restore = useRef({ key, restoring: positions.has(key) });
+	if (restore.current.key !== key) restore.current = { key, restoring: positions.has(key) };
+	const restoring = restore.current.restoring;
 	const header = useRef<HTMLDivElement>(null);
 	const [scrolled, setScrolled] = useState(false);
 	const [covered, setCovered] = useState(false);
@@ -111,7 +159,9 @@ export function Screen({
 				{/* On a phone the toolbar folds away once the page scrolls, so the sticky header stays one line tall. */}
 				{toolbar && <div className={cn("transition-all duration-300", scrolled ? "mt-2 max-md:not-focus-within:hidden" : "mt-4")}>{toolbar}</div>}
 			</div>
-			<div className={cn("px-4 pb-6 md:px-6", className)}>{children}</div>
+			<ScreenScroll.Provider value={{ ref, restoring }}>
+				<div className={cn("px-4 pb-6 md:px-6", className)}>{children}</div>
+			</ScreenScroll.Provider>
 			<div aria-hidden className="h-[var(--screen-spacer,0px)] shrink-0" />
 		</div>
 	);

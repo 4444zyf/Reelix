@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bell, Bot, CheckCircle2, ChevronRight, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, Lock, MessageSquare, Play, Plug, Popcorn, Puzzle, Search, Send, ShieldCheck, SlidersHorizontal, Stethoscope, Subtitles, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, Bell, Bot, CheckCircle2, ChevronRight, Cpu, Film, FolderOpen, FolderTree, Gauge, Globe, HardDrive, Lock, MessageSquare, Play, Plug, Popcorn, Puzzle, Search, Send, ShieldCheck, SlidersHorizontal, Stethoscope, Subtitles, Trash2, Wrench } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useStatus } from "../app/Sidebar";
@@ -16,6 +16,7 @@ import { type Folder, LibraryFolders, tidyFolders } from "../components/settings
 import { CheckRow, Doctor, FolderChecks } from "../components/settings/Doctor";
 import { HookOrder, Plugins, pluginNeedsAttention } from "../components/settings/Plugins";
 import { StandingApprovals } from "../components/settings/StandingApprovals";
+import { StorageReadout } from "../components/settings/StorageReadout";
 import { ROLES, type Role, RoleSheet, RoleTable, TestSheet } from "../components/settings/Roles";
 import { ProxyAddressBar, ProxyItemChip, ProxyLegend, isProxyAddress } from "../components/settings/ProxyChoice";
 import { ModelSetup } from "../components/settings/ModelSetup";
@@ -34,7 +35,8 @@ import { useChat } from "../lib/chat";
 import { disablePush, enablePush, isIos, pushState, testPush, type PushState } from "../lib/push";
 import { intlLocale } from "../lib/i18n";
 import { POPULAR_PROVIDERS, modelDisplayName, parseModelSpec, providerSearchTerms, providerTooltip } from "../lib/models";
-import { cn, formatNumber, timeAgo, weekdayName, weekdays } from "../lib/utils";
+import { useCuratorFindings } from "../lib/curator";
+import { cn, formatNumber, timeAgo } from "../lib/utils";
 import { serviceChoice, withServiceChoice, withoutEmpty } from "../lib/proxy-choice";
 import { readsAloud, setReadsAloud } from "../lib/speak";
 
@@ -652,10 +654,9 @@ function ProxySection({ config }: { config: Record<string, unknown> }) {
 function LimitsSection({ config }: { config: Record<string, unknown> }) {
 	const { t } = useTranslation("settings");
 	const { data: status } = useStatus();
-	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone", "schedule.programme_day", "schedule.programme_at"], {}, {
+	const draft = useConfigDraft(config, ["limits.background_daily_usd", "limits.background_daily_tokens", "limits.plugin_daily_usd", "limits.suggestions_daily_usd", "limits.stalled_after_h", "limits.trash_days", "schedule.nightly_at", "schedule.timezone"], {}, {
 		// As the job scheduler reads it ("daily H:MM"), and a zone the runtime knows.
 		"schedule.nightly_at": (v) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? undefined : t("limits.badTime")),
-		"schedule.programme_at": (v) => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v)) ? undefined : t("limits.badTime")),
 		"schedule.timezone": (v) => (isTimeZone(String(v)) ? undefined : t("limits.badTimezone")),
 	});
 	return (
@@ -673,15 +674,6 @@ function LimitsSection({ config }: { config: Record<string, unknown> }) {
 				<NumberRow draft={draft} path="limits.stalled_after_h" min={1} label={t("limits.stalledAfter")} help={t("limits.stalledHelp")} />
 				<NumberRow draft={draft} path="limits.trash_days" integer label={t("limits.trashDays")} help={t("limits.trashHelp")} />
 				<TextField draft={draft} path="schedule.nightly_at" label={t("limits.nightlyAt")} placeholder="03:30" help={t("limits.nightlyHelp")} width="short" />
-				<Row label={t("limits.programmeDay")} htmlFor="schedule.programme_day" help={t("limits.programmeHelp")} technical="schedule.programme_day" width="short">
-					<Select
-						id="schedule.programme_day"
-						value={String(draft.get("schedule.programme_day") ?? "sun")}
-						onValueChange={(v) => draft.set("schedule.programme_day", v)}
-						options={[...weekdays().map((d) => ({ value: d, label: weekdayName(d) })), { value: "off", label: t("limits.programmeOff") }]}
-					/>
-				</Row>
-				{draft.get("schedule.programme_day") !== "off" && <TextField draft={draft} path="schedule.programme_at" label={t("limits.programmeAt")} placeholder="09:00" width="short" />}
 				<TextField draft={draft} path="schedule.timezone" label={t("limits.timezone")} placeholder="Asia/Shanghai" width="medium" />
 			</DraftForm>
 		</Section>
@@ -1105,6 +1097,43 @@ function PasswordForm() {
 	);
 }
 
+// ---------------------------------------------------------------- Library → Maintenance (docs/ui-redesign-opus.md §5.8)
+
+const MaintenanceDialog = lazy(() => import("../components/settings/MaintenanceDialog"));
+
+/** The one recovery home: cleanup suggestions, kept and dismissed items, removed files. `?maintenance=open` opens it. */
+function MaintenanceSection() {
+	const { t } = useTranslation("settings");
+	const location = useLocation();
+	const navigate = useNavigate();
+	const findings = useCuratorFindings();
+	const wanted = new URLSearchParams(location.search).get("maintenance") === "open";
+	const [open, setOpen] = useState(wanted);
+	useEffect(() => {
+		if (!wanted) return;
+		setOpen(true);
+		navigate({ pathname: location.pathname, hash: location.hash }, { replace: true });
+	}, [wanted]);
+	const looked = findings.meta.looked_at ? new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "short" }).format(new Date(findings.meta.looked_at)) : undefined;
+	return (
+		<Section id="maintenance" icon={<Wrench />} title={t("maintenance.sectionTitle")} description={t("maintenance.sectionDescription")}>
+			<Searchable text={[t("maintenance.sectionTitle"), t("maintenance.row"), t("maintenance.title")]}>
+				<div className="flex flex-wrap items-center gap-3">
+					<p className="min-w-0 flex-1 text-sm text-muted-foreground">
+						{t("maintenance.row")}
+						{looked ? ` · ${t("maintenance.lastLook", { date: looked })}` : ""}
+					</p>
+					<Button size="sm" onClick={() => setOpen(true)}>
+						<Wrench />
+						{t("maintenance.open")}
+					</Button>
+				</div>
+			</Searchable>
+			<Suspense fallback={null}>{open && <MaintenanceDialog open={open} onOpenChange={setOpen} />}</Suspense>
+		</Section>
+	);
+}
+
 // ---------------------------------------------------------------- the page: six groups (docs/settings.md, "Settings in groups")
 
 const GROUPS = [
@@ -1276,6 +1305,12 @@ export function SettingsScreen() {
 		overview: (
 			<>
 				<StatusSection warning={config.data?.warning ?? status?.configWarning} />
+				{/* Measured only while Overview is the open group: the other groups stay mounted, hidden (docs/ui-rearchitecture.md §8.1). */}
+				<Section id="storage" icon={<HardDrive />} title={t("storage.title")} description={t("storage.description")}>
+					<Searchable text={[t("storage.title"), t("storage.description")]}>
+						<StorageReadout enabled={active === "overview"} onMaintenance={() => navigate("/settings/library?maintenance=open")} />
+					</Searchable>
+				</Section>
 				<Section id="doctor" icon={<Stethoscope />} title={t("doctor.title")} description={t("doctor.description")}>
 					<Searchable text={[t("doctor.title"), t("doctor.description")]}>
 						<Doctor />
@@ -1305,6 +1340,7 @@ export function SettingsScreen() {
 		library: (
 			<>
 				<FoldersSection config={c} />
+				<MaintenanceSection />
 				<SubtitlesSection config={c} />
 				<PlaybackSection config={c} />
 			</>

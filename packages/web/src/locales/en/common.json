@@ -72,5 +72,11 @@
 	"image": {
 		"save": "Save image",
 		"saveFailed": "The image could not be saved."
+	},
+	"dismissed": {
+		"undo": "Undo",
+		"label": "Dismissed suggestions",
+		"line_one": "{{count}} dismissed",
+		"line_other": "{{count}} dismissed"
 	}
 }

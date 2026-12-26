@@ -161,7 +161,7 @@ function linkTree(srcDir: string, destDir: string): { status: ApplyItemResult["s
 
 function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): void {
 	const ins = app.db.prepare(
-		`INSERT INTO files (title_id, download_hash, source, dest, kind, version_label, linked, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+		`INSERT INTO files (title_id, download_hash, source, dest, kind, version_label, linked, created_at, filed_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
 		 ON CONFLICT(dest) DO UPDATE SET source = excluded.source, title_id = COALESCE(excluded.title_id, files.title_id), download_hash = COALESCE(excluded.download_hash, files.download_hash)`,
 	);
 	const fid = app.db.prepare("SELECT id FROM files WHERE dest = ?");
@@ -186,7 +186,8 @@ function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): voi
 		plan.items.forEach((item, i) => {
 			const r = results[i]!;
 			if (r.status !== "linked" && r.status !== "already") return;
-			ins.run(plan.title_id ?? null, plan.download_hash ?? null, item.source, item.dest, item.kind, item.version ?? null, nowIso());
+			const now = nowIso();
+			ins.run(plan.title_id ?? null, plan.download_hash ?? null, item.source, item.dest, item.kind, item.version ?? null, now, now);
 			const id = (fid.get(item.dest) as { id: number }).id;
 			for (const e of item.episodes ?? []) ep.run(id, e.season, e.episode);
 		});
@@ -200,6 +201,7 @@ function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): voi
 		} catch {}
 		throw e;
 	}
+	if (results.some((r) => r.status === "linked" || r.status === "already")) app.emit({ type: "library" });
 	for (const tid of newlyArrived) emitLibraryArrival(app, tid);
 	if ([...affected].some((tid) => hasAnyCollectionItem(app, tid))) {
 		app.emit({ type: "collections" });

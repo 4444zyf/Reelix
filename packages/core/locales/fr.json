@@ -322,24 +322,22 @@
 		"matches_other": "Aujourd’hui, elle autoriserait {{count}} torrents, {{size}}.",
 		"noMatches": "Aujourd’hui, elle n’autoriserait aucun des torrents du client de téléchargement."
 	},
-	"programme": {
-		"plainHeadline": "Le programme : la semaine du {{date}}",
-		"quiet": "Une semaine calme",
-		"digest": {
-			"arrived_one": "Arrivé : {{count}} titre",
-			"arrived_many": "Arrivés : {{count}} de titres",
-			"arrived_other": "Arrivés : {{count}} titres",
-			"airs": "{{day}} : {{name}} {{episode}}",
-			"pick": "Pour vous : {{name}}",
-			"leaving_one": "Quitte la corbeille à partir du {{date}} : {{count}} fichier, environ {{size}}",
-			"leaving_many": "Quittent la corbeille à partir du {{date}} : {{count}} de fichiers, environ {{size}}",
-			"leaving_other": "Quittent la corbeille à partir du {{date}} : {{count}} fichiers, environ {{size}}",
-			"trackers_one": "Comptes de trackers : {{count}} a besoin de vous",
-			"trackers_many": "Comptes de trackers : {{count}} ont besoin de vous",
-			"trackers_other": "Comptes de trackers : {{count}} ont besoin de vous",
-			"collection_one": "Collection : {{count}} nouveauté",
-			"collection_many": "Collection : {{count}} nouveautés",
-			"collection_other": "Collection : {{count}} nouveautés"
+	"trashExpiring": {
+		"title": "Éléments bientôt supprimés de la corbeille",
+		"body": "Éléments expirant dans les sept prochains jours : {{count}}. Ouvrez la boîte de réception pour les consulter ou les restaurer."
+	},
+	"libraryRemove": {
+		"title": "Autoriser le retrait de {{name}} ({{id}}) ?",
+		"cullTitle": "Autoriser le nettoyage de {{name}} ({{id}}) ?",
+		"season": "Saison {{season}}. Épisodes : {{episodes}}.",
+		"allEpisodes": "Tous les épisodes sélectionnés",
+		"selection": "Entrées de la médiathèque : {{files}}. Taille mesurée : {{size}}.",
+		"downloads": "Torrents concernés : {{count}}. Taille connue : {{size}}.",
+		"unknownSize": "Certaines tailles sont inconnues.",
+		"level": {
+			"entry": "Retirer les entrées sélectionnées. Les dernières copies vont dans la corbeille.",
+			"torrent": "Retirer les entrées sélectionnées et leurs torrents. Les données téléchargées restent sur le disque.",
+			"data": "Retirer les entrées sélectionnées et leurs torrents, puis effacer les données téléchargées."
 		}
 	},
 	"watch": {
@@ -644,7 +642,14 @@
 		"watch_ask": "Réponse d'après ce que vous regardez",
 		"watch_recap": "Rappel de l'histoire jusqu'ici",
 		"collection_findings": "Examen de la collection",
-		"programme_show": "Ouverture du programme de la semaine",
+		"library_storage": "Mesure du stockage de la médiathèque",
+		"library_removed": "Consultation des éléments retirés",
+		"library_restore": "Restauration des éléments retirés",
+		"collection_dismiss": "Masquage d’une suggestion de collection",
+		"collection_restore": "Rétablissement d’une suggestion de collection",
+		"collection_cull_check": "Vérification d’une suggestion de nettoyage",
+		"collection_check": "Vérification de la médiathèque et de l’espace",
+		"collections_organize": "Organisation des collections",
 		"film_night_plan": "Préparation d'une soirée film",
 		"film_night_propose": "Choix des films de la soirée",
 		"film_night_show": "Consultation de la soirée film",
@@ -657,7 +662,7 @@
 		"standing_draft": "Rédaction d'une approbation permanente",
 		"standing_list": "Consultation des approbations permanentes",
 		"library_list": "Parcours de la bibliothèque",
-		"library_remove": "Suppression de {{name}} de la bibliothèque",
+		"library_remove": "Demande d’autorisation pour retirer {{name}}",
 		"follow_add": "Suivi de {{name}}",
 		"follow_list": "Consultation des séries suivies",
 		"follow_check": "Recherche de nouveaux épisodes des séries suivies",
