@@ -3,7 +3,9 @@ import {
 	ArrowDown,
 	ArrowLeft,
 	ArrowUp,
+	BellOff,
 	Check,
+	Ellipsis,
 	GripVertical,
 	Image as ImageIcon,
 	LayoutGrid,
@@ -14,6 +16,8 @@ import {
 	Search,
 	Sparkles,
 	Trash2,
+	Undo2,
+	X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +29,11 @@ import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
 import { CollectionCover } from "../components/media/CollectionCover";
+import { useDismissFinding } from "../components/media/FindingCard";
 import { MEDIA_GRID, MediaCard } from "../components/media/MediaCard";
+import { useRestoreFinding } from "../components/media/QuietLine";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
@@ -34,12 +42,14 @@ import { Select } from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
 import { ApiError, endpoints } from "../lib/api";
 import { useChat } from "../lib/chat";
-import type { CollectionDetail, CollectionItemView, Title } from "../lib/types";
+import { collectionsOf, discoverHref, useCuratorFindings } from "../lib/curator";
+import type { CollectionDetail, CollectionItemView, Finding, Title } from "../lib/types";
 import { cn } from "../lib/utils";
 
 type ViewMode = "grid" | "list";
 type SortMode = "custom" | "year" | "name";
-type FilterMode = "all" | "owned" | "missing";
+type FilterMode = "all" | "owned" | "released" | "missing";
+type Gap = Extract<Finding, { kind: "user_collection_gap" }>;
 
 function ItemNoteEditor({ collectionId, item }: { collectionId: string; item: CollectionItemView }) {
 	const { t } = useTranslation("library");
@@ -219,6 +229,34 @@ function AddTitleDialog({
 	);
 }
 
+/** Under a missing poster: the curator's one-line reason, Find, and Not interested (this title only). Muted: Find only. */
+function MissingFooter({ gap, titleId }: { gap?: Gap; titleId: string }) {
+	const { t } = useTranslation("library");
+	const dismiss = useDismissFinding();
+	return (
+		<div className="mt-1.5 space-y-1">
+			{gap?.why && (
+				<p className="line-clamp-2 text-[11px] text-muted-foreground" title={gap.why}>
+					{gap.why}
+				</p>
+			)}
+			<div className="flex items-center gap-1">
+				<Button asChild variant="outline" size="sm" className="h-8 flex-1 text-xs">
+					<Link to={discoverHref(titleId)}>
+						<Search className="h-3.5 w-3.5" />
+						{t("collections.findReleases")}
+					</Link>
+				</Button>
+				{gap && (
+					<Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("collection.notInterested")} title={t("collection.notInterested")} disabled={dismiss.isPending} onClick={() => dismiss.mutate({ key: gap.key, scope: false })}>
+						<X />
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}
+
 const PAGE_SIZE = 500;
 
 /** Collection detail page (`/library/collections/:id`, docs/collections.md §7.3). */
@@ -236,6 +274,14 @@ export function CollectionDetailScreen() {
 		queryFn: () => endpoints.collectionDetail(collectionId, { limit: PAGE_SIZE, offset }),
 	});
 	const play = useQuery({ queryKey: ["play-links"], queryFn: endpoints.playLinks, staleTime: 60_000 });
+	// This collection's open released gaps and whether its reminders are muted (docs/ui-rearchitecture.md §4.2, §4.4).
+	const findings = useCuratorFindings();
+	const scopeKey = `dismiss:user_collection:${collectionId}`;
+	const muted = findings.scopes.some((s) => s.key === scopeKey);
+	const gaps = useMemo(() => findings.byKind.userCollectionGaps.filter((f) => collectionsOf(f).includes(collectionId)), [findings.byKind.userCollectionGaps, collectionId]);
+	const gapByTitle = useMemo(() => new Map<string, Gap>(gaps.map((f) => [f.title_id, f])), [gaps]);
+	const dismiss = useDismissFinding();
+	const unmute = useRestoreFinding();
 
 	const [view, setView] = useState<ViewMode>("grid");
 	const [sort, setSort] = useState<SortMode>("custom");
@@ -307,6 +353,16 @@ export function CollectionDetailScreen() {
 		onError: (e) => toast({ title: t("collections.organizeFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" }),
 	});
 
+	const released = gaps.length;
+	useEffect(() => {
+		if (filter === "released" && findings.isSuccess && (muted || released === 0)) setFilter("all");
+	}, [filter, findings.isSuccess, muted, released]);
+	const otherMissing = Math.max(0, (data?.missing_count ?? 0) - (muted ? 0 : released));
+	const jumpToReleased = () => {
+		setFilter("released");
+		setView("grid");
+		requestAnimationFrame(() => document.getElementById("collection-items")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+	};
 	const canReorder = !!data && sort === "custom" && filter === "all" && data.total_items <= data.items.length;
 	const reorderEnabled = canReorder && !reorder.isPending;
 	const autoPosters = useMemo(
@@ -316,11 +372,23 @@ export function CollectionDetailScreen() {
 
 	const visible = useMemo(() => {
 		const items = [...(data?.items ?? [])];
-		const filtered = items.filter((it) => (filter === "all" ? true : filter === "owned" ? it.in_library : !it.in_library));
+		let filtered = items.filter((it) => (filter === "all" ? true : filter === "owned" ? it.in_library : filter === "released" ? !it.in_library && gapByTitle.has(it.title_id) : !it.in_library));
+		if (filter === "released") {
+			const present = new Set(items.map((it) => it.title_id));
+			for (const g of gaps) {
+				if (present.has(g.title_id)) continue;
+				filtered.push({
+					title_id: g.title_id, position: Number.MAX_SAFE_INTEGER, note: "", note_by: "owner", added_by: "owner", added_at: "",
+					kind: g.title_id.startsWith("tv:") ? "tv" : "movie", media_class: g.title_id.startsWith("tv:") ? "show" : "movie",
+					name: g.facts.title.name, original_name: g.facts.title.name, year: g.facts.title.year ?? null,
+					poster_path: g.facts.title.poster_path ?? null, in_library: false, file_count: 0,
+				});
+			}
+		}
 		if (sort === "year") filtered.sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.position - b.position);
 		else if (sort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name));
 		return filtered;
-	}, [data, filter, sort]);
+	}, [data, filter, sort, gapByTitle, gaps]);
 
 	const moveItem = (fromId: string, delta: number) => {
 		if (!data || !reorderEnabled) return;
@@ -346,7 +414,7 @@ export function CollectionDetailScreen() {
 
 	const back = (
 		<Button asChild variant="ghost" size="icon" className="shrink-0">
-			<Link to="/library?tab=collections" aria-label={t("collections.backToCollections")}>
+			<Link to="/library?view=collections" aria-label={t("collections.backToCollections")}>
 				<ArrowLeft />
 			</Link>
 		</Button>
@@ -374,24 +442,91 @@ export function CollectionDetailScreen() {
 	return (
 		<Screen
 			title={data.name}
-			subtitle={t("collections.progressDetail", { owned: data.owned_count, total: data.total_items, missing: data.missing_count })}
+			subtitle={
+				<span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+					<span className="tabular-nums">{t("collections.progressLine", { owned: data.owned_count, total: data.total_items })}</span>
+					{released > 0 && !muted && (
+						<>
+							<span aria-hidden>·</span>
+							<button type="button" aria-controls="collection-items" onClick={jumpToReleased} className="inline-flex items-center gap-1.5 font-semibold text-foreground underline decoration-primary/50 underline-offset-4">
+								<span aria-hidden className="size-[7px] rounded-full bg-primary" />
+								{t("collections.releasedMissing", { count: released })}
+							</button>
+						</>
+					)}
+					{otherMissing > 0 && (
+						<>
+							<span aria-hidden>·</span>
+							<span className="tabular-nums">{released > 0 && !muted ? t("collections.moreMissing", { count: otherMissing }) : t("collections.missingCount", { count: otherMissing })}</span>
+						</>
+					)}
+					{muted && (
+						<span className="ml-1 inline-flex h-[26px] items-center gap-1.5 rounded-control border border-dashed border-border px-2 text-xs text-muted-foreground">
+							<BellOff aria-hidden className="size-3" />
+							{t("collections.muted")}
+							<span aria-hidden>·</span>
+							<button type="button" disabled={unmute.isPending} onClick={() => unmute.mutate(scopeKey)} className="font-medium text-primary underline-offset-4 hover:underline">
+								{t("collections.undo")}
+							</button>
+						</span>
+					)}
+				</span>
+			}
 			back={back}
 			actions={(scrolled) => (
 				<>
-					{data.missing_count > 0 && (
-						<Button
-							variant="outline"
-							size={scrolled ? "sm" : "default"}
-							onClick={() => askAbout(t("collections.fillMissingPrompt", { name: data.name, id: data.id }))}
-						>
-							<Search />
-							<span className="hidden sm:inline">{t("collections.fillMissing")}</span>
-						</Button>
-					)}
-					<Button size={scrolled ? "sm" : "default"} onClick={() => setAddOpen(true)}>
-						<Plus />
-						{t("collections.addTitle")}
+					<Button
+						size={scrolled ? "sm" : "default"}
+						disabled={released === 0}
+						title={released ? t("collections.fillMissingTitle", { count: released }) : t("collections.fillMissingNone")}
+						onClick={() => askAbout(t("collections.fillPrompt", { id: data.id }))}
+					>
+						<Search />
+						<span className="hidden sm:inline">{t("collections.fillMissing")}</span>
+						{released > 0 && <span className="rounded-full bg-primary-foreground px-1.5 text-[11px] font-semibold leading-5 text-primary tabular-nums">{released}</span>}
 					</Button>
+					<Button size={scrolled ? "sm" : "default"} variant="outline" onClick={() => setAddOpen(true)} aria-label={t("collections.addTitle")}>
+						<Plus />
+						<span className="hidden sm:inline">{t("collections.addTitle")}</span>
+					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button size="icon" variant="ghost" className={scrolled ? "size-9" : "size-10"} aria-label={t("collections.more")}>
+								<Ellipsis />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-60">
+							<DropdownMenuItem onClick={() => askAbout(t("collections.askPromptId", { id: data.id }))}>
+								<MessageSquarePlus className="mr-2 size-4" />
+								{t("collections.askAbout")}
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => setCoverOpen(true)}>
+								<ImageIcon className="mr-2 size-4" />
+								{t("collections.changeCover")}
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => update.mutate({ locked: !data.locked })}>
+								<Lock className="mr-2 size-4" />
+								{data.locked ? t("collections.unlock") : t("collections.lock")}
+							</DropdownMenuItem>
+							<DropdownMenuSeparator />
+							{muted ? (
+								<DropdownMenuItem onClick={() => unmute.mutate(scopeKey)}>
+									<Undo2 className="mr-2 size-4" />
+									{t("collections.unmute")}
+								</DropdownMenuItem>
+							) : (
+								<DropdownMenuItem disabled={!gaps.length || dismiss.isPending} onClick={() => gaps[0] && dismiss.mutate({ key: gaps[0].key, scope: true, collection_id: collectionId })}>
+									<BellOff className="mr-2 size-4" />
+									{t("collections.mute")}
+								</DropdownMenuItem>
+							)}
+							<DropdownMenuSeparator />
+							<DropdownMenuItem className="text-destructive-foreground focus:text-destructive-foreground" onClick={() => setDeleteOpen(true)}>
+								<Trash2 className="mr-2 size-4" />
+								{t("collections.deleteEllipsis")}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 				</>
 			)}
 		>
@@ -464,22 +599,21 @@ export function CollectionDetailScreen() {
 							</div>
 						)}
 
+						{data.total_items > 0 && (
+							<div role="img" aria-label={t("collections.progressAria", { owned: data.owned_count, released, other: otherMissing })} className="flex h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-muted">
+								<span className="h-full bg-success" style={{ width: `${(data.owned_count / data.total_items) * 100}%` }} />
+								<span className="h-full bg-primary/85" style={{ width: `${(Math.min(released, data.missing_count) / data.total_items) * 100}%` }} />
+								<span className="progress-hatch h-full" style={{ width: `${(otherMissing / data.total_items) * 100}%` }} />
+							</div>
+						)}
 						<div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
 							<label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
 								<Switch checked={data.locked} disabled={update.isPending} onCheckedChange={(locked) => update.mutate({ locked })} />
 								<span title={t("collections.lockedHelp")}>{t("collections.locked")}</span>
 							</label>
-							<Button size="sm" variant="ghost" onClick={() => askAbout(t("collections.askPrompt", { name: data.name, id: data.id }))}>
-								<MessageSquarePlus />
-								{t("collections.ask")}
-							</Button>
 							<Button size="sm" variant="ghost" disabled={organize.isPending} onClick={() => organize.mutate()}>
 								{organize.isPending ? <Spinner /> : <Sparkles />}
 								{t("collections.organize")}
-							</Button>
-							<Button size="sm" variant="ghost" className="ml-auto text-destructive-foreground hover:bg-destructive/15" onClick={() => setDeleteOpen(true)}>
-								<Trash2 />
-								{t("collections.delete")}
 							</Button>
 						</div>
 					</div>
@@ -508,17 +642,14 @@ export function CollectionDetailScreen() {
 							{ value: "name", label: t("collections.sorts.name") },
 						]}
 					/>
-					<Select
-						value={filter}
-						onValueChange={(v) => setFilter(v as FilterMode)}
-						className="h-9 w-32"
-						aria-label={t("collections.filterLabel")}
-						options={[
-							{ value: "all", label: t("collections.filters.all") },
-							{ value: "owned", label: t("collections.filters.owned") },
-							{ value: "missing", label: t("collections.filters.missing") },
-						]}
-					/>
+					<Tabs value={filter} onValueChange={(v) => setFilter(v as FilterMode)}>
+						<TabsList aria-label={t("collections.filterLabel")} className="max-w-full justify-start overflow-x-auto">
+							<TabsTrigger value="all">{t("collections.filters.all")}</TabsTrigger>
+							<TabsTrigger value="owned">{t("collections.filters.owned")}</TabsTrigger>
+							{released > 0 && <TabsTrigger value="released">{t("collections.filters.released")}</TabsTrigger>}
+							<TabsTrigger value="missing">{t("collections.filters.missing")}</TabsTrigger>
+						</TabsList>
+					</Tabs>
 					{view === "list" && !canReorder && data.items.length > 1 && (
 						<p className="text-xs text-muted-foreground">
 							{data.total_items > data.items.length ? t("collections.reorderTooLargeHint") : t("collections.reorderDisabledHint")}
@@ -530,31 +661,23 @@ export function CollectionDetailScreen() {
 				{visible.length === 0 ? (
 					<Empty title={data.items.length ? t("collections.noFilterMatch") : t("collections.emptyItems")} />
 				) : view === "grid" ? (
-					<div className={MEDIA_GRID}>
+					<div id="collection-items" className={cn(MEDIA_GRID, "scroll-mt-[var(--screen-header)]")}>
 						{visible.map((it) => (
 							<MediaCard
 								key={it.title_id}
 								t={{ id: it.title_id, name: it.name, year: it.year, poster_path: it.poster_path, file_count: it.file_count, media_class: it.media_class, original_name: it.original_name }}
 								dimmed={!it.in_library}
-								to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : `/trends?title=${encodeURIComponent(it.title_id)}`}
+								to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : discoverHref(it.title_id)}
 								play={it.in_library ? play.data?.targets[it.title_id] : undefined}
+								className={!it.in_library ? "collection-missing" : undefined}
 								badge={
 									!it.in_library ? (
-										<span className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warning">
+										<span className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
 											{t("collections.missingBadge")}
 										</span>
 									) : undefined
 								}
-								footer={
-									!it.in_library ? (
-										<Button asChild variant="outline" size="sm" className="mt-1.5 h-8 w-full text-xs">
-											<Link to={`/trends?title=${encodeURIComponent(it.title_id)}`}>
-												<Search className="h-3.5 w-3.5" />
-												{t("collections.findReleases")}
-											</Link>
-										</Button>
-									) : undefined
-								}
+								footer={!it.in_library ? <MissingFooter gap={muted ? undefined : gapByTitle.get(it.title_id)} titleId={it.title_id} /> : undefined}
 							/>
 						))}
 					</div>
@@ -581,12 +704,12 @@ export function CollectionDetailScreen() {
 									{canReorder && <GripVertical className="h-4 w-4 cursor-grab" aria-hidden />}
 									<span className="w-6 text-center text-xs font-medium tabular-nums">#{it.position + 1}</span>
 								</div>
-								<Link to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : `/trends?title=${encodeURIComponent(it.title_id)}`} className={cn("w-12 shrink-0", !it.in_library && "opacity-60")}>
+								<Link to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : discoverHref(it.title_id)} className={cn("w-12 shrink-0", !it.in_library && "opacity-60")}>
 									<Poster path={it.poster_path} alt={it.name} size="w154" className="rounded" />
 								</Link>
 								<div className="flex min-w-0 flex-1 flex-col gap-1">
 									<div className="flex flex-wrap items-center gap-2">
-										<Link to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : `/trends?title=${encodeURIComponent(it.title_id)}`} className="display text-lg leading-tight hover:underline">
+										<Link to={it.in_library ? `/library/${encodeURIComponent(it.title_id)}` : discoverHref(it.title_id)} className="display text-lg leading-tight hover:underline">
 											{it.name}
 										</Link>
 										{it.year && <span className="text-xs text-muted-foreground">{it.year}</span>}
@@ -595,7 +718,7 @@ export function CollectionDetailScreen() {
 									</div>
 									<ItemNoteEditor collectionId={data.id} item={it} />
 									{!it.in_library && (
-										<Link to={`/trends?title=${encodeURIComponent(it.title_id)}`} className="inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline">
+										<Link to={discoverHref(it.title_id)} className="inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline">
 											<Search className="h-3 w-3" />
 											{t("collections.findReleases")}
 										</Link>
@@ -693,7 +816,7 @@ export function CollectionDetailScreen() {
 					void qc.invalidateQueries({ queryKey: ["collections"] });
 					void qc.invalidateQueries({ queryKey: ["collection"] });
 					void qc.invalidateQueries({ queryKey: ["suggestions"] });
-					navigate("/library?tab=collections", { replace: true });
+					navigate("/library?view=collections", { replace: true });
 				}}
 			/>
 		</Screen>

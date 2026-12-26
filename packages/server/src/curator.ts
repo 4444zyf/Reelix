@@ -41,6 +41,7 @@ export function registerCurator(app: Reelix, jobs: JobRunner, host: Host): void 
 	jobs.register("curator", async () => ({ state: "succeeded", summary: (await lookAtCollection(app, host, "scheduled")).text }));
 	app.operations.add({
 		name: "collection.check",
+		tool: "collection_check",
 		summary: "The collection curator's weekly look, now: refused when one was made in the last seven days",
 		effect: "write",
 		input: Type.Object({}),

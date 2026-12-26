@@ -5,13 +5,14 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { toast } from "../hooks/use-toast";
 import { Input } from "../ui/input";
 import { ApiError, runOp } from "../../lib/api";
+import { countOutcomes, restoreByIds } from "../../lib/library";
 import type { CullRefusal, Title } from "../../lib/types";
 import { cn, titleLabel } from "../../lib/utils";
 
 export type RemoveLevel = "entry" | "torrent" | "data";
 
 /** Why the server refuses to remove a cull whose tests no longer hold: its error code is `cull_<reason>`. */
-const CULL_REFUSALS: CullRefusal[] = ["unproven", "not_listed", "played", "favourite", "young", "followed", "downloaded", "gone", "in_collection"];
+const CULL_REFUSALS: (CullRefusal | "not_shown")[] = ["unproven", "not_listed", "played", "favourite", "young", "followed", "downloaded", "gone", "in_collection", "not_shown"];
 
 const LEVELS: { level: RemoveLevel }[] = [{ level: "entry" }, { level: "torrent" }, { level: "data" }];
 
@@ -70,14 +71,51 @@ export function RemoveDialog({ title: t, open, onOpenChange, onRemoved, cull }: 
 					qc.invalidateQueries({ queryKey: ["collection"] });
 					return;
 				}
-				toast({ title: tr("remove.done"), description: r.text.slice(0, 300) });
+				// Bind Undo strictly to the exact restorable IDs returned after downloader reconciliation (H2/H3).
+				const out = r.output as { unlinked?: string[]; trashed?: string[]; restorable_ids?: number[]; failed_files?: number; failed_downloads?: number; notes?: string[] } | undefined;
+				const unlinkedCount = out?.unlinked?.length ?? 0;
+				const trashedCount = out?.trashed?.length ?? 0;
+				const failedFiles = out?.failed_files ?? 0;
+				const failedDownloads = out?.failed_downloads ?? 0;
+				const restorableIds = out?.restorable_ids ?? [];
+				const hasFailures = failedFiles > 0 || failedDownloads > 0;
+				const nothingRemoved = unlinkedCount === 0 && trashedCount === 0;
+				const restore = async () => {
+					try {
+						const outcomes = await restoreByIds(restorableIds);
+						const c = countOutcomes(outcomes);
+						const all = outcomes.length > 0 && c.restored + c.already_restored === outcomes.length;
+						toast({ title: all ? tr("restore.restored") : tr("restore.notRestored"), description: outcomes.length ? Object.entries(c).filter(([, n]) => n > 0).map(([k, n]) => tr(`restore.count.${k as keyof typeof c}`, { count: n })).join(" · ") : undefined, variant: all ? "default" : "destructive" });
+					} catch (e) {
+						toast({ title: tr("restore.notRestored"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+					}
+					for (const key of ["title", "library", "removed", "storage", "collections", "collection-detail"]) void qc.invalidateQueries({ queryKey: [key] });
+				};
+				const summary = tr("remove.summary", { unlinked: unlinkedCount, trashed: trashedCount });
+				const note = out?.notes?.slice(0, 2).join(" ");
+				if (hasFailures || nothingRemoved) {
+					toast({
+						title: tr(nothingRemoved ? "remove.nothingRemoved" : "remove.partial", { title: titleLabel(t) }),
+						description: [summary, note].filter(Boolean).join(" — "),
+						variant: "destructive",
+						...(restorableIds.length ? { action: { label: tr("restore.one"), icon: "restore" as const, onClick: () => void restore() } } : {}),
+					});
+				} else {
+					toast({
+						title: tr("remove.removedTitle", { title: titleLabel(t) }),
+						description: summary,
+						...(restorableIds.length ? { action: { label: tr("restore.one"), icon: "restore" as const, onClick: () => void restore() } } : {}),
+					});
+				}
 				await qc.invalidateQueries({ queryKey: ["title", t.id] });
+				qc.invalidateQueries({ queryKey: ["removed"] });
+				qc.invalidateQueries({ queryKey: ["storage"] });
 				qc.invalidateQueries({ queryKey: ["library"] });
 				qc.invalidateQueries({ queryKey: ["downloads"] });
 				qc.invalidateQueries({ queryKey: ["collection"] });
 				qc.invalidateQueries({ queryKey: ["collections"] });
 				qc.invalidateQueries({ queryKey: ["collection-detail"] });
-				onRemoved?.(level, !season);
+				if (!hasFailures && !nothingRemoved) onRemoved?.(level, !season);
 			}}
 		>
 			<div className="space-y-2">

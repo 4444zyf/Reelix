@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { getPath, KNOWN_SECRETS, parseLooseValue, configChange, describeConfig, redactBrowserSetting } from "../config.ts";
-import { consumeApproval } from "../approvals.ts";
+import { consumeApproval, hasApproval } from "../approvals.ts";
 import { requireCull } from "../curator.ts";
 import { checksToText, doctor, folderChecks, folderChecksToText, pluginChecks } from "../doctor.ts";
 import { DOWNLOADER, MARK, downloaderOf, ourPath } from "../downloader.ts";
@@ -10,6 +10,8 @@ import { type EnrichResult, enrichTitle } from "../metadata.ts";
 import { type Survey, decidedText, folderLabel, foldersOf, libraryFolderFor, setLibraryChoice, surveyLibraryFolders, whenText } from "../library-folders.ts";
 import { mediaClassOf } from "../naming.ts";
 import { haveInLibrary, libraryOverview, listRemoved, mediaFolders, removeFromLibrary, restoreRemoved, titleFiles } from "../library.ts";
+import { libraryRemovalApproval } from "../library-removal-approval.ts";
+import { libraryStorage } from "../library-storage.ts";
 import { applyPlan, checkWrittenItems, plannedByReelix, planToText, recordTitleFolder, titleFolderOf, type Plan } from "../organiser.ts";
 import { grabFrame, probe, probeToText } from "../probe.ts";
 import { tr } from "../i18n.ts";
@@ -630,58 +632,112 @@ defineOperation({
 
 defineOperation({
 	name: "library.list",
-	summary: "Titles in the library, and folders on disk Reelix does not track",
+	summary: "Titles in the library with filing times and recent episodes, and folders Reelix does not track",
 	effect: "read",
-	input: Type.Object({}),
-	async run(ctx) {
-		return libraryOverview(ctx.app);
+	tool: "library_list",
+	input: Type.Object({
+		sort: Type.Optional(Type.Union([Type.Literal("recent"), Type.Literal("name"), Type.Literal("year")])),
+		recent_days: Type.Optional(Type.Number({ minimum: 0, maximum: 100_000_000, description: "Only titles with a playable item filed within this many days" })),
+	}),
+	async run(ctx, i) {
+		return libraryOverview(ctx.app, i);
 	},
-	toText: (o: any) => `${o.titles.length} titles:\n${o.titles.map((t: any) => `${t.id} | ${t.name} (${t.year ?? "?"}) | ${t.media_class} | ${t.file_count} files`).join("\n")}${o.untracked_folders.length ? `\nUntracked folders (${o.untracked_folders.length}):\n${o.untracked_folders.slice(0, 50).join("\n")}` : ""}`,
+	toText: (o) => {
+		const lines = o.titles.map((t) => {
+			const episodes = t.recent_episodes?.map((e) => `S${e.season}E${e.episode} (${e.filed_at})`).join(", ");
+			return `${t.id} | ${t.name} (${t.year ?? "?"}) | ${t.media_class} | ${t.file_count} files${t.last_filed_at ? ` | last filed ${t.last_filed_at}` : ""}${episodes ? ` | recent episodes: ${episodes}` : ""}`;
+		});
+		const untracked = o.untracked_folders.length ? [`Untracked folders (${o.untracked_folders.length}):`, ...o.untracked_folders.slice(0, 50)] : [];
+		return [`${o.titles.length} titles:`, ...lines, ...untracked].join("\n");
+	},
+});
+
+defineOperation({
+	name: "library.storage",
+	summary: "Download free space, measured trash, recent arrivals and estimated cleanup savings",
+	description: "Entry-only savings are delayed until trash expires. Use free_only for a free-space check without measuring the library.",
+	effect: "read",
+	tool: "library_storage",
+	input: Type.Object({ free_only: Type.Optional(Type.Boolean()) }),
+	async run(ctx, i) {
+		return libraryStorage(ctx.app, i);
+	},
+	toText: (o, i) => JSON.stringify(i.free_only ? { as_of: o.as_of, free_bytes: o.free_bytes, free_scope: o.free_scope } : o, null, 1),
 });
 
 defineOperation({
 	name: "library.remove",
 	summary: "Remove a title (or season/episodes) at one of three levels: entry | torrent | data",
-	description: "entry: library link only (restorable while the download exists). torrent: also remove the torrent, data stays. data: also delete the downloaded data (gone immediately). A last remaining copy goes to a 14-day trash.",
+	description: "entry: library link only (restorable while the download exists). torrent: also remove the torrent, data stays. data: also delete the downloaded data. A last remaining library copy goes to trash. Agent and job requests require single-use owner approval.",
 	effect: "destructive",
+	tool: "library_remove",
 	input: Type.Object({
 		title_id: Type.String(),
 		level: Type.Union([Type.Literal("entry"), Type.Literal("torrent"), Type.Literal("data")]),
-		season: Type.Optional(Type.Integer()),
-		episodes: Type.Optional(Type.Array(Type.Integer())),
+		season: Type.Optional(Type.Integer({ minimum: 0 })),
+		episodes: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
 		paths: Type.Optional(Type.Array(Type.String())),
-		cull: Type.Optional(Type.String({ description: "the collection curator's finding this removal acts on (cull:<title>): its tests are run again now, and nothing is removed when one no longer holds" })),
+		cull: Type.Optional(Type.String({ description: "The finding key when acting on a cleanup suggestion. Reelix checks it at execution." })),
 	}),
 	positional: ["title_id", "level"],
-	async run(ctx, { cull, ...i }) {
-		// The curator's suggestion is checked where the removal happens, not only when its dialog opened (docs/collection-curator.md §3.3).
+	async run(ctx, request) {
+		if (ctx.actor.startsWith("mcp:")) throw new ReelixError("not_allowed", "library.remove is not available to other agents.");
+		const { cull, ...i } = request;
+		if (i.episodes?.length && i.season === undefined) throw new ReelixError("invalid_input", "Specify a season when removing individual episodes.");
+		const needsApproval = ctx.actor.startsWith("agent:") || ctx.actor.startsWith("job:");
+		const refusal = () => new ReelixError("approval_required", "library.remove needs the owner's approval for the current title, level, files and size. Use the library_remove tool to request approval.");
+		if (needsApproval && cull) {
+			const { input, target } = libraryRemovalApproval(ctx.app, request);
+			if (!hasApproval(ctx.app, "library.remove", input, ctx.actor, target)) throw refusal();
+		}
 		if (cull) await requireCull(ctx.app, cull, i.title_id);
-		return removeFromLibrary(ctx.app, i);
+		ctx.signal?.throwIfAborted();
+		let approvedDownloads: ReturnType<typeof libraryRemovalApproval>["approvedDownloads"] | undefined;
+		if (needsApproval) {
+			const snapshot = libraryRemovalApproval(ctx.app, request);
+			if (!consumeApproval(ctx.app, "library.remove", snapshot.input, ctx.actor, snapshot.target)) throw refusal();
+			approvedDownloads = snapshot.approvedDownloads;
+		}
+		return removeFromLibrary(ctx.app, i, { signal: ctx.signal, approvedDownloads });
 	},
-	toText: (o: any) => `Unlinked ${o.unlinked.length} (data still in downloads unless deleted), moved ${o.trashed.length} last copies to the trash${o.torrent ? `; torrent ${o.data_deleted ? "and data deleted" : "removed, data kept"}` : ""}.${o.unlinked.length + o.trashed.length ? `\n${[...o.unlinked, ...o.trashed].join("\n")}` : ""}${o.notes.length ? `\n${o.notes.join("\n")}` : ""}`,
+	toText: (o, i) => {
+		const torrent = !o.torrent ? "" : i.level === "data"
+			? o.data_deleted ? " Removed the torrents and their data." : " Some torrent data could not be removed."
+			: " Removed torrents and kept their downloaded data.";
+		return [`Unlinked ${o.unlinked.length} entries and moved ${o.trashed.length} entries to trash.${torrent}`, ...o.notes].join("\n");
+	},
 	titleOf: (i) => i.title_id,
 });
 
 defineOperation({
 	name: "library.removed",
-	summary: "Removed library entries that can be restored, and the trash",
+	summary: "Removed library entries, including expiring trash and restorable downloads",
 	effect: "read",
-	input: Type.Object({ title_id: Type.Optional(Type.String()) }),
+	tool: "library_removed",
+	input: Type.Object({
+		title_id: Type.Optional(Type.String()),
+		only_expiring: Type.Optional(Type.Boolean({ description: "Only restorable trash expiring in the next seven days, earliest expiry first" })),
+		only_restorable: Type.Optional(Type.Boolean({ description: "Only entries whose trash or download source is still available and unexpired" })),
+		ids: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 200, description: "Look up specific removed entry IDs" })),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
+		offset: Type.Optional(Type.Integer({ minimum: 0 })),
+	}),
 	async run(ctx, i) {
-		return listRemoved(ctx.app, i.title_id);
+		return listRemoved(ctx.app, i);
 	},
-	toText: (o: any[]) => o.map((r) => `${r.id} | ${r.removed_at.slice(0, 16)} | ${r.trash_path ? `trash until ${r.expires_at?.slice(0, 10)}` : "unlinked"} | ${r.restorable ? "restorable" : "NOT restorable"} | ${r.dest}`).join("\n") || "Nothing removed.",
+	toText: (o) => o.map((r) => `${r.id} | ${r.title_name ?? r.title_id ?? "Unknown title"} | ${r.kind === "trash" ? `trash until ${r.expires_at?.slice(0, 10) ?? "unknown"}` : "unlinked"} | ${r.restorable ? "restorable" : "unavailable"} | ${r.bytes === null ? "size unknown" : humanBytes(r.bytes)}`).join("\n") || "Nothing removed.",
 });
 
 defineOperation({
 	name: "library.restore",
-	summary: "Restore removed library entries by id (re-link or move back from trash)",
+	summary: "Restore up to 50 removed library entries by id (re-link or move back from trash)",
 	effect: "write",
-	input: Type.Object({ ids: Type.Array(Type.Integer()) }),
+	tool: "library_restore",
+	input: Type.Object({ ids: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 50 }) }),
 	async run(ctx, i) {
 		return restoreRemoved(ctx.app, i.ids);
 	},
-	toText: (o: any) => `Restored ${o.restored.length}.${o.failed.length ? ` Failed: ${o.failed.map((f: any) => `${f.dest}: ${f.error}`).join("; ")}` : ""}`,
+	toText: (o) => [`Restored ${o.restored.length}.`, ...o.outcomes.map((r) => `${r.id}: ${r.status}`)].join("\n"),
 });
 
 // ------------------------------------------------------------------ media

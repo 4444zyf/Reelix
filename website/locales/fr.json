@@ -121,16 +121,16 @@
 				"text": "Quand il n'en existe pas, Reelix en traduit un avec vos propres modèles, dans un fichier séparé. La vidéo n'est jamais modifiée."
 			},
 			{
-				"title": "Tendances et suggestions",
-				"text": "Les tendances, les animes en cours de diffusion et des choix d'après ce que vous avez regardé dans Jellyfin."
+				"title": "Découvrir",
+				"text": "Recherche, recommandations d'après ce que vous avez regardé dans Jellyfin, titres manquants de votre étagère et tendances au même endroit."
 			},
 			{
-				"title": "Un programme chaque semaine",
-				"text": "Le jour de votre choix, une courte page de magazine : ce qui est arrivé, ce qui sera diffusé la semaine suivante, un choix pour vous et ce qui va quitter la corbeille."
+				"title": "Collections",
+				"text": "Regroupez films et séries à la main ou laissez Reelix les organiser directement dans votre bibliothèque."
 			},
 			{
-				"title": "Un regard sur votre collection",
-				"text": "Une fois par semaine, Reelix regarde la bibliothèque comme une collection : le volet manquant d'une saga, une saison absente, les films que personne n'a regardés depuis deux ans. Rien n'est téléchargé ni supprimé sans vous."
+				"title": "Entretien discret",
+				"text": "Volets manquants d'une saga, saisons absentes et films jamais revus depuis deux ans apparaissent calmement là où ils servent. Rien n'est téléchargé ni supprimé sans vous."
 			},
 			{
 				"title": "Demandez pendant le film",
@@ -169,23 +169,18 @@
 			},
 			{
 				"id": "trends",
-				"name": "Tendances",
-				"caption": "Les tendances, les animes en cours de diffusion et des suggestions d'après ce que vous avez regardé."
+				"name": "Découvrir",
+				"caption": "Recherche, choix personnalisés, compléments pour votre étagère et tendances réunis sur une seule page."
 			},
 			{
 				"id": "library",
 				"name": "Bibliothèque",
-				"caption": "Votre collection en mur d'affiches : films, séries, animes, et ce que vous suivez."
+				"caption": "Votre étagère et vos collections en un mur d'affiches : films, séries et animes, avec le badge Nouveau des 7 derniers jours."
 			},
 			{
 				"id": "collection",
-				"name": "Collection",
-				"caption": "Ce que le regard hebdomadaire a remarqué : ici, le volet manquant d'une saga, avec la raison en une phrase."
-			},
-			{
-				"id": "programme",
-				"name": "Programme",
-				"caption": "La semaine en une courte page : ce qui est arrivé et un choix pour vous."
+				"name": "Compléter l'étagère",
+				"caption": "Les volets manquants d'une saga ou d'un réalisateur que vous suivez, affichés discrètement dans Découvrir avec une phrase d'explication."
 			},
 			{
 				"id": "title",

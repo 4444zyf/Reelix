@@ -50,7 +50,7 @@ export function TitleCard({ title }: { title: Title }) {
 						</Link>
 					</Button>
 					<Button asChild variant="ghost" size="sm" className="h-8">
-						<Link to={`/trends?title=${encodeURIComponent(title.id)}`}>
+						<Link to={`/discover?title=${encodeURIComponent(title.id)}`}>
 							<Search /> {t("cards.title.releases")}
 						</Link>
 					</Button>

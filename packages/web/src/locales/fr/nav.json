@@ -4,11 +4,11 @@
 		"inbox": "Boîte de réception",
 		"library": "Bibliothèque",
 		"following": "Suivis",
-		"trends": "Tendances",
 		"downloads": "Téléchargements",
 		"activity": "Activité",
 		"browser": "Navigateur",
-		"settings": "Réglages"
+		"settings": "Réglages",
+		"discover": "Découvrir"
 	},
 	"more": "Plus",
 	"mainNav": "Navigation principale",
@@ -49,5 +49,30 @@
 		"titleUnavailable": "Titre indisponible",
 		"draftAppended": "Ajouté à votre brouillon de discussion",
 		"play": "Lire"
+	},
+	"groups": {
+		"workspace": "Espace de travail",
+		"media": "Médias",
+		"system": "Système"
+	},
+	"moreLabel": {
+		"base": "Plus",
+		"plugin_one": "{{name}} : {{count}} demande votre attention",
+		"plugin_many": "{{name}} : {{count}} demandent votre attention",
+		"plugin_other": "{{name}} : {{count}} demandent votre attention",
+		"attention_one": "Téléchargements : {{count}} demande votre attention",
+		"attention_many": "Téléchargements : {{count}} demandent votre attention",
+		"attention_other": "Téléchargements : {{count}} demandent votre attention",
+		"active_one": "{{count}} téléchargement en cours",
+		"active_many": "{{count}} de téléchargements en cours",
+		"active_other": "{{count}} téléchargements en cours"
+	},
+	"moreDownloads": {
+		"attention_one": "{{count}} attend",
+		"attention_many": "{{count}} attendent",
+		"attention_other": "{{count}} attendent",
+		"active_one": "{{count}} en cours",
+		"active_many": "{{count}} en cours",
+		"active_other": "{{count}} en cours"
 	}
 }

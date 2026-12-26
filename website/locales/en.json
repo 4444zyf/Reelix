@@ -121,16 +121,16 @@
 				"text": "When none exists, Reelix translates one with your own models into a separate file. The video is never touched."
 			},
 			{
-				"title": "Trends and suggestions",
-				"text": "What is trending, the anime airing now, and picks based on what you watched in Jellyfin."
+				"title": "Discover",
+				"text": "Search anything, picks from what you watched in Jellyfin, missing parts of your shelf, and what is trending."
 			},
 			{
-				"title": "A weekly programme",
-				"text": "On the day you choose, a short magazine page: what arrived, what airs next week, one pick for you and what leaves the trash."
+				"title": "Collections",
+				"text": "Group films and shows manually or let Reelix organize them for you, right inside your Library."
 			},
 			{
-				"title": "A curator for your shelf",
-				"text": "Once a week Reelix looks at the library as a collection: the missing part of a series, a season you lack, films nobody has played for two years. Nothing is fetched or deleted without you."
+				"title": "Quiet shelf care",
+				"text": "Missing series entries, uncollected seasons, and films unplayed for two years surface gently where you need them. Nothing is fetched or deleted without you."
 			},
 			{
 				"title": "Ask while you watch",
@@ -169,23 +169,18 @@
 			},
 			{
 				"id": "trends",
-				"name": "Trends",
-				"caption": "What is trending, anime airing now, and suggestions from what you watched."
+				"name": "Discover",
+				"caption": "Search, personalized picks, missing parts of your shelf, and what is trending in one place."
 			},
 			{
 				"id": "library",
 				"name": "Library",
-				"caption": "Your collection as a poster wall: films, shows, anime, and what you follow."
+				"caption": "Your shelf and collections in one poster wall: films, shows, and anime, with a 7-day New badge."
 			},
 			{
 				"id": "collection",
-				"name": "Collection",
-				"caption": "What the weekly look noticed: here, the missing part of a series, with the reason in a sentence."
-			},
-			{
-				"id": "programme",
-				"name": "Programme",
-				"caption": "The week as a short page: what arrived and one pick for you."
+				"name": "Complete your shelf",
+				"caption": "Missing parts of a film series or director you collect, tucked quietly inside Discover with one-sentence reasons."
 			},
 			{
 				"id": "title",

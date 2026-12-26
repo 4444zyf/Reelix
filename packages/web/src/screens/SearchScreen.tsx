@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { Popcorn, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { ArrowLeft, Info, MessageCircleQuestion, Popcorn, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { CandidatesCard } from "../components/cards/CandidatesCard";
 import { TitleCard } from "../components/cards/TitleCard";
 import { AskAbout } from "../components/common/AskAbout";
 import { Poster } from "../components/common/Poster";
-import { Screen } from "../components/common/Screen";
+import { Screen, ScreenAnchor } from "../components/common/Screen";
+import { toast } from "../components/hooks/use-toast";
+import { FindingCard } from "../components/media/FindingCard";
+import { QuietLine } from "../components/media/QuietLine";
 import { Empty, ErrorState, Loading, Spinner } from "../components/common/States";
 import { IndexerLine, ReleaseList } from "../components/media/ReleaseList";
 import { Button } from "../components/ui/button";
@@ -16,8 +19,9 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
 import { useChat } from "../lib/chat";
-import type { Suggestion, Title, TrendItem } from "../lib/types";
-import { cn, formatNumber, timeAgo, titleLabel } from "../lib/utils";
+import { useCuratorFindings } from "../lib/curator";
+import type { Finding, Suggestion, Title, TrendItem } from "../lib/types";
+import { cn, formatNumber, posterUrl, timeAgo, titleLabel } from "../lib/utils";
 
 const SORTS = [
 	{ value: "", label: "search.sortBest" },
@@ -132,6 +136,82 @@ function TrendPoster({ item, onOpen }: { item: TrendItem; onOpen: (id: string) =
 	);
 }
 
+/** Suggestions the owner said "Not for me" to, on this device: hidden until a refresh brings them back. */
+const HIDDEN_KEY = "reelix.suggestions.hidden";
+function readHidden(): Set<string> {
+	try {
+		const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+		return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+	} catch {
+		return new Set();
+	}
+}
+function writeHidden(ids: Set<string>) {
+	try {
+		localStorage.setItem(HIDDEN_KEY, JSON.stringify([...ids].slice(-300)));
+	} catch {
+		// A private window: hidden for this visit only.
+	}
+}
+
+/** The editorial lead of For you (docs/ui-redesign-opus.md §5.2): one `.feature`, the same DOM in both themes. */
+function Spotlight({ item, onOpen, onHide }: { item: Suggestion; onOpen: (id: string) => void; onHide: (id: string) => void }) {
+	const { t } = useTranslation("media");
+	const { askAbout } = useChat();
+	const art = posterUrl(item.poster_path, "w780");
+	return (
+		<article aria-labelledby="spotlight-title" className="feature spotlight relative isolate overflow-hidden p-5 md:col-span-12 md:p-6 min-[1100px]:col-span-8 min-[1100px]:row-span-3 min-[1100px]:min-h-[340px]">
+			{/* Marquee lights it like a projector: the art washed by the card's colour. Paper drops the wash (global.css). */}
+			{art && <div aria-hidden className="spotlight-art absolute inset-y-0 left-[36%] right-0 -z-10 bg-cover bg-center opacity-75" style={{ backgroundImage: `url(${art})` }} />}
+			{art && <div aria-hidden className="spotlight-wash absolute inset-0 -z-10" />}
+			<div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-5 max-md:grid-cols-1">
+				<button type="button" onClick={() => onOpen(item.id)} className="spotlight-poster w-[150px] shrink-0 focus-visible:outline-none max-md:w-24" aria-label={item.name}>
+					<Poster path={item.poster_path} alt={item.name} size="w342" className="shadow-[0_18px_40px_rgb(0_0_0/0.45)]" />
+				</button>
+				<div className="min-w-0">
+					<p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
+						<Star aria-hidden className="size-3.5" />
+						{t("discover.spotlight")}
+					</p>
+					<h3 id="spotlight-title" className="display mt-1 text-[40px] leading-[1.05] max-md:text-[30px]">
+						<button type="button" onClick={() => onOpen(item.id)} className="text-left hover:underline">
+							{item.name}
+						</button>
+					</h3>
+					<p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+						<span className="tabular-nums">{item.year ?? "—"}</span>
+						<span aria-hidden>·</span>
+						<span>{item.kind === "tv" ? t("trends.show") : t("trends.film")}</span>
+						{item.rating ? (
+							<>
+								<span aria-hidden>·</span>
+								<span className="inline-flex items-center gap-1 tabular-nums">
+									<Star aria-hidden className="size-3.5 text-rating" />
+									{formatNumber(item.rating, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+								</span>
+							</>
+						) : null}
+					</p>
+					<p className="spotlight-quote mt-3 max-w-prose">{item.reason}</p>
+					<div className="mt-4 flex flex-wrap items-center gap-2">
+						<Button onClick={() => onOpen(item.id)}>
+							<Search />
+							{t("discover.findReleases")}
+						</Button>
+						<Button variant="outline" onClick={() => askAbout(t("discover.askPrompt", { id: item.id }))}>
+							<MessageCircleQuestion />
+							{t("discover.ask")}
+						</Button>
+						<Button variant="ghost" className="text-muted-foreground" onClick={() => onHide(item.id)}>
+							{t("discover.notForMe")}
+						</Button>
+					</div>
+				</div>
+			</div>
+		</article>
+	);
+}
+
 /** "For you": picked by a model from TMDB's lists, using the owner's notes and library (docs/trends.md §2). */
 function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 	const { t } = useTranslation(["media", "common"]);
@@ -141,6 +221,10 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 		refetchInterval: (query) => (query.state.data?.working ? 3000 : false),
 		staleTime: 60_000,
 	});
+	// What the owner has now: a list kept while refreshing must never spotlight a title already on the shelf.
+	const library = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList, staleTime: 60_000 });
+	const owned = useMemo(() => new Set((library.data?.titles ?? []).map((x) => x.id)), [library.data]);
+	const [hidden, setHidden] = useState(readHidden);
 	const [refreshing, setRefreshing] = useState(false);
 	const working = refreshing || !!q.data?.working;
 	const s = q.data?.suggestions;
@@ -153,16 +237,46 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 			setRefreshing(false);
 		}
 	};
+	const hide = (id: string) => {
+		const next = new Set([...hidden, id]);
+		writeHidden(next);
+		setHidden(next);
+		toast({
+			title: t("discover.notForMeDone"),
+			action: {
+				label: t("common:dismissed.undo"),
+				icon: "undo",
+				onClick: () =>
+					setHidden((h) => {
+						const back = new Set(h);
+						back.delete(id);
+						writeHidden(back);
+						return back;
+					}),
+			},
+		});
+	};
+	const eligible = (s?.items ?? []).filter((it) => !it.in_library && !owned.has(it.id) && !hidden.has(it.id));
+	const [lead, ...rest] = eligible;
 
 	const noModel = s?.state === "no_model";
 	let content: ReactNode;
-	if (q.error) content = <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-	else if (!s) content = <Loading label={t("trends.picking")} />;
-	else if (s.state === "nothing_known")
+	if (q.error)
 		content = (
-			<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-				<span>{t("trends.nothingKnown")}</span>
-				<AskAbout text={t("trends.tellTastePrompt")} label={t("trends.tellTaste")} />
+			<p className="text-sm text-destructive-foreground">
+				{q.error instanceof Error ? q.error.message : String(q.error)}{" "}
+				<button type="button" className="underline underline-offset-4" onClick={() => void q.refetch()}>
+					{t("common:actions.retry")}
+				</button>
+			</p>
+		);
+	else if (!s)
+		content = (
+			<div aria-label={t("trends.picking")} className="grid grid-cols-1 gap-3 md:grid-cols-12">
+				<div className="h-[260px] animate-pulse rounded-xl bg-muted md:col-span-12 min-[1100px]:col-span-8 min-[1100px]:row-span-3 min-[1100px]:h-[340px]" />
+				{Array.from({ length: 7 }).map((_, i) => (
+					<div key={i} className={cn("h-[104px] animate-pulse rounded-xl bg-muted md:col-span-6", i < 3 ? "min-[1100px]:col-span-4" : "min-[1100px]:col-span-3")} />
+				))}
 			</div>
 		);
 	else if (noModel)
@@ -175,42 +289,57 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 			</p>
 		);
 	else if (s.state === "failed") content = <p className="text-sm text-muted-foreground">{t("trends.failed", { error: s.error ?? "" })}</p>;
-	else if (!s.items.length) content = <p className="text-sm text-muted-foreground">{t("trends.noneFits")}</p>;
+	else if (!lead)
+		content = (
+			<div className="surface-card rounded-xl">
+				<Empty icon={<Sparkles />} title={t("discover.forYouEmpty")}>
+					<p>{s.state === "nothing_known" ? t("trends.nothingKnown") : t("discover.forYouEmptyHint")}</p>
+					<div className="mt-4 flex flex-wrap justify-center gap-2">
+						<Button onClick={refresh} disabled={working}>
+							{working ? <Spinner /> : <RefreshCw />}
+							{t("discover.makePicks")}
+						</Button>
+						{s.state === "nothing_known" && <AskAbout text={t("trends.tellTastePrompt")} label={t("trends.tellTaste")} />}
+					</div>
+				</Empty>
+			</div>
+		);
 	else
 		content = (
-			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-				{s.items.map((it) => (
-					<SuggestionCard key={it.id} item={it} onOpen={onOpen} />
+			<div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+				<Spotlight item={lead} onOpen={onOpen} onHide={hide} />
+				{rest.map((it, i) => (
+					<SuggestionCard key={it.id} item={it} onOpen={onOpen} onHide={hide} rail={i < 3} />
 				))}
 			</div>
 		);
 
 	return (
-		<section className="mb-8">
-			<div className="mb-3 flex flex-wrap items-center gap-2">
-				<Sparkles className="h-4 w-4 text-primary" />
-				<h2 className="display text-xl">{t("trends.forYou")}</h2>
+		<section className="mb-8" aria-labelledby="for-you">
+			<div className="section-ruled mb-3 flex flex-wrap items-center gap-2">
+				<Sparkles aria-hidden className="h-4 w-4 text-primary" />
+				<h2 id="for-you" className="display text-xl">
+					{t("trends.forYou")}
+				</h2>
 				{s?.made_at && s.state === "ok" && <span className="text-xs text-muted-foreground">{t("trends.madeAgo", { ago: timeAgo(s.made_at) })}</span>}
+				{s?.history && <span className="text-xs text-muted-foreground max-md:basis-full">{s.history.error ? t("trends.historyError", { error: s.history.error }) : t("trends.fromHistory", { users: s.history.users.join(", "), count: s.history.titles })}</span>}
 				<Button variant="ghost" size="sm" className="ml-auto h-8" onClick={refresh} disabled={working || noModel} aria-busy={working}>
 					{working ? <Spinner /> : <RefreshCw />}
 					{t("trends.refresh")}
 				</Button>
 			</div>
-			{s?.history && (
-				<p className="mb-2 text-xs text-muted-foreground">
-					{s.history.error ? t("trends.historyError", { error: s.history.error }) : t("trends.fromHistory", { users: s.history.users.join(", "), count: s.history.titles })}
-				</p>
-			)}
 			{content}
 		</section>
 	);
 }
 
-function SuggestionCard({ item, onOpen }: { item: Suggestion; onOpen: (id: string) => void }) {
+/** A pick after the Spotlight: three in the rail beside it, the rest in a row below. */
+function SuggestionCard({ item, onOpen, onHide, rail }: { item: Suggestion; onOpen: (id: string) => void; onHide: (id: string) => void; rail: boolean }) {
 	const { t } = useTranslation("media");
+	const { askAbout } = useChat();
 	return (
-		<div className="surface-card flex gap-3 rounded-xl p-3">
-			<button type="button" onClick={() => onOpen(item.id)} className="w-20 shrink-0 focus-visible:outline-none" aria-label={item.name}>
+		<div className={cn("suggestion-card surface-card flex gap-3 rounded-xl p-3 md:col-span-6", rail ? "min-[1100px]:col-span-4" : "min-[1100px]:col-span-3")}>
+			<button type="button" onClick={() => onOpen(item.id)} className={cn("shrink-0 focus-visible:outline-none", rail ? "w-14" : "w-[72px]")} aria-label={item.name}>
 				<Poster path={item.poster_path} alt={item.name} size="w185" />
 			</button>
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -220,9 +349,96 @@ function SuggestionCard({ item, onOpen }: { item: Suggestion; onOpen: (id: strin
 				<p className="text-[11px] text-muted-foreground">
 					{item.year ?? "?"} · {item.kind === "tv" ? t("trends.show") : t("trends.film")}
 				</p>
-				<p className="mt-1 line-clamp-4 text-xs leading-snug">{item.reason}</p>
-				<AskAbout className="-ml-2 mt-auto h-7 self-start" text={t("trends.askSuggestion", { name: item.name, year: item.year ?? "?", id: item.id, reason: item.reason })} />
+				<p className={cn("suggestion-why mt-1 text-xs leading-snug", rail ? "line-clamp-2" : "line-clamp-3")} title={item.reason}>
+					{item.reason}
+				</p>
+				<div className="-ml-2 mt-auto flex items-center gap-0.5 pt-1">
+					<Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground hover:text-foreground" onClick={() => askAbout(t("discover.askPrompt", { id: item.id }))}>
+						<MessageCircleQuestion />
+						{t("discover.ask")}
+					</Button>
+					<Button variant="ghost" size="icon" className="ml-auto size-7 text-muted-foreground max-md:size-10" aria-label={t("discover.notForMe")} title={t("discover.notForMe")} onClick={() => onHide(item.id)}>
+						<X />
+					</Button>
+				</div>
 			</div>
+		</div>
+	);
+}
+
+/**
+ * Complete your shelf (`#complete`, docs/ui-redesign-opus.md §5.2): films missing from series and directors the owner
+ * keeps, deliberately quieter than For you. Only dismissed ones left: one quiet line that owns the anchor. None: nothing.
+ */
+function CompleteShelf() {
+	const { t } = useTranslation("media");
+	const { byKind, dismissedByKind, isSuccess } = useCuratorFindings();
+	const gaps = byKind.collectionGaps as Extract<Finding, { kind: "collection_gap" | "maker_gap" }>[];
+	const dismissed = dismissedByKind.discover;
+	if (!isSuccess) return null;
+	if (!gaps.length) return dismissed.length ? <QuietLine id="complete" items={dismissed} lead={t("discover.completeShelf.nothing")} className="mb-8" /> : null;
+	return (
+		<section id="complete" aria-labelledby="complete-title" className="mb-8 scroll-mt-[var(--screen-header)]">
+			<div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+				<h2 id="complete-title" tabIndex={-1} className="display text-[17px] focus-visible:outline-none">
+					{t("discover.completeShelf.title")}
+				</h2>
+				<span className="text-xs text-muted-foreground">{t("discover.completeShelf.count", { count: gaps.length })}</span>
+				{dismissed.length > 0 && <QuietLine items={dismissed} className="ml-auto" />}
+			</div>
+			<ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-3">
+				{gaps.map((f) => (
+					<FindingCard key={f.key} f={f} />
+				))}
+			</ul>
+		</section>
+	);
+}
+
+/**
+ * Where the Curator tab's suggestions went, said once after the old `?tab=curator` address and only when Discover
+ * itself has no open gaps while other places do (docs/ui-redesign-opus.md §5.2).
+ */
+function MigrationHint({ onClose }: { onClose: () => void }) {
+	const { t } = useTranslation("media");
+	const { byKind, isSuccess } = useCuratorFindings();
+	if (!isSuccess || byKind.collectionGaps.length) return null;
+	const seasons = new Set(byKind.seasonGaps.map((g) => g.title_id)).size;
+	const gaps = byKind.userCollectionGaps.length;
+	const culls = byKind.culls.length;
+	if (!seasons && !gaps && !culls) return null;
+	return (
+		<div role="status" data-tone="primary" className="context-banner mb-6 grid grid-cols-[auto_1fr_auto] gap-x-3 rounded-lg p-3.5">
+			<Info aria-hidden className="mt-0.5 size-4 text-primary" />
+			<div className="min-w-0">
+				<p className="text-sm font-semibold">{t("discover.migration.title")}</p>
+				<ul className="mt-1 space-y-0.5 text-[13px]">
+					{seasons > 0 && (
+						<li>
+							<Link to="/following#missing" className="text-primary underline-offset-4 hover:underline">
+								{t("discover.migration.seasons", { count: seasons })}
+							</Link>
+						</li>
+					)}
+					{gaps > 0 && (
+						<li>
+							<Link to="/library?view=collections" className="text-primary underline-offset-4 hover:underline">
+								{t("discover.migration.collections", { count: gaps })}
+							</Link>
+						</li>
+					)}
+					{culls > 0 && (
+						<li>
+							<Link to="/settings/library?maintenance=open" className="text-primary underline-offset-4 hover:underline">
+								{t("discover.migration.cleanup", { count: culls })}
+							</Link>
+						</li>
+					)}
+				</ul>
+			</div>
+			<Button variant="ghost" size="icon" className="-mr-1 -mt-1 size-8" aria-label={t("discover.migration.dismiss")} onClick={onClose}>
+				<X />
+			</Button>
 		</div>
 	);
 }
@@ -274,44 +490,66 @@ function Trending({ onOpen }: { onOpen: (id: string) => void }) {
 	);
 }
 
-/** Trends (docs/trends.md): what is popular and what suits the owner; search on top, as before. */
-export function TrendsScreen() {
+/**
+ * Discover (docs/ui-redesign-opus.md §5.2): search on top, For you with its Spotlight, Complete your shelf (`#complete`)
+ * and Trending. A search (`?q=` or `?title=`) replaces the body and always wins over `#complete`. The old `/trends` and
+ * `/search` addresses redirect here with their query and hash.
+ */
+export function DiscoverScreen() {
 	const { t } = useTranslation(["media", "common", "filmnight"]);
 	const { askAbout } = useChat();
+	const navigate = useNavigate();
+	const { hash } = useLocation();
 	const [params, setParams] = useSearchParams();
 	const titleParam = params.get("title");
 	const qParam = params.get("q") ?? "";
+	const kindParam = params.get("kind") ?? "";
 	const [text, setText] = useState(qParam);
-	const [kind, setKind] = useState(params.get("kind") ?? "");
+	const [kind, setKind] = useState(kindParam);
+	// The address is the truth: Back/Forward and same-title season links bring the fields along.
 	useEffect(() => setText(qParam), [qParam]);
-	const open = (id: string) => {
-		setParams(new URLSearchParams({ title: id }));
-		window.scrollTo({ top: 0 });
-	};
+	useEffect(() => setKind(kindParam), [kindParam]);
+	const searching = !!titleParam || !!qParam;
+	const findings = useCuratorFindings();
+	// From the old Curator tab: say once where things went, then drop `from` so Back or a reload never says it again.
+	const fromCurator = hash.includes("from=curator") || params.get("from") === "curator";
+	const [migrating, setMigrating] = useState(fromCurator);
+	useEffect(() => {
+		if (!fromCurator) return;
+		setMigrating(true);
+		const next = new URLSearchParams(params);
+		next.delete("from");
+		const rest = next.toString();
+		navigate({ pathname: "/discover", search: rest ? `?${rest}` : "", hash: "#complete" }, { replace: true });
+	}, [fromCurator]);
+	const open = (id: string) => setParams(new URLSearchParams({ title: id }));
 
 	const find = useQuery({
-		queryKey: ["find", titleParam ? { id: titleParam } : { query: qParam, kind }],
-		queryFn: () => endpoints.titleFind(titleParam ? { id: titleParam } : { query: qParam, kind: kind || undefined }),
-		enabled: !!titleParam || !!qParam,
+		queryKey: ["find", titleParam ? { id: titleParam } : { query: qParam, kind: kindParam }],
+		queryFn: () => endpoints.titleFind(titleParam ? { id: titleParam } : { query: qParam, kind: kindParam || undefined }),
+		enabled: searching,
 		staleTime: 5 * 60_000,
 		retry: false,
 	});
 	const resolved = find.data?.resolved;
+	const season = whole(params.get("season"));
+	const episode = whole(params.get("episode"));
 
 	return (
 		<Screen
-			title={t("trends.title")}
-			subtitle={t("trends.subtitle")}
+			title={t("discover.title")}
+			subtitle={t("discover.subtitle")}
 			actions={(scrolled) => (
 				// A draft sentence for the chat: the owner finishes it and sends it (docs/film-night.md §7).
-				<Button variant="outline" size={scrolled ? "sm" : "default"} onClick={() => askAbout(t("filmnight:trends.draft"))}>
+				<Button size={scrolled ? "sm" : "default"} onClick={() => askAbout(t("filmnight:trends.draft"))} aria-label={t("filmnight:trends.plan")}>
 					<Popcorn />
 					<span className="sr-only sm:not-sr-only">{t("filmnight:trends.plan")}</span>
 				</Button>
 			)}
 			toolbar={
 				<form
-					className="flex flex-wrap gap-2"
+					role="search"
+					className="flex max-w-[760px] gap-2"
 					onSubmit={(e) => {
 						e.preventDefault();
 						if (!text.trim()) return;
@@ -320,58 +558,64 @@ export function TrendsScreen() {
 						setParams(next);
 					}}
 				>
-					<div className="relative min-w-0 basis-full sm:basis-auto sm:flex-1">
-						<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-						<Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="pl-9 [&::-webkit-search-cancel-button]:appearance-none" />
-					</div>
 					<Select
 						value={kind}
 						onValueChange={setKind}
 						aria-label={t("search.kind")}
-						className="w-auto shrink-0"
+						className="w-32 shrink-0 max-sm:w-auto"
 						options={[
 							{ value: "", label: t("search.anyKind") },
 							{ value: "movie", label: t("search.film") },
 							{ value: "tv", label: t("search.tvAnime") },
 						]}
 					/>
-					<Button type="submit" disabled={!text.trim()}>
+					<div className="relative min-w-0 flex-1">
+						<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+						<Input type="search" enterKeyHint="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="pl-9 [&::-webkit-search-cancel-button]:appearance-none" />
+					</div>
+					<Button type="submit" variant="secondary" disabled={!text.trim()} className="max-sm:hidden">
 						{t("search.find")}
 					</Button>
-					{(titleParam || qParam) && (
-						<Button type="button" variant="ghost" size="icon" aria-label={t("search.clear")} onClick={() => setParams(new URLSearchParams())}>
-							<X />
-						</Button>
-					)}
 				</form>
 			}
 		>
-			{!titleParam && !qParam ? (
+			{!searching ? (
 				<>
+					{migrating && <MigrationHint onClose={() => setMigrating(false)} />}
+					<ScreenAnchor id="complete" ready={findings.isSuccess} enabled={!searching} />
 					<ForYou onOpen={open} />
+					<CompleteShelf />
 					<Trending onOpen={open} />
 				</>
-			) : find.isLoading ? (
-				<Loading label={t("search.lookingUp")} />
-			) : find.error ? (
-				<ErrorState error={find.error} onRetry={() => find.refetch()} />
-			) : resolved ? (
-				<div className="space-y-4">
-					<TitleCard title={resolved} />
-					{!titleParam && find.data?.how && HOW[find.data.how] && <p className="text-xs text-muted-foreground">{t("search.matchedBy", { how: t(HOW[find.data.how]!) })}</p>}
-					<Releases key={resolved.id} title={resolved} start={{ season: whole(params.get("season")), episode: whole(params.get("episode")) }} />
-				</div>
-			) : !find.data?.candidates.length ? (
-				<p className="text-sm text-muted-foreground">{t("search.foundNone")}</p>
 			) : (
-				<div className="space-y-3">
-					<p className="text-sm text-muted-foreground">{t("search.pick")}</p>
-					<CandidatesCard
-						candidates={find.data.candidates}
-						onPick={(c) => {
-							setParams(new URLSearchParams({ title: c.id }));
-						}}
-					/>
+				<div className="space-y-4">
+					<Button type="button" variant="ghost" size="sm" className="-ml-2" onClick={() => setParams(new URLSearchParams())}>
+						<ArrowLeft />
+						{t("discover.back")}
+					</Button>
+					{find.isLoading ? (
+						<Loading label={t("search.lookingUp")} />
+					) : find.error ? (
+						<ErrorState error={find.error} onRetry={() => find.refetch()} />
+					) : resolved ? (
+						<div className="space-y-4">
+							<TitleCard title={resolved} />
+							{!titleParam && find.data?.how && HOW[find.data.how] && <p className="text-xs text-muted-foreground">{t("search.matchedBy", { how: t(HOW[find.data.how]!) })}</p>}
+							<Releases key={`${resolved.id}:${season ?? ""}:${episode ?? ""}`} title={resolved} start={{ season, episode }} />
+						</div>
+					) : !find.data?.candidates.length ? (
+						<p className="text-sm text-muted-foreground">{t("search.foundNone")}</p>
+					) : (
+						<div className="space-y-3">
+							<p className="text-sm text-muted-foreground">{t("search.pick")}</p>
+							<CandidatesCard
+								candidates={find.data.candidates}
+								onPick={(c) => {
+									setParams(new URLSearchParams({ title: c.id }));
+								}}
+							/>
+						</div>
+					)}
 				</div>
 			)}
 		</Screen>

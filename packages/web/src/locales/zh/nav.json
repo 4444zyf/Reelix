@@ -4,11 +4,11 @@
 		"inbox": "收件箱",
 		"library": "媒体库",
 		"following": "追更",
-		"trends": "热门",
 		"downloads": "下载",
 		"activity": "活动",
 		"browser": "浏览器",
-		"settings": "设置"
+		"settings": "设置",
+		"discover": "发现"
 	},
 	"more": "更多",
 	"mainNav": "主导航",
@@ -49,5 +49,20 @@
 		"titleUnavailable": "找不到这部作品",
 		"draftAppended": "已追加到未发送的聊天草稿",
 		"play": "播放"
+	},
+	"groups": {
+		"workspace": "工作台",
+		"media": "媒体",
+		"system": "系统"
+	},
+	"moreLabel": {
+		"base": "更多",
+		"plugin_other": "{{name}}：{{count}} 项需要处理",
+		"attention_other": "下载：{{count}} 项需要处理",
+		"active_other": "{{count}} 个下载进行中"
+	},
+	"moreDownloads": {
+		"attention_other": "{{count}} 项待处理",
+		"active_other": "{{count}} 个进行中"
 	}
 }

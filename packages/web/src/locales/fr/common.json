@@ -73,5 +73,12 @@
 	"image": {
 		"save": "Enregistrer l’image",
 		"saveFailed": "L’image n’a pas pu être enregistrée."
+	},
+	"dismissed": {
+		"undo": "Annuler",
+		"label": "Suggestions écartées",
+		"line_one": "{{count}} écarté",
+		"line_many": "{{count}} écartés",
+		"line_other": "{{count}} écartés"
 	}
 }

@@ -117,7 +117,7 @@ export function FollowItem({ f, className }: { f: FollowRow; className?: string 
 	return (
 		<div className={cn("min-w-0 text-sm", className)}>
 			<div className="flex flex-wrap items-center gap-2">
-				<Badge tone={state === "active" ? "success" : state === "finished" ? "info" : "muted"}>{t(`follows.${state}`)}</Badge>
+				<Badge tone={state === "active" ? "success" : state === "finished" ? "info" : "warning"}>{t(`follows.${state}`)}</Badge>
 				{f.season != null && <Badge tone="default">{t("follows.season", { season: f.season })}</Badge>}
 				{f.episodes.length > 0 && <span className="text-xs text-muted-foreground">{t("follows.filedOf", { filed, total: f.episodes.length })}</span>}
 			</div>

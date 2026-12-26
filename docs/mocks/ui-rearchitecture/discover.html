@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Discover · Reelix UI rearchitecture mock</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script>
+	window.MOCK_TOGGLES = [
+		{ key: "gaps", label: "Shelf gaps", options: [["open", "Open"], ["dismissed", "Dismissed only"], ["none", "None"]] },
+		{ key: "from", label: "Arrive", options: [["direct", "Direct"], ["curator", "From Curator"]] },
+		{ key: "q", label: "Search", options: [["", "—"], ["dune", "?q=dune"]] },
+	];
+</script>
+<script src="shared.js"></script>
+<style>
+	.qbar { display: flex; gap: 8px; align-items: center; max-width: 760px; }
+	.qbar .search { flex: 1; }
+	.qbar .select { width: 130px; flex: none; }
+	html:not([data-gaps="open"]) .gaps-open, html:not([data-gaps="dismissed"]) .gaps-dismissed { display: none !important; }
+	html:not([data-from="curator"]) .from-curator, html[data-gaps="open"] .from-curator, html[data-state="quiet"] .from-curator { display: none !important; }
+	html[data-q="dune"] .discover-home, html:not([data-q="dune"]) .results { display: none !important; }
+
+	/* For you: Spotlight #1 (8 cols × 3 rows) + rail #2–#4 + row #5–#8 (spec §5.2). */
+	.fy { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+	.spot { grid-column: 1 / 9; grid-row: 1 / 4; position: relative; overflow: hidden; display: flex; min-height: 340px; }
+	.rail { grid-column: 9 / 13; display: flex; }
+	.below { grid-column: span 3; display: flex; }
+	.spot-art { position: absolute; inset: 0 0 0 36%; }
+	.spot-art .art { inset: 0; opacity: .75; }
+	.spot-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--card) 0%, color-mix(in srgb, var(--card) 88%, transparent) 30%, color-mix(in srgb, var(--card) 35%, transparent) 70%, transparent), linear-gradient(0deg, var(--card), transparent 55%); }
+	.spot-body { position: relative; display: flex; gap: 22px; align-items: flex-end; padding: 28px; width: 100%; }
+	.spot-poster { width: 148px; box-shadow: 0 24px 50px rgb(0 0 0 / .55); }
+	.spot-text { max-width: 470px; min-width: 0; }
+	.eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); }
+	.spot-title { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 40px; line-height: 1.05; margin-top: 6px; }
+	.spot .meta { margin-top: 6px; font-size: 13px; color: var(--muted-fg); }
+	.spot .why { margin-top: 12px; font-family: var(--prose-font); font-size: var(--prose-size); line-height: 1.6; }
+	.spot .because { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+	.spot .acts { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+	[data-theme="marquee"] .spot { background: var(--card); }
+	/* Paper: the Spotlight is a newspaper lead — ruled, no backdrop wash, art framed on the right. */
+	[data-theme="paper"] .spot-art { inset: 28px 0 28px auto; width: 32%; }
+	[data-theme="paper"] .spot-art::after { display: none; }
+	[data-theme="paper"] .spot-body { padding: 24px 34% 24px 0; align-items: flex-start; }
+	[data-theme="paper"] .spot .why { font-style: italic; font-size: 19px; line-height: 1.5; }
+	[data-theme="paper"] .spot .why::before { content: "“"; color: var(--primary); }
+	[data-theme="paper"] .spot .why::after { content: "”"; color: var(--primary); }
+	[data-theme="paper"] .spot-title { font-size: 46px; }
+	.sug { display: flex; gap: 12px; padding: 12px; width: 100%; }
+	[data-theme="paper"] .sug { border-width: 1px 0 0; border-radius: 0; box-shadow: none; background: transparent; padding: 12px 0; }
+	.sug .nm { font-weight: 600; font-size: 14px; line-height: 1.25; }
+	.sug .mt { font-size: 11px; color: var(--muted-fg); margin-top: 1px; }
+	.sug .rs { font-size: 12px; line-height: 1.45; margin-top: 4px; }
+	.sug .sx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+	.sug .sx .btn { margin-top: auto; align-self: flex-start; margin-left: -10px; }
+	@container app (max-width: 1099px) {
+		.spot { grid-column: 1 / -1; grid-row: auto; }
+		.rail, .below { grid-column: span 6; }
+	}
+	@container app (max-width: 767px) {
+		.rail, .below { grid-column: 1 / -1; }
+		.spot { flex-direction: column; min-height: 0; }
+		.spot-art { position: relative; inset: auto; height: 170px; }
+		.spot-art::after { background: linear-gradient(0deg, var(--card), transparent 70%); }
+		.spot-body { flex-direction: column; align-items: flex-start; margin-top: -90px; padding: 0 18px 20px; }
+		.spot-poster { width: 96px; }
+		.spot-title { font-size: 30px; }
+		[data-theme="paper"] .spot-art { inset: auto; width: auto; height: 170px; margin: 18px 0 0; }
+		[data-theme="paper"] .spot-body { padding: 16px 0 18px; margin-top: 0; }
+		[data-theme="paper"] .spot-title { font-size: 32px; }
+		[data-theme="paper"] .spot-poster { display: none; }
+		.qbar .select { width: 100px; }
+	}
+	.mig { margin-bottom: 20px; }
+	.mig ul { display: grid; gap: 4px; margin-top: 6px; }
+	.mig li a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+	.mig li a:hover { text-decoration-color: currentColor; }
+	.mig .x { position: absolute; right: 8px; top: 8px; }
+</style>
+</head>
+<body class="mock" data-current="discover">
+<div class="stage">
+	<p class="frame-label" data-frame-label></p>
+	<div class="frame">
+		<div class="app">
+			<aside class="side panel" data-sidebar></aside>
+			<div class="col">
+				<main class="screen" id="screen">
+					<div class="screen-head">
+						<div class="head-row">
+							<div class="head-title"><div>
+								<h1>Discover</h1>
+								<p class="subtitle"><span>Search anything, picks for you, and what's popular</span></p>
+							</div></div>
+							<div class="head-actions">
+								<a class="btn" href="#"><i data-i="popcorn"></i><span class="lbl">Plan film night</span></a>
+							</div>
+						</div>
+						<div class="toolbar">
+							<form class="qbar" role="search" onsubmit="event.preventDefault(); R.setMock('q','dune')">
+								<label class="sr-only" for="kind">Kind</label>
+								<select class="select" id="kind"><option>All</option><option>Films</option><option>Shows</option></select>
+								<label class="search"><i data-i="search"></i><span class="sr-only">Search titles or releases</span><input class="input" type="search" placeholder="A title, a person, or a release name" /></label>
+								<button class="btn secondary wide-only" type="submit">Search</button>
+							</form>
+						</div>
+					</div>
+
+					<div class="screen-body">
+						<!-- ====================================================== search results win over #complete -->
+						<section class="results sec" aria-labelledby="res-h">
+							<div class="sec-head"><h2 id="res-h">Results for “dune”</h2><span class="muted xs">6 titles</span><button class="btn sm ghost ml-auto" data-set="q:"><i data-i="arrowLeft"></i>Back to Discover</button></div>
+							<div class="wall" id="results"></div>
+						</section>
+
+						<div class="discover-home">
+							<!-- ====================================================== transient migration hint (legacy ?tab=curator) -->
+							<div class="banner gap mig from-curator" role="status" style="position:relative" data-gone-target id="mig">
+								<i data-i="info" class="ico"></i>
+								<div>
+									<p class="t">The Curator tab is gone — its suggestions now live where you'd use them</p>
+									<ul class="d">
+										<li><a href="following.html">2 shows with missing seasons → Following</a></li>
+										<li><a href="detail.html?screen=collection">3 released gaps in your collections → each collection</a></li>
+										<li><a href="inbox-settings.html?screen=settings">6 cleanup suggestions → Settings → Library → Maintenance</a></li>
+									</ul>
+								</div>
+								<button class="btn ghost icon sm x" data-gone aria-label="Dismiss"><i data-i="x"></i></button>
+							</div>
+
+							<!-- ====================================================== For you -->
+							<section class="sec" aria-labelledby="fy-h">
+								<div class="sec-head">
+									<i data-i="sparkles" class="ico"></i><h2 id="fy-h">For you</h2>
+									<span class="muted xs pop-only wide-only">made 2 days ago · from Jellyfin history (Sebastian, Mia · 412 titles)</span>
+									<button class="btn sm ghost ml-auto"><i data-i="refresh"></i>Refresh</button>
+								</div>
+								<div class="fy pop-only" id="fy">
+									<article class="feature spot" aria-labelledby="spot-t">
+										<div class="spot-art"></div>
+										<div class="spot-body">
+											<span class="thumb spot-poster" id="spot-poster"></span>
+											<div class="spot-text">
+												<p class="eyebrow"><i data-i="star" class="xs"></i>Spotlight</p>
+												<h3 class="spot-title" id="spot-t">The Brutalist</h3>
+												<p class="meta">2024 · Film · 3 h 35 min · <span style="color:var(--rating)">★</span> 7.4</p>
+												<p class="why">An architect rebuilding a life in postwar America — the same slow, patient intimacy you rated highly in <b>Past Lives</b> and <b>Aftersun</b>, at the scale of <b>Oppenheimer</b>.</p>
+												<div class="acts">
+													<a class="btn" href="#"><i data-i="search"></i>Find releases</a>
+													<button class="btn outline" data-toast="Chat opened with: “Tell me about suggestion tmdb:movie/549509.”"><i data-i="ask"></i>Ask</button>
+													<button class="btn ghost quiet" data-toast="Won't suggest it again." data-toast-action="Undo">Not for me</button>
+												</div>
+											</div>
+										</div>
+									</article>
+								</div>
+								<div class="quiet-only surface-card empty" style="padding:32px 16px">
+									<div class="e-ico"><i data-i="sparkles"></i></div>
+									<h3>No picks yet</h3>
+									<p>Picks appear once Reelix has read some watch history from your media server. They never include what you own or have watched.</p>
+									<button class="btn outline" style="margin-top:6px"><i data-i="refresh"></i>Make picks now</button>
+								</div>
+							</section>
+
+							<!-- ====================================================== Complete your shelf (#complete) -->
+							<section class="sec quiet pop-only gaps-open" id="complete" aria-labelledby="complete-h">
+								<div class="sec-head">
+									<h2 id="complete-h" tabindex="-1">Complete your shelf</h2>
+									<span class="muted xs">3 missing from collections and directors you keep</span>
+									<span class="quiet-line ml-auto" style="position:relative"><span>2 dismissed</span><span aria-hidden="true">·</span><button data-pop="undo-pop" aria-expanded="false" aria-haspopup="dialog">Undo</button>
+										<div class="popover raised" id="undo-pop" hidden style="right:0;top:34px" role="dialog" aria-label="Dismissed suggestions">
+											<ul class="rows" style="padding:0 6px">
+												<li><span class="grow" style="font-size:13px"><b style="font-weight:600">Godzilla</b> 1954<br /><span class="muted xs">Not this film</span></span><button class="btn xs outline" data-toast="Back in Complete your shelf after the next look.">Undo</button></li>
+												<li><span class="grow" style="font-size:13px"><b style="font-weight:600">Christopher Nolan</b><br /><span class="muted xs">Whole director muted</span></span><button class="btn xs outline" data-toast="Nolan's films can be suggested again.">Undo</button></li>
+											</ul>
+										</div>
+									</span>
+								</div>
+								<div class="findings" id="findings"></div>
+							</section>
+							<!-- Nothing visible, something to undo: one quiet line keeps the anchor and the Undo. -->
+							<section class="sec pop-only gaps-dismissed" id="complete-quiet" aria-label="Complete your shelf">
+								<p class="quiet-line" style="position:relative"><i data-i="check"></i><span id="complete-dismissed" tabindex="-1">Complete your shelf: nothing missing</span><span aria-hidden="true">·</span><span>2 dismissed</span><span aria-hidden="true">·</span><button data-pop="undo-pop2" aria-expanded="false">Undo</button>
+									<span class="popover raised" id="undo-pop2" hidden style="left:0;top:34px" role="dialog" aria-label="Dismissed suggestions">
+										<span class="rows" style="display:block;padding:0 6px">
+											<span class="row" style="padding:10px 0"><span class="grow" style="font-size:13px;color:var(--fg)"><b style="font-weight:600">Godzilla</b> 1954 · Not this film</span><button class="btn xs outline">Undo</button></span>
+											<span class="row" style="padding:10px 0;border-top:1px solid var(--line)"><span class="grow" style="font-size:13px;color:var(--fg)"><b style="font-weight:600">Christopher Nolan</b> · director muted</span><button class="btn xs outline">Undo</button></span>
+										</span>
+									</span>
+								</p>
+							</section>
+
+							<!-- ====================================================== Trending -->
+							<section class="sec" aria-labelledby="tr-h">
+								<div class="sec-head">
+									<h2 id="tr-h" style="margin-right:auto">Trending</h2>
+									<div class="tabs sm" role="tablist" aria-label="Kind"><button role="tab" aria-selected="true">All</button><button role="tab" aria-selected="false">Films</button><button role="tab" aria-selected="false">Shows</button></div>
+									<div class="tabs sm" role="tablist" aria-label="Span"><button role="tab" aria-selected="false">Today</button><button role="tab" aria-selected="true">This week</button></div>
+								</div>
+								<div class="wall" id="trending"></div>
+							</section>
+						</div>
+					</div>
+				</main>
+				<nav class="bnav" data-bottomnav></nav>
+			</div>
+		</div>
+		<div class="layer"><div class="overlay"></div></div>
+	</div>
+
+	<section class="notes surface-card">
+		<h2>Discover — what to look at</h2>
+		<ol>
+			<li><b>One page, one route.</b> <code>/trends</code> and <code>/search</code> redirect here keeping query and hash; a search (<code>?q=</code> / <code>?title=</code>) replaces the page body and wins over <code>#complete</code> (toggle <em>Search</em>).</li>
+			<li><b>Spotlight</b> is the first <em>live-eligible</em> pick in a <code>.feature</code> card: a projector-lit wide card in Marquee, a ruled newspaper lead with a pull quote in Paper. #2–#4 sit in the right rail, #5–#8 in a row below; at ≤1099px it becomes a 2-up grid, at 390 a single column.</li>
+			<li><b>Complete your shelf</b> is deliberately smaller (17px heading, muted count): owned mini-posters fan out, the missing one is dashed and desaturated. <em>Not interested</em> offers film vs whole collection/director scope.</li>
+			<li>Toggle <b>Shelf gaps → Dismissed only</b>: the section collapses to one quiet line that still carries the <code>#complete</code> anchor and the Undo popover. <b>None</b>: nothing renders.</li>
+			<li>Toggle <b>Arrive → From Curator</b> with gaps not open: a transient hint maps every old Curator kind to its new home (never a permanent menu).</li>
+		</ol>
+	</section>
+</div>
+
+<script>
+	document.querySelector(".spot-art").innerHTML = R.art("brutalist", 1);
+	document.getElementById("spot-poster").innerHTML = R.art("brutalist", 3, "The Brutalist");
+	const SUG = [
+		["Conclave", 2024, "Film", "conclave", "A sealed-room thriller with the procedural grip of Anatomy of a Fall."],
+		["Pantheon", 2022, "Show", "pantheon", "Animated hard sci-fi for someone who finished Severance twice."],
+		["Fallen Leaves", 2023, "Film", "leaves", "Kaurismäki's deadpan romance; a quieter companion to Perfect Days."],
+		["Silo", 2023, "Show", "silo", "Mystery-box world building in the vein of Severance, ten tight episodes."],
+		["Nosferatu", 2024, "Film", "nosferatu", "Gothic and handmade — your Eggers ratings are all 4+."],
+		["Wicked", 2024, "Film", "wicked", "Mia rewatched three musicals this autumn; this is the big one."],
+		["Fallout", 2024, "Show", "fallout", "Dry, violent and funny — the tone of Slow Horses, after the bombs."],
+	];
+	const sug = ([n, y, k, a, r], i) => `<div class="${i < 3 ? "rail" : "below"}"><article class="sug surface-card">
+		<button class="thumb" style="width:${i < 3 ? 56 : 72}px" aria-label="${n}">${R.art(a)}</button>
+		<div class="sx"><p class="nm">${n}</p><p class="mt">${y} · ${k}</p><p class="rs ${i < 3 ? "clamp2" : "clamp3"}">${r}</p>
+		<button class="btn xs ghost quiet" data-toast="Chat opened with an ID-only prompt for this suggestion."><i data-i="ask"></i>Ask</button></div>
+	</article></div>`;
+	document.getElementById("fy").insertAdjacentHTML("beforeend", SUG.map(sug).join(""));
+
+	const FIND = [
+		{ title: "Before Midnight", year: 2013, owned: ["sunrise", "sunset"], miss: "midnight", fact: "Completes the Before Collection · you own 2 of 3", why: "The last chapter of a trilogy you already keep: nine years on, the same two people, one long Greek afternoon.", scope: "collection" },
+		{ title: "Monster", year: 2023, owned: ["shoplifters", "broker"], miss: "monster", fact: "By Hirokazu Kore-eda · you own 3 of his films", why: "Kore-eda's most structurally daring film — one story told three times, each telling changing the last.", scope: "director" },
+		{ title: "Dune", year: 2021, owned: ["dune"], miss: "arrival", fact: "Completes the Dune Collection · you own Part Two", why: "You have Part Two filed in 4K; Part One sets up every relationship it pays off.", scope: "collection" },
+	];
+	document.getElementById("findings").innerHTML = FIND.map((f, i) => `
+		<article class="finding surface-card" aria-labelledby="f-${i}">
+			<div class="stack" aria-hidden="true">${f.owned.map((o) => R.thumb(o, undefined, 44)).join("")}<span class="thumb miss" style="width:62px">${R.art(f.miss)}<span class="plus">${R.icon("plus", "lg")}</span></span></div>
+			<div style="min-width:0">
+				<h3 class="ttl" id="f-${i}">${f.title} <span class="muted" style="font-family:var(--ui-font);font-size:13px;font-weight:400;letter-spacing:0">${f.year}</span></h3>
+				<p class="fact">${f.fact}</p>
+				<p class="why clamp3">${f.why}</p>
+				<div class="f-acts">
+					<a class="btn sm outline" href="#">${R.icon("search")}Find releases</a>
+					<button class="btn sm ghost" data-toast="Chat opened with: “Tell me about curator finding ${["collection_gap:tmdb:53714", "maker_gap:tmdb:1050035", "collection_gap:tmdb:438631"][i]}.”">${R.icon("ask")}Ask</button>
+					<span style="position:relative">
+						<button class="btn sm ghost quiet" data-pop="ni-${i}" aria-expanded="false" aria-haspopup="menu">Not interested${R.icon("chevronDown", "xs")}</button>
+						<div class="popover raised" id="ni-${i}" hidden role="menu" style="left:0;top:36px">
+							<button class="menu-item" role="menuitem" data-toast="Dismissed. Undo from “1 dismissed”." data-toast-action="Undo">Not this film</button>
+							<button class="menu-item" role="menuitem" data-toast="Muted the whole ${f.scope}." data-toast-action="Undo">Not this ${f.scope === "director" ? "director" : "collection"}</button>
+						</div>
+					</span>
+				</div>
+			</div>
+		</article>`).join("");
+
+	const TREND = [["Wicked", 2024, "wicked"], ["Conclave", 2024, "conclave"], ["Dandadan", 2024, "dandadan", "anime"], ["Nosferatu", 2024, "nosferatu"], ["Silo", 2023, "silo", "show"], ["The Brutalist", 2024, "brutalist"], ["Fallout", 2024, "fallout", "show"], ["Shōgun", 2024, "shogun", "show"], ["Pantheon", 2022, "pantheon", "show"], ["Dune: Part Two", 2024, "dune"], ["Godzilla Minus One", 2023, "godzilla"], ["Aftersun", 2022, "aftersun"]];
+	document.getElementById("trending").innerHTML = TREND.map(([name, year, art, kind]) => R.poster({ name, year, art, kind, foot: "", href: "#" })).join("");
+	document.getElementById("results").innerHTML = [["Dune: Part Two", 2024, "dune"], ["Dune", 2021, "arrival"], ["Dune", 1984, "madmax"], ["Frank Herbert's Dune", 2000, "sicario", "show"], ["Dune: Prophecy", 2024, "shogun", "show"], ["Jodorowsky's Dune", 2013, "incendies"]].map(([name, year, art, kind]) => R.poster({ name, year, art, kind, foot: "", href: "#" })).join("");
+</script>
+</body>
+</html>

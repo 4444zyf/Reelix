@@ -3,7 +3,7 @@
 Date: 2026-12-07
 Status: agreed on 2026-12-08 (every question answered with its recommendation); built on 2026-12-08, see §Implementation status.
 
-Related: design §5.7 (follows), §5.8 and §9 (removing, the trash), §5.9 (nightly); [trends.md](trends.md) §2 (suggestions); [title-page.md](title-page.md); [library-register.md](library-register.md); [weekly-programme.md](weekly-programme.md) §3.4.
+Related: design §5.7 (follows), §5.8 and §9 (removing, the trash), §5.9 (nightly); [trends.md](trends.md) §2 (suggestions); [title-page.md](title-page.md); [library-register.md](library-register.md); [weekly-programme.md](weekly-programme.md) §3.4 (superseded); [ui-rearchitecture.md](ui-rearchitecture.md) §2.2, §4 (where findings surface since 2026-12-26).
 
 ## 1. What it is
 
@@ -20,7 +20,7 @@ Code works out every finding. One model call a week chooses which few are worth 
 
 - **Web:** a **Collection** tab in the Library (§5). At most five new findings a week, each a card: the facts, one sentence of commentary, and its buttons. No Inbox item, no notification, no count in the navigation.
 - **Chat and Telegram:** nothing arrives by itself. The owner can ask ("anything missing from my collection?", "what could I delete?") and the agent answers from the same findings (`collection_findings`).
-- **The weekly programme**, when both are built, carries one line (§7.1).
+- ~~**The weekly programme**, when both are built, carries one line (§7.1).~~ Retired with the programme on 2026-12-26 ([ui-rearchitecture.md](ui-rearchitecture.md) §7).
 
 ## 2. What exists today
 
@@ -190,6 +190,8 @@ The first look happens when the owner first opens the tab and presses **Look now
 
 ## 5. The screen
 
+> **Superseded on 2026-12-26** ([ui-rearchitecture.md](ui-rearchitecture.md) §2.2, [ui-redesign-opus.md](ui-redesign-opus.md) §4–§5). There is no Curator tab any more: `/library?tab=collection` and `?tab=curator` redirect to `/discover#complete`. Each finding kind surfaces where its intent is — `collection_gap` / `maker_gap` in Discover → *Complete your shelf*; `season_gap` in Following → *Missing seasons* and the title page's banner; `user_collection_gap` in the collection's progress line and the Collections card; `cull` only as a dismissible Library hint, the title page's banner, the nightly low-space card and the lazy cleanup sheet. Every dismissed, kept or muted finding is recoverable in Settings → Library → **Maintenance**, which also holds the manual *Check shelf & space now*. The text below describes the original tab.
+
 **Library → Collection**, the sixth tab (`/library?tab=collection`), beside Following. Described here; mock-ups come from Stitch after this is agreed.
 
 - **Top line:** "3 new this week · looked on 6 December · next look on 13 December". **Look now** only when a look is due. When culls are impossible: "No media server: Reelix cannot tell what was watched".
@@ -225,7 +227,9 @@ The first look happens when the owner first opens the tab and presses **Look now
 - A season that any follow on the title covers (active or paused; a whole-show follow covers every season) gives **no** `season_gap`. The follow already wants those episodes, and a paused follow is the owner's own decision.
 - A season still airing gives no gap. On a show with no follow, the card's button is **Follow**, which opens the chat as "Follow a show" does; the curator creates no follow.
 
-### 7.1 The line in the weekly programme
+### 7.1 The line in the weekly programme (retired)
+
+Retired with the weekly programme on 2026-12-26; new findings are no longer counted anywhere. Kept for the record:
 
 The same rule is written in [weekly-programme.md](weekly-programme.md) §3.4.
 

@@ -161,7 +161,7 @@
 			"translation_sweep": "Vérifier les traductions de sous-titres",
 			"follow_tick": "Vérifier les séries suivies",
 			"follow_refresh": "Actualiser les épisodes des séries suivies",
-			"programme": "Programme de la semaine",
+			"programme": "Programme de la semaine (retiré)",
 			"curator": "Curation de la bibliothèque",
 			"collections-catchup": "Organiser les collections en attente"
 		}
@@ -221,6 +221,37 @@
 			"today": "Aujourd’hui",
 			"yesterday": "Hier",
 			"earlier": "Plus tôt"
+		},
+		"trash": {
+			"eyebrow": "Chaque nuit · {{time}} · se met à jour à chaque restauration",
+			"lead": "Restaurez ceux que vous voulez garder ; les autres seront supprimés pour de bon à échéance. {{size}} au total.",
+			"showing": "Les {{shown}} qui expirent en premier ·",
+			"morePrompt": "Liste les fichiers retirés qui expirent d’ici 7 jours.",
+			"reviewPrompt": "Examine avec moi les fichiers retirés qui expirent d’ici 7 jours.",
+			"reviewInChat": "Examiner dans le chat",
+			"title_one": "{{count}} fichier retiré quitte la corbeille d’ici 7 jours",
+			"title_many": "{{count}} de fichiers retirés quittent la corbeille d’ici 7 jours",
+			"title_other": "{{count}} fichiers retirés quittent la corbeille d’ici 7 jours",
+			"restoreAll_one": "Tout restaurer ({{count}})",
+			"restoreAll_many": "Tout restaurer ({{count}})",
+			"restoreAll_other": "Tout restaurer ({{count}})",
+			"more_one": "+{{count}} de plus dans le chat",
+			"more_many": "+{{count}} de plus dans le chat",
+			"more_other": "+{{count}} de plus dans le chat"
+		},
+		"cleanup": {
+			"lowSpace": "L’espace manque :",
+			"lowSpaceUnknown": "L’espace manque",
+			"data": "≈ {{size}} si les données sont supprimées",
+			"entry": "{{size}} plus tard (entrée seule, après la corbeille)",
+			"review": "Examiner le nettoyage",
+			"never": "Rien n’est supprimé sans vous.",
+			"films_one": "{{count}} film pas lu depuis plus de 2 ans",
+			"films_many": "{{count}} de films pas lus depuis plus de 2 ans",
+			"films_other": "{{count}} films pas lus depuis plus de 2 ans",
+			"unknown_one": "{{count}} taille inconnue",
+			"unknown_many": "{{count}} de tailles inconnues",
+			"unknown_other": "{{count}} tailles inconnues"
 		}
 	},
 	"browser": {

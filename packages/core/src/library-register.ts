@@ -291,6 +291,7 @@ export function registerFolder(app: Reelix, titleId: string, folder: string, fil
 		app.db.exec("ROLLBACK");
 		throw e;
 	}
+	app.emit({ type: "library" });
 	if (arrived) emitLibraryArrival(app, titleId);
 	if (hasAnyCollectionItem(app, titleId)) app.emit({ type: "collections" });
 }

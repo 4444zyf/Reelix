@@ -700,6 +700,23 @@ const MIGRATIONS: string[] = [
 		last_enqueued_at TEXT NOT NULL
 	);
 	`,
+	// 27: preserve filing and restoration metadata, and retire the weekly programme.
+	`
+	ALTER TABLE files ADD COLUMN filed_at TEXT;
+	UPDATE files SET filed_at = COALESCE((SELECT d.filed_at FROM downloads d WHERE d.hash = files.download_hash), created_at)
+		WHERE download_hash IS NOT NULL OR source IS NOT NULL;
+	ALTER TABLE removed ADD COLUMN download_hash TEXT;
+	ALTER TABLE removed ADD COLUMN version_label TEXT;
+	ALTER TABLE removed ADD COLUMN episodes_json TEXT;
+	ALTER TABLE removed ADD COLUMN is_disc INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE removed ADD COLUMN original_created_at TEXT;
+	ALTER TABLE removed ADD COLUMN original_filed_at TEXT;
+	UPDATE job_runs SET state = 'interrupted', summary = 'Weekly programme was removed.'
+		WHERE kind = 'programme' AND state IN ('queued', 'running', 'waiting');
+	DELETE FROM jobs WHERE id = 'programme';
+	DROP INDEX IF EXISTS inbox_programme;
+	DROP TABLE IF EXISTS programmes;
+	`,
 ];
 
 export function openDb(path: string): Db {

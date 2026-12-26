@@ -284,16 +284,22 @@
 		"matches_other": "按今天的情况，它会允许 {{count}} 个种子，共 {{size}}。",
 		"noMatches": "按今天的情况，下载器中没有它会允许的种子。"
 	},
-	"programme": {
-		"plainHeadline": "节目单：{{date}} 这一周",
-		"quiet": "平静的一周",
-		"digest": {
-			"arrived_other": "新到：{{count}} 部",
-			"airs": "{{day}}：{{name}} {{episode}}",
-			"pick": "为你挑选：{{name}}",
-			"leaving_other": "{{date}} 起离开回收站：{{count}} 个文件，约 {{size}}",
-			"trackers_other": "站点账号：{{count}} 个需要你处理",
-			"collection_other": "收藏：{{count}} 条新发现"
+	"trashExpiring": {
+		"title": "回收站内容即将到期",
+		"body": "接下来七天内有 {{count}} 项已移除内容将到期。请打开收件箱查看或恢复。"
+	},
+	"libraryRemove": {
+		"title": "批准移除 {{name}}（{{id}}）？",
+		"cullTitle": "批准清理 {{name}}（{{id}}）？",
+		"season": "第 {{season}} 季，集数：{{episodes}}。",
+		"allEpisodes": "所有选中的集",
+		"selection": "媒体库条目：{{files}} 项。测得大小：{{size}}。",
+		"downloads": "涉及 {{count}} 个种子，已知下载大小为 {{size}}。",
+		"unknownSize": "部分大小未知。",
+		"level": {
+			"entry": "移除选中的媒体库条目。仅剩一份的文件进入回收站。",
+			"torrent": "移除选中的媒体库条目及其种子。下载数据保留在磁盘上。",
+			"data": "移除选中的媒体库条目及其种子，并删除下载数据。"
 		}
 	},
 	"watch": {
@@ -598,7 +604,14 @@
 		"watch_ask": "根据你正在看的内容作答",
 		"watch_recap": "回顾前情",
 		"collection_findings": "查看收藏情况",
-		"programme_show": "打开每周节目单",
+		"library_storage": "测量媒体库储存用量",
+		"library_removed": "查看已移除的条目",
+		"library_restore": "恢复媒体库条目",
+		"collection_dismiss": "忽略一项收藏建议",
+		"collection_restore": "恢复一项收藏建议",
+		"collection_cull_check": "核实清理建议",
+		"collection_check": "检查媒体库和可用空间",
+		"collections_organize": "整理收藏",
 		"film_night_plan": "筹划电影之夜",
 		"film_night_propose": "为电影之夜选片",
 		"film_night_show": "查看电影之夜",
@@ -611,7 +624,7 @@
 		"standing_draft": "起草长期授权",
 		"standing_list": "查看长期授权",
 		"library_list": "查看媒体库",
-		"library_remove": "从媒体库移除《{{name}}》",
+		"library_remove": "请求批准移除《{{name}}》",
 		"follow_add": "追更《{{name}}》",
 		"follow_list": "查看追更的剧集",
 		"follow_check": "检查追更剧集的新集",

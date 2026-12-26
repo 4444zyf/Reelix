@@ -329,6 +329,139 @@ html {
 .typing-dot {
   animation: reelix-blink 1.2s infinite;
 }
+/* The phone's More dot while transfers run and nothing needs the owner (docs/ui-redesign-opus.md §3.2). */
+@keyframes reelix-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+/* ---------------------------------------------------------------- UI rearchitecture (docs/ui-redesign-opus.md §2.5)
+ * Existing tokens only, plus color-mix(). Paper rules use :is([data-theme="paper"], [data-base="paper"]) so installed
+ * themes built on Paper inherit them. Outside the layers on purpose: these theme rules must win over the utilities on
+ * the same element (a Paper banner drops the rounded-lg it carries in Marquee). */
+/* Sidebar: Marquee's active row is the badge's amber, so its count badge inverts; Paper's row is transparent with a
+ * left rule, and its badge keeps its fill (inverting it would make it vanish). */
+.nav-count-active {
+  background: var(--bg);
+  color: var(--fg);
+}
+:is([data-theme="paper"], [data-base="paper"]) .nav-count-active {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+:is([data-theme="paper"], [data-base="paper"]) .nav-row[aria-current="page"] {
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+/* Poster badge slot: vermilion on Paper's near-black scrim fails contrast, so the follow glyph is lightened. */
+:is([data-theme="paper"], [data-base="paper"]) .poster-slot {
+  border-radius: 2px;
+}
+:is([data-theme="paper"], [data-base="paper"]) .poster-follow {
+  color: color-mix(in srgb, var(--primary) 40%, white);
+}
+/* A wishlist item in a collection: dimmed, with a dashed frame. */
+.collection-missing > a > div:first-child {
+  outline: 1.5px dashed var(--input);
+  outline-offset: -1.5px;
+}
+
+/* The Library's cleanup hint. */
+:is([data-theme="paper"], [data-base="paper"]) .hint-strip {
+  background: transparent;
+  border-width: 1px 0;
+  border-radius: 0;
+  padding-left: 2px;
+}
+
+/* Tone recipe: one formula for every tinted surface; the 3px left rule carries the meaning with the icon and words. */
+.context-banner {
+  --tone: var(--muted-fg);
+  background: color-mix(in srgb, var(--tone) 7%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, var(--card-border));
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+.context-banner[data-tone="warning"] { --tone: var(--warning); }
+.context-banner[data-tone="info"] { --tone: var(--info); }
+.context-banner[data-tone="primary"] { --tone: var(--primary); }
+.context-banner[data-tone="muted"] { --tone: var(--muted-fg); }
+:is([data-theme="paper"], [data-base="paper"]) .context-banner {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--tone) 5%, transparent);
+  border-width: 0 0 1px;
+}
+
+/* Folded sections and finding cards: rules only on Paper. */
+:is([data-theme="paper"], [data-base="paper"]) .fold-section {
+  background: transparent;
+  box-shadow: none;
+  border-width: 1px 0;
+  border-radius: 0;
+}
+:is([data-theme="paper"], [data-base="paper"]) .finding-card,
+:is([data-theme="paper"], [data-base="paper"]) .suggestion-card {
+  background: transparent;
+  box-shadow: none;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+.finding-why {
+  font-family: var(--prose-font);
+}
+:is([data-theme="paper"], [data-base="paper"]) .finding-why {
+  font-style: italic;
+  font-size: 15px;
+}
+
+/* Discover's Spotlight: Marquee washes the art with the card's colour; Paper sets a ruled lead with a pull quote and
+ * only the one real poster (no wash, no framed placeholder). */
+.spotlight-wash {
+  background:
+    linear-gradient(90deg, var(--card) 0%, color-mix(in srgb, var(--card) 88%, transparent) 30%, color-mix(in srgb, var(--card) 35%, transparent) 70%, transparent),
+    linear-gradient(to top, var(--card), transparent 40%);
+}
+.spotlight-quote {
+  font-family: var(--prose-font);
+  font-size: var(--prose-size);
+  line-height: 1.55;
+}
+:is([data-theme="paper"], [data-base="paper"]) .spotlight-art,
+:is([data-theme="paper"], [data-base="paper"]) .spotlight-wash {
+  display: none;
+}
+:is([data-theme="paper"], [data-base="paper"]) .spotlight-quote {
+  font-style: italic;
+  font-size: 19px;
+  line-height: 1.45;
+}
+:is([data-theme="paper"], [data-base="paper"]) .spotlight-quote::before {
+  content: var(--user-quote-open);
+  color: var(--primary);
+}
+:is([data-theme="paper"], [data-base="paper"]) .spotlight-quote::after {
+  content: var(--user-quote-close);
+  color: var(--primary);
+}
+:is([data-theme="paper"], [data-base="paper"]) .section-ruled {
+  border-top: 2px solid var(--fg);
+  padding-top: 10px;
+}
+
+/* Collection progress: titles not out yet (or not flagged) as a hatched segment. */
+.progress-hatch {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-fg) 50%, transparent) 0 3px, transparent 3px 6px);
+}
+
+:is([data-theme="paper"], [data-base="paper"]) .responsive-dialog {
+  border-radius: 6px 6px 0 0;
+}
+@media (min-width: 768px) {
+  :is([data-theme="paper"], [data-base="paper"]) .responsive-dialog {
+    border-radius: 6px;
+  }
+}
 
 /* Owners who ask for less motion get none: no shrinking header, sliding sidebar, pulses or typing dots. */
 @media (prefers-reduced-motion: reduce) {

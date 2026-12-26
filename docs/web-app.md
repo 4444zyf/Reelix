@@ -5,7 +5,7 @@ Status: asked for by the owner on 2026-11-18 ("implement the web app, use the na
 
 ## Film Night
 
-Start a plan from Trends or ask in chat. Review the three films in the chat card, open voting, and copy one invitation per guest. The card and Inbox notices link to `/film-night/<id>` for ballots, download progress and the Activity record. Guests vote on a separate page with its own language picker.
+Start a plan from Discover (*Plan film night*) or ask in chat. Review the three films in the chat card, open voting, and copy one invitation per guest. The card and Inbox notices link to `/film-night/<id>` for ballots, download progress and the Activity record. Guests vote on a separate page with its own language picker.
 
 See [Film Night](film-night.md).
 
@@ -15,11 +15,11 @@ Reelix's existing web UI, installable on a phone or computer (on iOS: Share → 
 
 ## What needs a notification
 
-One rule for every notifier, applied by Reelix's dispatcher (`docs/plugins.md` §7.3): anything that needs the owner (questions, plans, verification, urgent notices, a morning summary with a problem or something waiting) and the weekly programme. Routine notices and quiet morning summaries stay in the Inbox ([weekly-programme.md](weekly-programme.md) §5). The `telegram` and `push` plugins are independent; either, both or neither can be on.
+One rule for every notifier, applied by Reelix's dispatcher (`docs/plugins.md` §7.3): anything that needs the owner (questions, plans, verification, urgent notices, a morning summary with a problem or something waiting) Routine notices and quiet morning summaries stay in the Inbox ([weekly-programme.md](weekly-programme.md) §5; the weekly programme itself was retired on 2026-12-26). The `telegram` and `push` plugins are independent; either, both or neither can be on.
 
 A tracker strategy plan ([tracker-strategy.md](tracker-strategy.md) §7.1) is a card in the Inbox with one tick per torrent (name, size, free until, required hours, the model's reason), the goal, the expected gain marked as an estimate and the space of the budget; **Approve (n)** runs `strategy.decide` from the web app, which is the only place it can be decided: Telegram and chat cannot, and the card has no answer buttons. A release plan is the same card with **Remove (n)**.
 
-A notification shows the Inbox item's title and a short body. Tapping it opens that item in the Inbox, where it is answered; the weekly programme's opens its page, `/programme/<id>`. iOS web notifications have no answer buttons and no pictures, so Telegram remains the way to answer without opening anything.
+A notification shows the Inbox item's title and a short body. Tapping it opens that item in the Inbox, where it is answered. Old weekly-programme notifications open `/programme/<id>`, which now redirects to the Library. iOS web notifications have no answer buttons and no pictures, so Telegram remains the way to answer without opening anything.
 
 Every picture Reelix shows the owner (a QR code, a screenshot, a captcha, in the Inbox or in chat) has a **Save image** button. Where the browser can share files (iOS, Android) it opens the share sheet, whose *Save Image* puts it in Photos; elsewhere it downloads the file. This is how a QR code shown on the phone is scanned with that same phone: an app that scans from the photo album, or the Photos app itself, reads it from there.
 
@@ -117,3 +117,14 @@ Not verified:
 - **On a real iPhone**: installing, the permission prompt, delivery through Apple, and the badge. This needs HTTPS. Apple was only reached with a made-up device address, which it refused (`BadWebPushToken`), so its acceptance of a real subscription is unproven.
 - Subscribing in the test Chromium fails because it has no Google push keys, so the Settings flow used a stand-in subscription.
 - Opening Infuse or Swiftfin themselves, and the requests against a real Jellyfin server.
+
+## Navigation and screens (2026-12-26)
+
+See [ui-rearchitecture.md](ui-rearchitecture.md) and [ui-redesign-opus.md](ui-redesign-opus.md).
+
+- **Sidebar** in three labelled groups — Workspace (Chat, Inbox), Media (Library, Following, Discover), System (Downloads, main plugin screens, Activity, Browser, Settings) — plus Plugins. The nav scrolls on short windows so plugins never push Conversations off; collapsed, the group labels become hairlines.
+- **Phone bar:** Chat · Inbox · Library · Discover · More. More holds Following, Downloads (with "n need you · n active"), plugin screens, Activity, Browser, Settings and Sign out. Its dot comes from `/api/status` `downloads: { active, attention }` and plugin badges (no extra polling): solid for something that needs the owner, a hollow breathing ring for active transfers only; the trigger's accessible name says which.
+- **Routes:** `/discover` is canonical; `/trends` and `/search` redirect with their query and hash. `/library?view=shelf|collections&type=…&sort=recent|name|year&q=…` keeps the Library's state in the address; old `?tab=` links are normalized. `/programme` and `/programme/:id` redirect to `/library`.
+- **Invisible intelligence:** no Curator tab, no Programme page, no Storage or Trash page. Intelligence surfaces render nothing when there is nothing to act on; a section with only dismissed items collapses to "N dismissed · Undo". Recovery lives in Settings → Library → **Maintenance** (cleanup suggestions, kept and dismissed items, removed files with Restore, and the manual 7-day look).
+- **Restore** is always per file and bulk, in chunks of 50, and outcomes are counted (restored · already restored · unavailable · conflict · failed) — a partial run is never shown as success.
+- **Chat handoffs** from buttons send a fixed sentence with stable ids only (e.g. "Tell me about suggestion {id}."), never names, reasons or paths.

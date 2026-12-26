@@ -88,7 +88,61 @@ export type TitleShow = {
 	};
 };
 
-export type LibraryList = { titles: (Title & { file_count: number })[]; untracked_folders: string[] };
+/** A newly filed episode of a show, in the last 7 days (docs/ui-rearchitecture.md §5.1). */
+export type RecentEpisode = { season: number; episode: number; filed_at: string };
+/**
+ * `last_filed_at`: when a newly filed playable item last entered the library (a download filed, organise or adopt);
+ * never set by `library.register` or `library.restore`. The 7-day "New" badge reads it and nothing else.
+ */
+export type LibraryTitle = Title & { file_count: number; last_filed_at?: string | null; recent_episodes?: RecentEpisode[] };
+export type LibraryList = { titles: LibraryTitle[]; untracked_folders: string[] };
+
+/** `library.storage` (docs/ui-rearchitecture.md §5.5): an honest snapshot, measured on demand. */
+export type LibraryStorage = {
+	as_of: string;
+	free_bytes?: number;
+	free_scope: "downloads" | "downloader" | "unknown";
+	trash_count: number;
+	trash_bytes: number;
+	trash_unknown_count: number;
+	trash_retention_days: number;
+	restorable_unlinked_count: number;
+	expiring_soon_count: number;
+	expiring_soon_bytes: number;
+	recent_7d_count: number;
+	cull_count: number;
+	cull_data_bytes: number;
+	cull_entry_bytes: number;
+	cull_unknown_count: number;
+};
+
+/** A removed library entry (`library.removed`): expiring trash, or an unlinked hard link whose download still holds it. */
+export type RemovedEntry = {
+	id: number;
+	title_id: string | null;
+	title_name: string | null;
+	dest: string;
+	source?: string | null;
+	trash_path?: string | null;
+	removed_at: string;
+	expires_at: string | null;
+	restored_at?: string | null;
+	version_label?: string | null;
+	is_disc?: number;
+	kind: "trash" | "unlinked";
+	restorable?: boolean;
+	bytes: number | null;
+	days_until_expiry: number | null;
+};
+export type RestoreStatus = "restored" | "already_restored" | "unavailable" | "conflict" | "failed";
+export type RestoreOutcome = { id: number; dest: string; status: RestoreStatus; error?: string };
+export type RestoreResult = { restored: string[]; failed: { dest: string; error: string }[]; outcomes?: RestoreOutcome[] };
+
+/** Structured parts of nightly Inbox items (docs/ui-rearchitecture.md §5.3); never baked display strings. */
+export type TrashExpiringPayload = { ids: number[]; count: number; bytes: number; unknown_count: number };
+export type CleanupPayload = { count: number; data_bytes: number; entry_bytes: number; unknown_count: number; free_bytes?: number };
+export type FollowAiring = { title_id: string; title_name: string; poster_path?: string | null; season: number; episode: number; air_date: string; state: "wanted" | "grabbed" | string };
+export type FollowCalendarResponse = { follows: FollowRow[]; from: string; to: string; timezone: string; upcoming: FollowAiring[] };
 
 export type ParsedRelease = {
 	title?: string;
@@ -219,6 +273,8 @@ export type Status = {
 	devPlugin?: string;
 	/** A speech service is chosen and running: the composer offers the microphone (docs/voice.md). */
 	voice?: boolean;
+	/** Transfers in flight and those that need the owner, for the phone's More dot (docs/ui-rearchitecture.md §3.2). */
+	downloads?: { active: number; attention: number };
 };
 
 export type ChatChannelInfo = { id: string; label: string; active: boolean; linked: boolean; may_approve: boolean; last_error?: string; last_error_at?: string };
@@ -509,7 +565,8 @@ export type AppEvent =
 	| { type: "notice"; level: string; text: string }
 	| { type: "thread"; threadId: string; event: "run_start" | "run_end" | "ask" }
 	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" }
-	| { type: "programme"; id: string }
+	| { type: "library" }
+	| { type: "follows" }
 	| { type: "collection" }
 	| { type: "collections"; id?: string }
 	| { type: "film_night"; id: string; state?: string }
@@ -649,33 +706,6 @@ export type WatchRecap = { title_id: string; name: string; before?: { season: nu
 
 export type WatchAskInput = { question: string; ref?: string; title_id?: string; season?: number; episode?: number; position_s?: number };
 
-/** The weekly programme (docs/weekly-programme.md): facts drawn by code, the model's checked words with title ids in braces. */
-export type ProgrammeFacts = {
-	week: { from: string; to: string };
-	next: { from: string; to: string };
-	quiet: boolean;
-	arrived: { id?: string; name: string; year?: number; kind?: "movie" | "tv"; poster_path?: string; episodes: { season: number; episode: number }[] }[];
-	arrived_more: number;
-	airing: { title_id: string; name: string; season: number; episode: number; air_date: string }[];
-	leaving: { id: number; title_id?: string; name: string; file: string; bytes: number; expires_at: string }[];
-	house: { free?: number; free_change?: number; downloaded: number; trash_bytes: number; waiting: number; trackers?: number; collection?: number };
-	pick?: { id: string; name: string; year?: number; kind: "movie" | "tv"; poster_path?: string; overview?: string; reason: string };
-};
-
-export type Programme = {
-	id: string;
-	number: number;
-	made_at: string;
-	language: string;
-	facts: ProgrammeFacts;
-	prose: { headline?: string; lead?: string; why?: string; names: Record<string, string> } | null;
-	model: string | null;
-	inbox_id: string | null;
-	remade: boolean;
-};
-
-export type ProgrammeListItem = { id: string; number: number; made_at: string; headline: string; quiet: boolean };
-
 /** The collection curator (docs/collection-curator.md): what the shelf lacks and what nobody watches, facts drawn by code. */
 export type CuratorShown = { title_id: string; name: string; year?: number; poster_path?: string | null };
 export type GapFacts = { film: CuratorShown; group: { id: number; name: string }; have: CuratorShown[]; total: number };
@@ -693,9 +723,9 @@ export type Finding =
 	| (FindingBase & { kind: "user_collection_gap"; facts: UserCollectionGapFacts })
 	| (FindingBase & { kind: "cull"; facts: CullFacts });
 /** A dismissal row: a finding the owner said no to, or a wider one (`dismiss:…` keys, `ScopeFacts`). */
-export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; findings: (Finding | (FindingBase & { kind: Finding["kind"]; facts: ScopeFacts }))[] };
+export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; cleanup?: CleanupPayload; findings: (Finding | (FindingBase & { kind: Finding["kind"]; facts: ScopeFacts }))[] };
 
-export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal };
+export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal | "not_shown" };
 
 /** Collections (docs/collections.md): living media memory shared by UI, Chat, Curator, Trends, Film Night and MCP. */
 export type CollectionAttribution = "owner" | "chat" | "auto";

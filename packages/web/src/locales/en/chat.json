@@ -178,7 +178,7 @@
 		"collection": {
 			"open": "Open collection",
 			"fillMissing": "Fill missing",
-			"fillMissingPrompt": "Search and help me fetch the missing titles from collection \"{{name}}\" ({{id}}).",
+			"fillMissingPrompt": "Find the released missing titles in collection {{id}}.",
 			"ownedOf": "{{owned}} / {{total}} in library",
 			"locked": "Locked",
 			"missing": "Missing"

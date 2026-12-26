@@ -328,11 +328,7 @@
 		"dailyUsdHelp": "What background jobs may spend on models in a day, in US dollars. When it is reached they pause and go on the next day; chat is not limited. 0 means unlimited.",
 		"dailyTokensHelp": "How many tokens background jobs may use in a day, counted apart from the dollars: useful with a provider that does not report prices. Type the number without separators, for example 100000. 0 means unlimited.",
 		"badTime": "Type a time as hours and minutes, for example 03:30.",
-		"badTimezone": "This is not a time zone. Use a name such as Europe/Paris or Asia/Shanghai.",
-		"programmeDay": "Weekly programme on",
-		"programmeAt": "Weekly programme at",
-		"programmeOff": "Off",
-		"programmeHelp": "A short page once a week: what arrived, what airs next week, one pick for you, what leaves the trash. It reaches your phone; quiet nightly summaries stay in the Inbox."
+		"badTimezone": "This is not a time zone. Use a name such as Europe/Paris or Asia/Shanghai."
 	},
 	"agent": {
 		"editPrefsPrompt": "Show me my preferences note, then let's change it: "
@@ -1041,5 +1037,53 @@
 			"confirm": "Confirm the card",
 			"confirmed": "Card confirmed"
 		}
+	},
+	"storage": {
+		"title": "Storage",
+		"description": "Measured when you open Overview: free space, restorable trash and cleanup suggestions.",
+		"asOf": "as of {{time}}",
+		"freeUnknown": "Free space unknown",
+		"trash": "Restorable trash",
+		"unlinked": "Unlinked, restorable",
+		"noExpiry": "no expiry",
+		"cleanup": "Cleanup suggestions",
+		"cleanupData": "≈ {{size}} with data",
+		"openMaintenance": "Library maintenance →",
+		"failed": "Couldn't measure storage.",
+		"retry": "Retry",
+		"trashSoon_one": "{{count}} leaves within 7 days",
+		"trashSoon_other": "{{count}} leave within 7 days"
+	},
+	"maintenance": {
+		"sectionTitle": "Maintenance",
+		"sectionDescription": "The quiet place to review and undo what Reelix suggested or removed.",
+		"row": "Cleanup suggestions, kept & dismissed items, removed files",
+		"open": "Open",
+		"title": "Library maintenance",
+		"lastLook": "last look {{date}}",
+		"neverLooked": "No look yet",
+		"nextLook": "next possible {{date}}",
+		"checkNow": "Check shelf & space now",
+		"looking": "Looking…",
+		"notDue": "Looks run at most once every 7 days — available {{date}}.",
+		"noServer": "Unplayed checks are paused until a media server is connected.",
+		"capReached": "Today's spending cap is reached: the AI part of the next look waits until it resets. Gaps and space are still checked.",
+		"tabsLabel": "Maintenance sections",
+		"tabs": {
+			"cleanup": "Cleanup suggestions",
+			"kept": "Kept / Dismissed",
+			"removed": "Removed files"
+		},
+		"groups": {
+			"cull": "Kept",
+			"discover": "Not interested in Discover",
+			"season": "Missing seasons",
+			"user_collection": "Collections muted"
+		},
+		"unmute": "Unmute",
+		"nothingKept": "Nothing kept or dismissed.",
+		"noRemoved": "No removed files.",
+		"footer": "Nothing here runs by itself. Chat can do all of it too.",
+		"close": "Close"
 	}
 }

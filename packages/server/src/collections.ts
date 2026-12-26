@@ -427,6 +427,7 @@ export function registerCollections(
 
 	const removeOp = app.operations.add({
 		name: "collections.organize",
+		tool: "collections_organize",
 		summary: "Run one bounded AI organization pass over the library (strictly additive; respects locks, exclusions, and owner/chat notes)",
 		effect: "write",
 		input: Type.Object({}),

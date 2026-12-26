@@ -1,4 +1,4 @@
-import { type Reelix, ReelixError, type Suggestions, makeSuggestions, overCap, readSuggestions, spentToday, suggestionsStale } from "@reelix/core";
+import { type Reelix, ReelixError, type Suggestions, libraryTitleIds, makeSuggestions, overCap, readSuggestions, spentToday, suggestionsStale, watchHistory } from "@reelix/core";
 import type { ModelRouter } from "./models.ts";
 
 /*
@@ -27,6 +27,13 @@ export function refreshSuggestions(app: Reelix, router: ModelRouter): Promise<Su
 /** The kept list, and whether a new one is being made. Starts one when the kept list is stale. */
 export async function currentSuggestions(app: Reelix, router: ModelRouter, opts: { refresh?: boolean } = {}): Promise<{ suggestions?: Suggestions; working: boolean }> {
 	const kept = readSuggestions(app);
-	if (opts.refresh || (await suggestionsStale(app, kept).catch(() => false))) void refreshSuggestions(app, router).catch(() => {});
-	return { suggestions: kept, working: !!making };
+	const history = kept?.items.length ? watchHistory(app).catch(() => undefined) : undefined;
+	if (opts.refresh || (await suggestionsStale(app, kept, () => history ?? watchHistory(app)).catch(() => false))) {
+		void refreshSuggestions(app, router).catch(() => {});
+	}
+	if (!kept?.items.length) return { suggestions: kept, working: !!making };
+	const watched = new Set((await history)?.titles.filter((t) => t.watched && t.tmdb_id).map((t) => `${t.kind}:${t.tmdb_id}`));
+	const owned = libraryTitleIds(app);
+	const items = kept.items.filter((item) => !owned.has(item.id) && !watched.has(item.id));
+	return { suggestions: { ...kept, items }, working: !!making };
 }

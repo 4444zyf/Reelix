@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Languages, LogOut, Menu, Palette, Settings, User } from "lucide-react";
-import type { ElementType } from "react";
+import { useEffect, useRef, type ElementType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { ThreadList } from "../components/chat/ThreadList";
@@ -11,7 +11,7 @@ import { LanguagePickerItems } from "../components/common/LanguageMenu";
 import { localized, useTheme } from "../lib/theme";
 import { cn } from "../lib/utils";
 import { screenIcon } from "../lib/screen-icons";
-import { NAV } from "./nav";
+import { NAV_GROUPS } from "./nav";
 
 export function useStatus() {
 	return useQuery({ queryKey: ["status"], queryFn: endpoints.status, refetchInterval: 60_000 });
@@ -45,7 +45,7 @@ function NavRow({ href, icon: Icon, label, count, active, collapsed }: { href: s
 			to={href}
 			aria-current={active ? "page" : undefined}
 			className={cn(
-				"relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+				"nav-row relative flex h-9 shrink-0 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
 				active ? "bg-nav-active font-semibold text-nav-active-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
 				collapsed && "justify-center px-2",
 			)}
@@ -53,8 +53,8 @@ function NavRow({ href, icon: Icon, label, count, active, collapsed }: { href: s
 		>
 			<Icon className="h-4 w-4" />
 			{!collapsed && <span className="flex-1 truncate">{label}</span>}
-			{/* On the active row the badge and dot take the row's own colours: Marquee's row is the badge's amber. */}
-			{!collapsed && <CountBadge n={count} className={cn(active && "bg-background text-foreground")} />}
+			{/* On the active row Marquee's badge inverts (the row is the badge's amber); Paper's keeps its fill (global.css, .nav-count-active). */}
+			{!collapsed && <CountBadge n={count} className={cn(active && "nav-count-active")} />}
 			{collapsed && count ? <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 rounded-full", active ? "bg-nav-active-foreground" : "bg-primary")} /> : null}
 		</Link>
 	);
@@ -70,6 +70,11 @@ export function Sidebar({ collapsed, onToggle, current }: { collapsed: boolean; 
 	const theme = useTheme();
 	const { t } = useTranslation(["nav", "appearance"]);
 	const logout = useSignOut();
+	const navRef = useRef<HTMLElement>(null);
+	// The active row stays in view when the nav scrolls on a short window.
+	useEffect(() => {
+		navRef.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+	}, [current]);
 	return (
 		<div className={cn("panel relative flex h-full flex-col border-0 border-r transition-all duration-300", collapsed ? "w-16" : "w-64")}>
 			<div className="flex h-16 shrink-0 items-center justify-between px-4">
@@ -81,25 +86,36 @@ export function Sidebar({ collapsed, onToggle, current }: { collapsed: boolean; 
 				</Button>
 			</div>
 
-			<nav className="grid shrink-0 gap-1 px-2 py-2" aria-label={t("mainNav")}>
-				{NAV.flatMap((item) => {
-					const own = <NavRow key={item.href} href={item.href} icon={item.icon} label={t(`items.${item.key}`)} count={item.badge === "inbox" ? status?.inbox : undefined} active={current === item.href} collapsed={collapsed} />;
-					// Native screens of built-in plugins come after Downloads (docs/plugin-pages.md §1.5).
-					return item.key === "downloads" ? [own, ...main.map((s) => <NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />)] : [own];
-				})}
+			{/* Scrolls on a short window, so plugins' screens never push the conversations off (docs/ui-redesign-opus.md §3.1). */}
+			<nav ref={navRef} className="min-h-24 shrink overflow-y-auto overscroll-contain px-2 py-2 [scrollbar-width:thin]" aria-label={t("mainNav")}>
+				{NAV_GROUPS.map((g, gi) => (
+					<div key={g.key} role="group" aria-labelledby={`nav-g-${g.key}`} className={cn("grid gap-0.5", gi > 0 && (collapsed ? "" : "mt-3"))}>
+						{collapsed && gi > 0 && <div aria-hidden className="mx-3 my-2 h-px bg-line" />}
+						<p id={`nav-g-${g.key}`} className={cn(collapsed ? "sr-only" : "px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80")}>
+							{t(`groups.${g.key}`)}
+						</p>
+						{g.items.flatMap((item) => {
+							const own = <NavRow key={item.href} href={item.href} icon={item.icon} label={t(`items.${item.key}`)} count={item.badge === "inbox" ? status?.inbox : undefined} active={current === item.href} collapsed={collapsed} />;
+							// Native screens of built-in plugins come after Downloads (docs/plugin-pages.md §1.5).
+							return item.key === "downloads" ? [own, ...main.map((s) => <NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />)] : [own];
+						})}
+					</div>
+				))}
+				{others.length > 0 && (
+					<div role="group" aria-labelledby="nav-g-plugins" className={cn("grid gap-0.5", !collapsed && "mt-3")}>
+						{collapsed && <div aria-hidden className="mx-3 my-2 h-px bg-line" />}
+						<p id="nav-g-plugins" className={cn(collapsed ? "sr-only" : "px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80")}>
+							{t("plugins")}
+						</p>
+						{others.map((s) => (
+							<NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />
+						))}
+					</div>
+				)}
 			</nav>
 
-			{others.length > 0 && (
-				<nav className="grid shrink-0 gap-1 border-t border-border px-2 py-2" aria-label={t("plugins")}>
-					{!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("plugins")}</p>}
-					{others.map((s) => (
-						<NavRow key={s.href} href={s.href} icon={s.icon} label={s.title} count={s.badge} active={current === s.href} collapsed={collapsed} />
-					))}
-				</nav>
-			)}
-
 			{!collapsed ? (
-				<div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-border pt-3">
+				<div className="mt-1 flex min-h-0 flex-[1_1_7.5rem] flex-col overflow-hidden border-t border-border pt-3">
 					<p className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("conversations")}</p>
 					<ThreadList className="min-h-0 flex-1" onOpen={(id) => navigate(id ? `/chat/${encodeURIComponent(id)}` : "/chat")} />
 				</div>

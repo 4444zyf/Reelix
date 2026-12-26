@@ -430,7 +430,7 @@ type Notice = {
 
 Today Telegram and Web Push each listen to the Inbox on their own and each decide what to send. They are replaced by one **dispatcher** in core:
 
-- It applies today's rule once: a notice is sent when the owner must act or it is marked urgent; a summary only when it is urgent or the weekly programme ([weekly-programme.md](weekly-programme.md) §5), whose notice is its digest with no reply and the path of its page (§6.3).
+- It applies today's rule once: a notice is sent when the owner must act or it is marked urgent; a summary only when it is urgent ([weekly-programme.md](weekly-programme.md) §5; the weekly programme and its digest notice were retired on 2026-12-26, [ui-rearchitecture.md](ui-rearchitecture.md) §7).
 - It runs the `notify.before` hook, calls every provider, and retries a failed send once after 30 seconds (the retry moves out of `push.ts`).
 - It records each delivery per provider in a table that replaces `inbox.telegram_message_id`.
 - A provider without `can.answers` receives the notice with `answer.kind` "none". `push` turns `urgent` into the Web Push urgency.

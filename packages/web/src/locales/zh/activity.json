@@ -157,7 +157,7 @@
 			"translation_sweep": "检查字幕翻译",
 			"follow_tick": "检查追剧",
 			"follow_refresh": "刷新追剧的剧集列表",
-			"programme": "每周节目单",
+			"programme": "每周节目单（已停用）",
 			"curator": "媒体库整理",
 			"collections-catchup": "整理待归类合集"
 		}
@@ -217,6 +217,27 @@
 			"today": "今天",
 			"yesterday": "昨天",
 			"earlier": "更早"
+		},
+		"trash": {
+			"eyebrow": "每晚 · {{time}} · 随文件恢复自动更新",
+			"lead": "恢复你仍想要的；其余到期后将永久删除。共 {{size}}。",
+			"showing": "显示最早到期的 {{shown}} 个 ·",
+			"morePrompt": "列出 7 天内到期的已移除文件。",
+			"reviewPrompt": "和我一起查看 7 天内到期的已移除文件。",
+			"reviewInChat": "在对话中查看",
+			"title_other": "{{count}} 个已移除的文件将在 7 天内清出回收站",
+			"restoreAll_other": "全部恢复（{{count}}）",
+			"more_other": "另有 {{count}} 个，在对话中查看"
+		},
+		"cleanup": {
+			"lowSpace": "空间不足：",
+			"lowSpaceUnknown": "空间不足",
+			"data": "删除数据约可释放 {{size}}",
+			"entry": "之后释放 {{size}}（仅条目，回收站期满后）",
+			"review": "查看清理建议",
+			"never": "未经你同意，不会删除任何内容。",
+			"films_other": "{{count}} 部电影超过 2 年未播放",
+			"unknown_other": "{{count}} 个大小未知"
 		}
 	},
 	"browser": {

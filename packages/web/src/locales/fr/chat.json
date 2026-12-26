@@ -188,7 +188,7 @@
 		"collection": {
 			"open": "Ouvrir la collection",
 			"fillMissing": "Compléter",
-			"fillMissingPrompt": "Cherche et aide-moi à récupérer les titres manquants de la collection « {{name}} » ({{id}}).",
+			"fillMissingPrompt": "Trouve les titres sortis manquants de la collection {{id}}.",
 			"ownedOf": "{{owned}} / {{total}} dans la bibliothèque",
 			"locked": "Verrouillée",
 			"missing": "Manquant"

@@ -376,7 +376,7 @@ Checked against Jellyfin's documentation and source: the ID tag is honoured on m
    - the language preference: 简体 & English bilingual, then 简体 alone; ASS over SRT **(agreed)**;
    - human over machine translation;
    - whether the subtitle was made for this release (WEB-DL versus Blu-ray, a matching group).
-   
+
    A season pack is preferred, so one download covers the season.
 4. **Fetch**, at a gentle pace, remembering each site's daily limits. If the site asks for verification, follow §8.
 5. **Unpack** with a hardened external unpacker (zip, rar, 7z; old Chinese file-name encodings), with limits on depth, file count and size, and refusal of paths that escape the scratch folder.
@@ -443,7 +443,7 @@ One scheduled job each night:
 2. **By the agent, only if step 1 found something:** look into each problem and either fix it or prepare a question.
 3. **One summary** to the Inbox every night, and one Telegram message if anything needs the owner: what arrived, what was filed, what is waiting, each with a one-tap choice where possible. A quiet summary stays in the Inbox; only one with problems or something waiting (`payload.urgent`) reaches the owner's devices (decided 2026-12-08, [weekly-programme.md](weekly-programme.md) §5). When a second run in the same day finds a problem after a quiet first one, the day's summary becomes the urgent one and is sent once.
 
-Once a week a **programme** adds what the owner may look forward to: what arrived, what airs next week, one pick, what leaves the trash ([weekly-programme.md](weekly-programme.md)). It is sent to the owner's devices once.
+~~Once a week a **programme** adds what the owner may look forward to.~~ Retired on 2026-12-26: its parts live in the Library's Shelf (Recently added, 7-day "New"), Following (Upcoming), Discover (For you Spotlight), the title page and a nightly expiring-trash notice ([ui-rearchitecture.md](ui-rearchitecture.md) §2.1; [weekly-programme.md](weekly-programme.md) is kept as the record).
 
 Also once a week, at 04:30 after the nightly job, the **collection curator** looks at the shelf as a collection: films missing from a series or by a director the owner keeps, missing seasons, and films nobody has played for two years with the space they would free. Code works out every finding; one model call chooses up to five and comments on them; they wait on the Library's Collection tab, never in the Inbox, and nothing is downloaded or removed without the owner ([collection-curator.md](collection-curator.md)).
 
@@ -523,7 +523,7 @@ On desktop the sidebar carries navigation and the thread list, and the chat is o
 
 **The shell (UI audit, 2026-12-02).**
 
-- **Where you are.** The navigation item of the current page is marked, for the eye and for screen readers (`aria-current`), in the sidebar, the bottom bar, its More menu and the thread list. `/search` belongs to Trends. A plugin's page belongs to its own item when the plugin has a screen in the navigation, and to Settings otherwise. The browser tab names the page ("Inbox · Reelix").
+- **Where you are.** The navigation item of the current page is marked, for the eye and for screen readers (`aria-current`), in the sidebar, the bottom bar, its More menu and the thread list. `/trends` and `/search` redirect to Discover and belong to it; `/programme` redirects to the Library. A plugin's page belongs to its own item when the plugin has a screen in the navigation, and to Settings otherwise. The browser tab names the page ("Inbox · Reelix").
 - **The sidebar** remembers in this browser whether it was collapsed; until it is first toggled it starts collapsed on a window narrower than 1100 px.
 - **The dock.** Opening it puts the cursor in its composer; Escape closes it and returns to what was focused before. From 1280 px the page beside it narrows so the dock does not cover it; on a narrower desktop window it lies over the page.
 - **The phone's More menu** ends with **Sign out**, as the sidebar's owner menu does.
@@ -595,7 +595,7 @@ Today this is the `telegram` plugin on the `notifier` and `chat.channel` seams (
 
 Reelix runs a Telegram bot that the owner creates and whose token goes in the secrets file. It does three things:
 
-- **Notices with pictures.** Anything that needs the owner (verification, a plan to approve, a failed download), a morning summary with a problem or something waiting, and the weekly programme ([weekly-programme.md](weekly-programme.md) §6.3). A QR code or a screenshot is sent as an image. Routine progress and a quiet morning summary are not sent.
+- **Notices with pictures.** Anything that needs the owner (verification, a plan to approve, a failed download), a morning summary with a problem or something waiting, (the weekly programme's notice was retired on 2026-12-26). A QR code or a screenshot is sent as an image. Routine progress and a quiet morning summary are not sent.
 - **Answers.** Inbox items arrive with buttons (Approve, Skip, Try another source), and a reply to a notice is taken as its answer, so a verification code can be typed straight back.
 - **Chat.** Any other message goes to one standing thread, "Telegram", which is an ordinary chat thread with the same powers as one in the web UI. It also appears in the web UI's thread list.
 
@@ -925,3 +925,7 @@ Still open, and only possible with the owner's equipment: the pre-flight run and
 - **Session / thread:** one saved conversation with the agent.
 - **Ledger:** Reelix's record of every change it makes, written before the change happens.
 - **Pre-flight:** the check run on the NAS before Reelix is installed.
+
+## Updated 2026-12-26: UI rearchitecture
+
+The navigation, Library, Discover, Following, title page, Inbox, Downloads and Settings were reorganized by intent ([ui-rearchitecture.md](ui-rearchitecture.md), visual spec [ui-redesign-opus.md](ui-redesign-opus.md)): grouped sidebar (Workspace · Media · System), phone bar Chat · Inbox · Library · Discover · More, Library as **Shelf | Collections**, **Discover** replacing Trends and Search, the Curator tab and the weekly programme removed, and every background suggestion surfaced only where it is actionable, with one quiet recovery home in Settings → Library → Maintenance.

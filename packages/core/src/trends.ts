@@ -255,8 +255,8 @@ export function suggestionPrompt(app: Reelix, candidates: TrendItem[], history?:
 	].join("\n");
 	const colText = collectionsTasteText(app);
 	const colSection = colText ? `\n\nTheir collections:\n${markOutside("owner's collections", colText)}` : "";
-	const user = `Their notes:\n${ownerPreferences(app) || "(none yet)"}${colSection}\n\nWatched on their media server, most recent first:\n${historyText(history)}\n\nIn their library or followed:\n${libText}\n\nCandidates (id | name | year | overview):\n${candText}`;
-	return { system, user };
+	const user = `Their notes:\n${ownerPreferences(app) || "(none yet)"}${colSection}\n\nWatched on their media server, most recent first:\n${markOutside("media-server watch history", historyText(history))}\n\nIn their library or followed:\n${markOutside("library and follows", libText)}\n\nCandidates (id | name | year | overview):\n${markOutside("suggestion candidates", candText)}`;
+	return { system, user: app.redact(user) };
 }
 
 /** Keep only picks the model was offered; at most MAX_PICKS, no duplicates. */
@@ -284,11 +284,11 @@ export function readSuggestions(app: Reelix): Suggestions | undefined {
 }
 
 /** Old, made from other notes or titles, or in another language. */
-export async function suggestionsStale(app: Reelix, s: Suggestions | undefined): Promise<boolean> {
+export async function suggestionsStale(app: Reelix, s: Suggestions | undefined, getHistory = () => watchHistory(app)): Promise<boolean> {
 	if (!s) return true;
 	if (s.state === "failed" || s.state === "no_model") return Date.now() - Date.parse(s.made_at) > 10 * 60_000;
 	if (Date.now() - Date.parse(s.made_at) > SUGGESTIONS_MAX_AGE_MS || s.language !== (app.config.language ?? "en")) return true;
-	return s.basis !== suggestionBasis(app, await watchHistory(app));
+	return s.basis !== suggestionBasis(app, await getHistory());
 }
 
 export type Complete = (system: string, user: string) => Promise<{ text: string; model: string }>;

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-theme="marquee">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reelix UI rearchitecture · mock-ups</title>
+<link rel="stylesheet" href="../../../themes/marquee/theme.css" />
+<link rel="stylesheet" href="../../../themes/paper/theme.css" />
+<link rel="stylesheet" href="shared.css" />
+<script src="shared.js"></script>
+<style>
+	body.mock { background-color: var(--bg); background-image: var(--ambient); background-repeat: no-repeat; }
+	.wrapx { max-width: 1180px; margin: 0 auto; padding: 8px 4px 40px; }
+	.hero h1 { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 44px; line-height: 1.05; }
+	.hero h1 b { color: var(--primary); font-weight: inherit; }
+	.hero .lede { margin-top: 12px; max-width: 72ch; color: var(--muted-fg); font-size: 15px; line-height: 1.6; }
+	.hero .lede a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+	.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+	.legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 6px 10px; border-radius: var(--radius-control); border: 1px solid var(--border); color: var(--muted-fg); }
+	.legend b { color: var(--fg); font-weight: 600; }
+	.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-top: 32px; }
+	.tile { display: flex; flex-direction: column; overflow: hidden; transition: transform .2s, box-shadow .2s; }
+	.tile:hover { transform: translateY(-3px); box-shadow: var(--glow); }
+	.tile .pv { position: relative; height: 150px; display: flex; gap: 8px; padding: 16px; overflow: hidden; background: var(--well); border-bottom: 1px solid var(--line); }
+	.tile .pv .thumb { width: 74px; }
+	.tile .pv .lines { flex: 1; display: grid; align-content: start; gap: 8px; padding-top: 4px; }
+	.tile .pv .lines i { display: block; height: 8px; border-radius: 4px; background: var(--muted); }
+	.tile .pv .lines i.p { background: color-mix(in srgb, var(--primary) 55%, transparent); width: 40%; }
+	.tile .bd { padding: 16px 18px 18px; display: grid; gap: 8px; }
+	.tile h2 { font-family: var(--display-font); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 22px; }
+	.tile ul { display: grid; gap: 3px; font-size: 13px; color: var(--muted-fg); list-style: disc; padding-left: 18px; }
+	.tile .deep { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+	.tile .deep a { font-size: 12px; padding: 4px 10px; border-radius: var(--radius-control); border: 1px solid var(--border); color: var(--fg); }
+	.tile .deep a:hover { border-color: var(--primary); color: var(--primary); }
+	.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 36px; }
+	.principles > div { padding: 18px; }
+	.principles h3 { font-family: var(--display-font); font-weight: var(--display-weight); font-size: 18px; margin-bottom: 6px; }
+	.principles p { color: var(--muted-fg); font-size: 13px; line-height: 1.55; }
+</style>
+</head>
+<body class="mock">
+<div class="wrapx">
+	<header class="hero">
+		<p class="eyebrow label" style="color:var(--primary)">Reelix · UI rearchitecture · Dec 2026</p>
+		<h1>Quiet by default,<br />found where you <b>already look</b>.</h1>
+		<p class="lede">Interactive mock-ups for <a href="../../ui-redesign-opus.md">ui-redesign-opus.md</a>, built on the contract in <a href="../../ui-rearchitecture.md">ui-rearchitecture.md</a>. Every colour, face and radius comes straight from <code>themes/marquee</code> and <code>themes/paper</code>. Sample data; buttons that open a sheet, switch a view, restore a file or fold a section work.</p>
+		<div class="legend">
+			<span><b>Theme</b> Marquee · Paper</span>
+			<span><b>State</b> Populated · Quiet / Empty</span>
+			<span><b>Viewport</b> 1360 · Short (1280 × 620) · 390 phone</span>
+			<span><b>Scenario</b> per-page toggles on the right of the bar</span>
+		</div>
+	</header>
+
+	<div class="gallery" id="gallery"></div>
+
+	<div class="principles">
+		<div class="surface-card"><h3>Invisible intelligence</h3><p>No Curator tab, no Programme page, no Trash page. Background findings render only when actionable, in the screen that owns the intent, and vanish to zero height otherwise.</p></div>
+		<div class="surface-card"><h3>Nothing is a dead end</h3><p>Every dismissal has an Undo, every removal a Restore. Quiet sections keep a one-line “N dismissed · Undo”; Settings → Library → Maintenance holds the rest.</p></div>
+		<div class="surface-card"><h3>Two themes, one structure</h3><p>Marquee lights things like a projector (glow, cards, amber). Paper sets them like a newspaper (rules, serif pull quotes, vermilion). Same DOM, tokens decide.</p></div>
+		<div class="surface-card"><h3>Chat gets IDs, not prose</h3><p>Every Ask / Review in chat sends a fixed intent plus stable IDs. Names, reasons and paths reach the agent only through redacted, outside-marked tool reads.</p></div>
+	</div>
+</div>
+<script>
+	const T = [
+		{ href: "library.html", title: "Library", art: ["dune", "severance", "frieren"], items: ["Shelf | Collections, then All · Films · Shows · Anime", "One badge slot: Follow + 7-day New", "Hint strip → lazy CleanupSheet (Hide for now vs Keep)", "Collections cards: “● 2 released missing”"], deep: [["Shelf", "library.html?view=shelf"], ["Collections", "library.html?view=collections"], ["Cleanup sheet at 390", "library.html?viewport=mobile"], ["Loading", "library.html?load=loading"]] },
+		{ href: "discover.html", title: "Discover", art: ["brutalist", "conclave", "pantheon"], items: ["Search + Plan film night", "For you: Spotlight #1 + #2–#8", "Complete your shelf (#complete) with Undo", "Trending wall; ?q= wins over #complete"], deep: [["Open gaps", "discover.html?gaps=open"], ["Dismissed only", "discover.html?gaps=dismissed"], ["From Curator", "discover.html?gaps=none&from=curator"], ["Search", "discover.html?q=dune"]] },
+		{ href: "following.html", title: "Following", art: ["bear", "shogun", "silo"], items: ["Active · Paused · Finished · All", "Upcoming · next 7 days, day-grouped, capped at 5", "Missing seasons, grouped per show, followable-gated", "Strip renders even with no follows"], deep: [["Populated", "following.html?state=populated"], ["No follows + gaps", "following.html?state=quiet&gaps=open"], ["Dismissed only", "following.html?gaps=dismissed"]] },
+		{ href: "detail.html", title: "Title & Collection", art: ["madmax", "expanse", "arrival"], items: ["TitleContextBanners: trash vs unlinked", "Missing season + unplayed space hint", "Per-file and Restore all with honest outcomes", "Progress line with gap jump, one Fill missing, mute chip"], deep: [["Film", "detail.html?screen=title-film"], ["Show", "detail.html?screen=title-show"], ["Empty slot", "detail.html?screen=title-clean"], ["Collection", "detail.html?screen=collection"], ["Muted", "detail.html?screen=collection-muted"]] },
+		{ href: "inbox-settings.html", title: "Inbox · Downloads · Settings", art: ["porco", "fallout", "silo"], items: ["Expiring-trash notice: per-item + Restore all", "Low-space “Review cleanup” card", "Downloads subtitle with free space", "Overview storage + Library → Maintenance"], deep: [["Trash notice", "inbox-settings.html?screen=inbox"], ["Low space", "inbox-settings.html?screen=inbox&space=low"], ["Downloads", "inbox-settings.html?screen=downloads&space=low"], ["Maintenance", "inbox-settings.html?screen=settings&sgroup=library"]] },
+		{ href: "library.html?viewport=short", title: "Shell", art: ["perfect", "pastlives", "aftersun"], items: ["Sidebar: WORKSPACE · MEDIA · SYSTEM (+ Plugins)", "Collapsed icon rail: headers become hairlines", "Short heights: the grouped nav scrolls", "Phone: Chat · Inbox · Library · Discover · More"], deep: [["Short desktop", "library.html?viewport=short"], ["Phone", "inbox-settings.html?screen=downloads&viewport=mobile"], ["Active-only dot", "inbox-settings.html?screen=downloads&viewport=mobile&dl=active"]] },
+	];
+	document.getElementById("gallery").innerHTML = T.map((t) => `
+		<article class="tile surface-card">
+			<a class="pv" href="${t.href}" aria-label="Open ${t.title}">${t.art.map((a) => R.thumb(a, undefined, 74)).join("")}<span class="lines"><i class="p"></i><i></i><i style="width:70%"></i><i style="width:50%"></i></span></a>
+			<div class="bd">
+				<h2><a href="${t.href}">${t.title}</a></h2>
+				<ul>${t.items.map((i) => `<li>${i}</li>`).join("")}</ul>
+				<nav class="deep" aria-label="${t.title} scenarios">${t.deep.map(([l, h]) => `<a href="${h}">${l}</a>`).join("")}</nav>
+			</div>
+		</article>`).join("");
+</script>
+</body>
+</html>

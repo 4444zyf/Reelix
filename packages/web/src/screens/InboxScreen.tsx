@@ -1,8 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, Inbox, KeyRound, MessageSquare, Newspaper, Popcorn, Search, Send, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, HardDrive, Hourglass, Inbox, KeyRound, MessageCircleQuestion, MessageSquare, Newspaper, Popcorn, Search, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { CleanupSheetHost } from "../components/media/CleanupHint";
+import { FreeSpaceText } from "../components/media/FreeSpace";
+import { RestoreList } from "../components/media/RestoreList";
 import { BrowserHandoffCard } from "../components/browser/BrowserHandoffCard";
 import { ProposalCard } from "../components/cards/ProposalCard";
 import { StrategyPlanCard } from "../components/cards/StrategyPlanCard";
@@ -20,8 +23,9 @@ import { Select } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { ApiError, endpoints } from "../lib/api";
 import { useChat } from "../lib/chat";
-import type { InboxItem } from "../lib/types";
-import { cn, fileUrl, timeAgo } from "../lib/utils";
+import { useFreeSpace } from "../lib/library";
+import type { CleanupPayload, InboxItem, TrashExpiringPayload } from "../lib/types";
+import { cn, fileUrl, formatBytes, formatDateTime, timeAgo } from "../lib/utils";
 
 /** Items whose folded original is the question itself; for the others it is the technical detail. */
 const ORIGINAL = new Set(["question", "verification", "plan"]);
@@ -31,7 +35,11 @@ const KINDS = ["question", "plan", "verification", "proposal", "summary", "notic
 
 const ICONS: Record<string, React.ElementType> = { question: MessageSquare, plan: ClipboardList, verification: KeyRound, summary: Newspaper, notice: Bell, proposal: ClipboardCheck };
 
-const needsYou = (it: InboxItem) => it.status === "open" && NEEDS.has(it.kind);
+const needsYou = (it: InboxItem) => {
+	if (it.status !== "open") return false;
+	const trash = (it.payload as { trashExpiring?: { ids?: unknown } } | undefined)?.trashExpiring;
+	return NEEDS.has(it.kind) || (!!trash && Array.isArray(trash.ids) && trash.ids.length > 0);
+};
 /** The first line of an item's text without Markdown marks, for its row. */
 const snippet = (it: InboxItem) =>
 	(it.answer ? "" : (it.summary ?? it.body ?? ""))
@@ -65,6 +73,95 @@ function useWide(): [boolean, (el: HTMLDivElement | null) => void] {
 		observer.current.observe(el);
 	}, []);
 	return [wide, ref];
+}
+
+/** How many expiring files the notice lists before "+N more in chat" (docs/ui-rearchitecture.md §5.3). */
+const TRASH_PREVIEW = 15;
+
+/**
+ * The nightly expiring-trash notice (docs/ui-redesign-opus.md §5.6): details read live by id when it opens, never
+ * baked strings; per-file Restore and Restore all, outcomes counted. The server closes the notice once nothing is left.
+ */
+function TrashExpiringView({ item, data }: { item: InboxItem; data: TrashExpiringPayload }) {
+	const { t } = useTranslation(["activity", "library"]);
+	const { askAbout } = useChat();
+	const open = item.status === "open";
+	const previewIds = data.ids.slice(0, TRASH_PREVIEW);
+	const live = useQuery({
+		queryKey: ["removed", "expiring", previewIds.join(",")],
+		queryFn: () => (previewIds.length ? endpoints.removed({ ids: previewIds, limit: 200 }) : Promise.resolve([])),
+		enabled: open && previewIds.length > 0,
+		staleTime: 30_000,
+		retry: false,
+	});
+	const byId = new Map((live.data ?? []).map((e) => [e.id, e]));
+	const ids = live.data ? [...previewIds].sort((a, b) => (byId.get(a)?.expires_at ?? "~").localeCompare(byId.get(b)?.expires_at ?? "~")) : previewIds;
+	const shown = ids.slice(0, TRASH_PREVIEW);
+	const more = Math.max(0, data.ids.length - shown.length);
+	return (
+		<div className="space-y-4">
+			<p className="text-xs text-muted-foreground">{t("inbox.trash.eyebrow", { time: formatDateTime(item.created_at) })}</p>
+			<p className="md">{t("inbox.trash.lead", { size: formatBytes(data.bytes) })}</p>
+			{open && (
+				<>
+					<RestoreList rows={shown.map((id) => ({ id, entry: byId.get(id) }))} loading={live.isLoading} bulkLabel={t("inbox.trash.restoreAll", { count: shown.length })} />
+					{more > 0 && (
+						<p className="text-xs text-muted-foreground">
+							{t("inbox.trash.showing", { shown: shown.length })}{" "}
+							<button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => askAbout(t("inbox.trash.morePrompt"))}>
+								{t("inbox.trash.more", { count: more })}
+							</button>
+						</p>
+					)}
+				</>
+			)}
+			<Button size="sm" variant="ghost" onClick={() => askAbout(t("inbox.trash.reviewPrompt"))}>
+				<MessageCircleQuestion />
+				{t("inbox.trash.reviewInChat")}
+			</Button>
+		</div>
+	);
+}
+
+/** Under a nightly summary when space is low and cleanup suggestions exist: structured numbers, never model prose. */
+function CleanupCard({ data }: { data: CleanupPayload }) {
+	const { t } = useTranslation(["activity", "library"]);
+	const { askAbout } = useChat();
+	const [open, setOpen] = useState(false);
+	const free = useFreeSpace(data.free_bytes === undefined);
+	const storage = data.free_bytes !== undefined ? { free_bytes: data.free_bytes, free_scope: "downloads" as const } : free.data;
+	const parts = [
+		t("inbox.cleanup.films", { count: data.count }),
+		data.data_bytes > 0 ? t("inbox.cleanup.data", { size: formatBytes(data.data_bytes) }) : "",
+		data.entry_bytes > 0 ? t("inbox.cleanup.entry", { size: formatBytes(data.entry_bytes) }) : "",
+		data.unknown_count > 0 ? t("inbox.cleanup.unknown", { count: data.unknown_count }) : "",
+	].filter(Boolean);
+	return (
+		<section aria-labelledby="inbox-cleanup" className="surface-card space-y-2 rounded-xl p-4">
+			<h3 id="inbox-cleanup" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+				<HardDrive aria-hidden className="size-4 text-warning" />
+				{storage && storage.free_scope !== "unknown" && storage.free_bytes !== undefined ? (
+					<span className="inline-flex flex-wrap items-center gap-1">
+						{t("inbox.cleanup.lowSpace")} <FreeSpaceText storage={storage} />
+					</span>
+				) : (
+					t("inbox.cleanup.lowSpaceUnknown")
+				)}
+			</h3>
+			<p className="text-[13px] text-muted-foreground tabular-nums">{parts.join(" · ")}</p>
+			<div className="flex flex-wrap items-center gap-2 pt-1">
+				<Button size="sm" onClick={() => setOpen(true)}>
+					{t("inbox.cleanup.review")}
+				</Button>
+				<Button size="sm" variant="ghost" onClick={() => askAbout(t("library:cleanup.prompt"))}>
+					<MessageCircleQuestion />
+					{t("library:cleanup.reviewInChat")}
+				</Button>
+				<span className="text-xs text-muted-foreground">{t("inbox.cleanup.never")}</span>
+			</div>
+			<CleanupSheetHost open={open} onOpenChange={setOpen} />
+		</section>
+	);
 }
 
 /** One item, opened: what it asks, its answers and actions, the folded original. */
@@ -112,8 +209,11 @@ function InboxItemView({ item }: { item: InboxItem }) {
 	const pluginProposalId = (item.payload as { pluginProposal?: unknown } | undefined)?.pluginProposal;
 	const pluginProposal = typeof pluginProposalId === "string" ? pluginProposalId : undefined;
 	const tells = item.kind === "notice" || item.kind === "summary";
-	const programmeId = (item.payload as { programme?: unknown } | undefined)?.programme;
-	const programme = typeof programmeId === "string" ? programmeId : undefined;
+	// Structured nightly parts (docs/ui-rearchitecture.md §5.3). A historical weekly programme reads as its summary and body only.
+	const trashExpiring = (item.payload as { trashExpiring?: TrashExpiringPayload } | undefined)?.trashExpiring;
+	const trash = trashExpiring && Array.isArray(trashExpiring.ids) ? trashExpiring : undefined;
+	const cleanupPayload = (item.payload as { cleanup?: CleanupPayload } | undefined)?.cleanup;
+	const cleanup = cleanupPayload && typeof cleanupPayload.count === "number" && cleanupPayload.count > 0 ? cleanupPayload : undefined;
 	const filmNightId = (item.payload as { filmNight?: unknown } | undefined)?.filmNight;
 	const filmNight = typeof filmNightId === "string" ? filmNightId : undefined;
 	const filmNightContinue = filmNight && (item.payload as { filmNightContinue?: unknown }).filmNightContinue === true;
@@ -134,19 +234,12 @@ function InboxItemView({ item }: { item: InboxItem }) {
 					)}
 				</p>
 				<h2 id={`inbox-${item.id}-title`} className="display text-balance text-2xl leading-tight md:text-3xl">
-					{item.title}
+					{trash ? t("inbox.trash.title", { count: trash.count }) : item.title}
 				</h2>
 			</div>
-			{proposal && strategyPlan ? <StrategyPlanCard id={proposal} /> : proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
+			{trash ? <TrashExpiringView item={item} data={trash} /> : proposal && strategyPlan ? <StrategyPlanCard id={proposal} /> : proposal ? <ProposalCard id={proposal} /> : item.summary ? <Markdown text={item.summary} /> : item.body && <Markdown text={item.body} />}
+			{cleanup && <CleanupCard data={cleanup} />}
 			{pluginProposal && <PluginProposalCard id={pluginProposal} open={open} />}
-			{programme && (
-				<Button asChild>
-					<Link to={`/programme/${encodeURIComponent(programme)}`}>
-						<Newspaper />
-						{t("library:programme.open")}
-					</Link>
-				</Button>
-			)}
 			{filmNight && (
 				<Button asChild variant={item.options.length ? "outline" : "default"}>
 					<Link to={`/film-night/${encodeURIComponent(filmNight)}`}>
@@ -203,7 +296,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 			)}
 
 			{/* What to act on stays above; the long original folds below it (#7). */}
-			{!proposal && item.summary && item.body && (
+			{!proposal && !trash && item.summary && item.body && (
 				<details className="rounded-md border border-line">
 					<summary className="min-h-9 select-none px-3 text-xs text-muted-foreground hover:text-foreground">{ORIGINAL.has(item.kind) ? t("inbox.viewOriginal") : t("inbox.technicalDetails")}</summary>
 					<div className="overflow-x-auto border-t border-line px-3 py-2 text-sm">
@@ -239,7 +332,7 @@ function InboxItemView({ item }: { item: InboxItem }) {
 /** One line of the list: open dot, kind, sender, title, first line, age, and the state of a handled one. What waits for the owner is in the "Needs you" group, so its rows say no more. */
 function InboxRow({ item, selected, onSelect }: { item: InboxItem; selected: boolean; onSelect: () => void }) {
 	const { t } = useTranslation("activity");
-	const Icon = ICONS[item.kind] ?? Bell;
+	const Icon = (item.payload as { trashExpiring?: unknown } | undefined)?.trashExpiring ? Hourglass : (ICONS[item.kind] ?? Bell);
 	const open = item.status === "open";
 	const waits = needsYou(item);
 	const ref = useRef<HTMLButtonElement>(null);
