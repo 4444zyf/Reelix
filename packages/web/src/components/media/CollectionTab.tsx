@@ -52,7 +52,11 @@ function FactLine({ f }: { f: Finding }) {
 	const { t } = useTranslation("library");
 	let text: string;
 	if (f.kind === "collection_gap" || f.kind === "maker_gap") text = t(f.kind === "collection_gap" ? "collection.facts.series" : "collection.facts.director", { name: f.facts.group.name, have: f.facts.have.length, total: f.facts.total });
-	else if (f.kind === "season_gap") {
+	else if (f.kind === "user_collection_gap") {
+		const u = f.facts;
+		const also = u.also_in?.length ? t("collection.facts.userCollectionAlso", { names: u.also_in.map((a) => a.name).join(", ") }) : "";
+		text = `${t("collection.facts.userCollection", { name: u.primary.name })}${also}`;
+	} else if (f.kind === "season_gap") {
 		const s = f.facts;
 		text = [
 			s.whole ? t("collection.facts.seasonMissing", { season: s.season }) : t("collection.facts.episodesMissing", { season: s.season, have: s.episodes - s.missing.length, total: s.episodes }),
@@ -85,9 +89,9 @@ function Posters({ f }: { f: Finding }) {
 				</Link>
 			</div>
 		);
-	const s = f.kind === "season_gap" ? f.facts.show : f.facts.film;
+	const s = f.kind === "season_gap" ? f.facts.show : f.kind === "user_collection_gap" ? f.facts.title : f.facts.film;
 	return (
-		<Link to={linkOf(s, f.kind !== "maker_gap")} className={cn("w-16 shrink-0", f.kind === "maker_gap" && "opacity-50 transition-opacity hover:opacity-100")} aria-label={s.name}>
+		<Link to={linkOf(s, f.kind === "season_gap" || f.kind === "cull")} className={cn("w-16 shrink-0", (f.kind === "maker_gap" || f.kind === "user_collection_gap") && "opacity-50 transition-opacity hover:opacity-100")} aria-label={s.name}>
 			<Poster path={s.poster_path} alt={s.name} size="w154" />
 		</Link>
 	);
@@ -98,7 +102,7 @@ function Card({ f, fresh }: { f: Finding; fresh: boolean }) {
 	const { askAbout } = useChat();
 	const qc = useQueryClient();
 	const [remove, setRemove] = useState(false);
-	const subject = f.kind === "season_gap" ? f.facts.show : f.facts.film;
+	const subject = f.kind === "season_gap" ? f.facts.show : f.kind === "user_collection_gap" ? f.facts.title : f.facts.film;
 	const done = () => void qc.invalidateQueries({ queryKey: ["collection"] });
 	const failed = (e: unknown) => toast({ title: t("collection.failed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });
 	const dismiss = useMutation({ mutationFn: (scope: boolean) => endpoints.dismissFinding(f.key, scope), onSuccess: done, onError: failed });
@@ -113,7 +117,7 @@ function Card({ f, fresh }: { f: Finding; fresh: boolean }) {
 		},
 		onError: failed,
 	});
-	const wider = f.kind === "collection_gap" ? "noMoreSeries" : f.kind === "maker_gap" ? "noMoreDirector" : f.kind === "season_gap" ? "notThisShow" : undefined;
+	const wider = f.kind === "collection_gap" ? "noMoreSeries" : f.kind === "maker_gap" ? "noMoreDirector" : f.kind === "season_gap" ? "notThisShow" : f.kind === "user_collection_gap" ? "noMoreUserCollection" : undefined;
 	const ask = (
 		<Button size="sm" variant="ghost" onClick={() => askAbout(t("collection.askPrompt", { key: f.key, name: subject.name }))}>
 			<MessageSquarePlus />
@@ -212,7 +216,7 @@ function Dismissed({ rows }: { rows: Row[] }) {
 			return t(`collection.scopes.${s.scope}`, { name: s.name });
 		}
 		const f = r as Finding;
-		const s = f.kind === "season_gap" ? f.facts.show : f.facts.film;
+		const s = f.kind === "season_gap" ? f.facts.show : f.kind === "user_collection_gap" ? f.facts.title : f.facts.film;
 		return f.kind === "season_gap" ? t("collection.dismissedSeason", { name: s.name, season: f.facts.season }) : s.name;
 	};
 	return (

@@ -5,6 +5,7 @@ import { downloaderOf } from "./downloader.ts";
 import { getDownload } from "./downloads.ts";
 import { tellMediaServer } from "./media-server.ts";
 import { allLibraryFolders } from "./library-folders.ts";
+import { hasAnyCollectionItem } from "./collections.ts";
 import { ignoredName } from "./organiser.ts";
 import { type Title, requireTitle, rowToTitle } from "./titles.ts";
 import { ReelixError, nowIso } from "./util.ts";
@@ -55,6 +56,7 @@ export async function removeFromLibrary(app: Reelix, input: { title_id: string; 
 	const expires = new Date(Date.now() + days * 86400_000).toISOString();
 	const willDeleteData = input.level === "data";
 
+	let deletedRows = 0;
 	for (const f of files) {
 		if (f.download_hash) hashes.add(f.download_hash);
 		const root = rootOf(app, f.dest);
@@ -83,7 +85,7 @@ export async function removeFromLibrary(app: Reelix, input: { title_id: string; 
 			}
 		}
 		app.db.prepare("DELETE FROM file_episodes WHERE file_id = ?").run(f.id);
-		app.db.prepare("DELETE FROM files WHERE id = ?").run(f.id);
+		deletedRows += Number(app.db.prepare("DELETE FROM files WHERE id = ?").run(f.id).changes);
 		pruneEmptyDirs(dirname(f.dest), root);
 	}
 	if (input.level !== "entry") {
@@ -99,8 +101,11 @@ export async function removeFromLibrary(app: Reelix, input: { title_id: string; 
 		out.data_deleted = input.level === "data";
 	}
 	if (!files.length) out.notes.push("No library files matched.");
-	if (out.unlinked.length || out.trashed.length) await tellMediaServer(app, [...out.unlinked, ...out.trashed], "deleted").catch(() => {});
+	if (out.unlinked.length || out.trashed.length) {
+		await tellMediaServer(app, [...out.unlinked, ...out.trashed], "deleted").catch(() => {});
+	}
 	if (!titleFiles(app, title.id).length) app.db.prepare("UPDATE titles SET library_folder = NULL WHERE id = ?").run(title.id);
+	if ((out.unlinked.length || out.trashed.length || deletedRows > 0) && hasAnyCollectionItem(app, title.id)) app.emit({ type: "collections" });
 	return out;
 }
 
@@ -137,6 +142,7 @@ export function listRemoved(app: Reelix, titleId?: string): { id: number; title_
 /** Restore removed library entries: re-link from the download, or move back from the trash. */
 export function restoreRemoved(app: Reelix, ids: number[]): { restored: string[]; failed: { dest: string; error: string }[] } {
 	const out = { restored: [] as string[], failed: [] as { dest: string; error: string }[] };
+	const touchedTitles = new Set<string>();
 	for (const id of ids) {
 		const r = app.db.prepare("SELECT * FROM removed WHERE id = ? AND restored_at IS NULL").get(id) as any;
 		if (!r) continue;
@@ -147,11 +153,13 @@ export function restoreRemoved(app: Reelix, ids: number[]): { restored: string[]
 			else linkSync(r.source, r.dest);
 			app.db.prepare("UPDATE removed SET restored_at = ? WHERE id = ?").run(nowIso(), id);
 			app.db.prepare("INSERT OR IGNORE INTO files (title_id, source, dest, kind, linked, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(r.title_id, r.source, r.dest, r.kind ?? "video", r.trash_path ? 0 : 1, nowIso());
+			if (r.title_id) touchedTitles.add(r.title_id);
 			out.restored.push(r.dest);
 		} catch (e) {
 			out.failed.push({ dest: r.dest, error: (e as Error).message });
 		}
 	}
+	if ([...touchedTitles].some((tid) => hasAnyCollectionItem(app, tid))) app.emit({ type: "collections" });
 	return out;
 }
 

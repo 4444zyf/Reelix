@@ -658,6 +658,48 @@ const MIGRATIONS: string[] = [
 	CREATE INDEX IF NOT EXISTS threads_job_run ON threads(job_run_id);
 	CREATE INDEX IF NOT EXISTS job_runs_active_dedupe ON job_runs(json_extract(payload_json, '$.dedupe')) WHERE state IN ('queued','running','parked');
 	`,
+	// 26: collections (docs/collections.md): living media memory, arrival queue, release_date, and files(title_id, kind) index
+	`
+	ALTER TABLE titles ADD COLUMN release_date TEXT;
+	CREATE INDEX IF NOT EXISTS files_title_kind ON files(title_id, kind);
+	CREATE TABLE IF NOT EXISTS collections (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		name_key TEXT NOT NULL,
+		notes TEXT NOT NULL DEFAULT '',
+		notes_by TEXT NOT NULL DEFAULT 'owner',
+		cover_title_id TEXT,
+		locked INTEGER NOT NULL DEFAULT 0,
+		created_by TEXT NOT NULL DEFAULT 'owner',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS collections_name_key ON collections(name_key);
+	CREATE TABLE IF NOT EXISTS collection_items (
+		collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+		title_id TEXT NOT NULL REFERENCES titles(id),
+		position INTEGER NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		note_by TEXT NOT NULL DEFAULT 'owner',
+		added_by TEXT NOT NULL DEFAULT 'owner',
+		added_at TEXT NOT NULL,
+		PRIMARY KEY (collection_id, title_id)
+	);
+	CREATE INDEX IF NOT EXISTS collection_items_title ON collection_items(title_id);
+	CREATE INDEX IF NOT EXISTS collection_items_order ON collection_items(collection_id, position);
+	CREATE TABLE IF NOT EXISTS collection_exclusions (
+		collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+		title_id TEXT NOT NULL REFERENCES titles(id),
+		excluded_at TEXT NOT NULL,
+		PRIMARY KEY (collection_id, title_id)
+	);
+	CREATE TABLE IF NOT EXISTS collection_arrival_queue (
+		title_id TEXT PRIMARY KEY,
+		generation INTEGER NOT NULL DEFAULT 1,
+		first_enqueued_at TEXT NOT NULL,
+		last_enqueued_at TEXT NOT NULL
+	);
+	`,
 ];
 
 export function openDb(path: string): Db {

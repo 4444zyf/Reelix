@@ -67,7 +67,7 @@ for (const [mode, version] of [[{ pin: "2026-07-28" }, "2026-07-28"], ["legacy",
 		const client = await connect(app, token, mode);
 		assert.equal((client as any).getNegotiatedProtocolVersion?.() ?? (client.transport as any)?.protocolVersion, version);
 		const tools = await client.listTools();
-		assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["reelix_downloads", "reelix_library", "reelix_title"]);
+		assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["reelix_collection", "reelix_collections", "reelix_downloads", "reelix_library", "reelix_title"]);
 		const r = await client.callTool({ name: "reelix_library", arguments: {} });
 		assert.deepEqual(answerOf(r), { titles: [{ id: "movie:1", kind: "movie", name: "Sintel", original_name: "Sintel", year: 2010, files: 0 }] });
 		await client.close();
@@ -314,7 +314,7 @@ test("MCP tools enforce the ask switch, a required request ID, and handle owners
 	const a = await connect(app, first.token, { pin: "2026-07-28" }, asks);
 	const b = await connect(app, second.token, "legacy", asks);
 	try {
-		assert.deepEqual((await b.listTools()).tools.map((t) => t.name).sort(), ["reelix_downloads", "reelix_library", "reelix_status", "reelix_title"]);
+		assert.deepEqual((await b.listTools()).tools.map((t) => t.name).sort(), ["reelix_collection", "reelix_collections", "reelix_downloads", "reelix_library", "reelix_status", "reelix_title"]);
 		assert.equal((await a.callTool({ name: "reelix_ask", arguments: { request: "Check the library" } })).isError, true);
 		await assert.rejects(b.callTool({ name: "reelix_ask", arguments: { request: "Check the library", request_id: "first" } }), /Tool reelix_ask not found/);
 		const input = { request: `Check the library. ${first.token}`, request_id: "first", wait_seconds: 5 };
@@ -349,7 +349,7 @@ test("the real restricted session stops at the cap before a second model call", 
 		const result = await asks.ask(clientOf(app, id), { request: "Check the library", request_id: "first", wait_seconds: 5 });
 		assert.equal(result.state, "stopped", result.answer);
 		const session = [...host.threads.values()][0]?.session;
-		const allowed = ["download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"];
+		const allowed = ["collections_get", "collections_list", "download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"];
 		assert.deepEqual(session?.getActiveToolNames().sort(), allowed);
 		assert.deepEqual(session?.getCallableToolNames().sort(), allowed);
 		assert.match(result.answer!, /daily model limit/);
@@ -704,8 +704,8 @@ test("an ask's session has its list of tools and nothing else; its prompt has th
 	writeFileSync(join(app.paths.root, "elsewhere.txt"), "secret");
 	const tc = { app, threadId: "t1", kind: "mcp" as const, actor: `mcp:${id}:job_1`, emit: () => undefined, mayApprove: () => false, notify: async () => "in_1", park: () => undefined };
 	const names = (c: typeof client) => buildMcpTools(tc, { client: c, skillDirs: [join(skills, "acquire")] }).map((t) => t.name).sort();
-	assert.deepEqual(names(client), ["download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"]);
-	assert.deepEqual(names({ ...client, may_download: true }), ["download_add", "download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"]);
+	assert.deepEqual(names(client), ["collections_get", "collections_list", "download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"]);
+	assert.deepEqual(names({ ...client, may_download: true }), ["collections_get", "collections_list", "download_add", "download_remove", "download_status", "library_list", "read", "release_files", "release_search", "title_find", "title_trending"]);
 	const read = buildMcpTools(tc, { client, skillDirs: [join(skills, "acquire")] }).find((t) => t.name === "read")!;
 	assert.match(((await read.execute("c1", { path: join(skills, "acquire", "SKILL.md") }, undefined as never, undefined as never, undefined as never)).content[0] as { text: string }).text, /steps/);
 	await assert.rejects(read.execute("c2", { path: join(app.paths.root, "elsewhere.txt") }, undefined as never, undefined as never, undefined as never), /Only the listed skills/);
@@ -717,5 +717,62 @@ test("an ask's session has its list of tools and nothing else; its prompt has th
 	assert.doesNotMatch(prompt, /10\.0\.0\.2/);
 	assert.match(prompt, /not the owner/);
 	assert.doesNotMatch(prompt, /download_add/, "a client that may not download is not offered the tool");
+	assert.match(prompt, /collections_list, collections_get/);
+	assert.doesNotMatch(prompt, /# The owner's collections/, "automatic collection context is omitted from mcpSystemPrompt");
 	app.close();
+});
+
+test("MCP collection projections enforce strict keys, redact secrets, omit exclusions/provenance, and deny every mutation", async () => {
+	const { app } = tempApp();
+	app.setSecret("tmdb.api_key", "SUPERSECRET_COL_KEY");
+	insertTitle(app, { id: "movie:1", kind: "movie", tmdb_id: 1, name: "Sintel", year: 2010 });
+	insertTitle(app, { id: "movie:2", kind: "movie", tmdb_id: 2, name: "Tears", year: 2012 });
+	const col = (
+		await runOperation(
+			app,
+			"collections.create",
+			{
+				name: "Open Films",
+				notes: "Watch with key SUPERSECRET_COL_KEY",
+				items: [
+					{ title_id: "movie:1", note: "First" },
+					{ title_id: "movie:2", note: "Removed soon" },
+				],
+			},
+			{ actor: "owner:web" },
+		)
+	).output as { id: string };
+	await runOperation(app, "collections.remove", { id: col.id, title_ids: ["movie:2"] }, { actor: "owner:web" });
+	const { id: clientId, token } = await addClient(app, { may_ask: true });
+	runningAsk(app, clientId, "job_col");
+	const client = await connect(app, token, { pin: "2026-07-28" });
+	try {
+		const list = answerOf(await client.callTool({ name: "reelix_collections", arguments: {} }));
+		assert.deepEqual(Object.keys(list), ["collections"]);
+		assert.deepEqual(Object.keys(list.collections[0]).sort(), ["id", "item_count", "locked", "missing_count", "name", "notes", "owned_count", "updated_at"]);
+		assert.doesNotMatch(JSON.stringify(list), /SUPERSECRET_COL_KEY/);
+
+		const detail = answerOf(await client.callTool({ name: "reelix_collection", arguments: { id: col.id } }));
+		assert.deepEqual(Object.keys(detail).sort(), ["id", "items", "limit", "locked", "missing_count", "name", "notes", "offset", "owned_count", "total_items", "updated_at"]);
+		assert.deepEqual(Object.keys(detail.items[0]).sort(), ["file_count", "in_library", "kind", "media_class", "name", "note", "original_name", "position", "title_id", "year"]);
+		assert.equal("exclusions" in detail, false);
+		assert.doesNotMatch(JSON.stringify(detail), /SUPERSECRET_COL_KEY|added_by|note_by|cover_title_id/);
+
+		// Direct and ask-session MCP actors cannot mutate collections.
+		for (const actor of [`mcp:${clientId}`, `mcp:${clientId}:job_col`]) {
+			for (const op of ["collections.create", "collections.update", "collections.delete", "collections.add", "collections.remove", "collections.reorder"]) {
+				const input =
+					op === "collections.create" ? { name: "bad" }
+						: op === "collections.update" ? { id: col.id, name: "bad" }
+							: op === "collections.delete" ? { id: col.id }
+								: op === "collections.add" ? { id: col.id, items: [{ title_id: "movie:1" }] }
+									: op === "collections.remove" ? { id: col.id, title_ids: ["movie:1"] }
+										: { id: col.id, title_ids: ["movie:1"] };
+				await assert.rejects(runOperation(app, op, input, { actor }), (e: any) => e.code === "not_allowed");
+			}
+		}
+	} finally {
+		await client.close();
+		app.close();
+	}
 });

@@ -52,7 +52,7 @@ export function withLive(d: Download, l: Live | undefined): Download {
 }
 
 /** What shows a title's name or overview, which the server re-reads in the owner's language (docs/i18n.md). */
-const TITLE_VIEWS = new Set(["library", "title", "follows", "season", "trending", "suggestions", "find", "downloads", "download", "play", "play-links"]);
+const TITLE_VIEWS = new Set(["library", "title", "follows", "season", "trending", "suggestions", "find", "downloads", "download", "play", "play-links", "collections", "collection-detail"]);
 export const refreshTitleViews = (qc: QueryClient) => qc.invalidateQueries({ predicate: (q) => TITLE_VIEWS.has(String(q.queryKey[0])) });
 
 /** Asked again on a language switch: everything but the session and what runs searches or checks (indexers, sites, Doctor). */
@@ -120,7 +120,11 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 						queueInvalidate(["downloads"]);
 						queueInvalidate(["download", e.hash]);
 						queueInvalidate(["title"]);
-						if (e.state === "filed") queueInvalidate(["library"]);
+						if (e.state === "filed") {
+							queueInvalidate(["library"]);
+							queueInvalidate(["collections"]);
+							queueInvalidate(["collection-detail"]);
+						}
 					}
 					break;
 				}
@@ -155,6 +159,13 @@ export function AppEvents({ onThreadEvent }: { onThreadEvent?: (e: Extract<AppEv
 					break;
 				case "collection":
 					queueInvalidate(["collection"]);
+					break;
+				case "collections":
+					queueInvalidate(["collections"]);
+					queueInvalidate(e.id ? ["collection-detail", e.id] : ["collection-detail"]);
+					queueInvalidate(["collection"]);
+					queueInvalidate(["title"]);
+					queueInvalidate(["suggestions"]);
 					break;
 				case "film_night":
 					qc.invalidateQueries({ queryKey: ["film-night", e.id] });

@@ -410,8 +410,15 @@ export class AgentHost {
 			roles = nextRoles;
 			for (const rt of this.threads.values()) rt.stale = true;
 		};
-		this.eventListeners.push(onConfig);
+		const onCollections = (e: { type?: string }) => {
+			if (e.type !== "collections") return;
+			for (const rt of this.threads.values()) {
+				if (rt.kind !== "mcp") rt.stale = true;
+			}
+		};
+		this.eventListeners.push(onConfig, onCollections);
 		app.events.on("event", onConfig);
+		app.events.on("event", onCollections);
 	}
 
 	async init(): Promise<void> {

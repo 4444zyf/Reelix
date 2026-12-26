@@ -470,6 +470,7 @@ export type Ask = { id: string; question: string; kind: "choice" | "confirm" | "
 export type Card =
 	| { kind: "title"; title: Title }
 	| { kind: "play"; play: PlayTarget }
+	| { kind: "collection"; collection: CollectionCardSnapshot }
 	| { kind: "candidates"; candidates: Candidate[] }
 	/** `search`: a release_search's own card; `folded`: the reply has the agent's own release card, so it shows its header only. */
 	| { kind: "releases"; releases: Release[]; pick?: string; reason?: string; total?: number; indexers?: IndexerOutcome[]; search?: boolean; folded?: boolean }
@@ -510,6 +511,7 @@ export type AppEvent =
 	| { type: "plugin-screen"; plugin: string; change: "badge" | "changed" }
 	| { type: "programme"; id: string }
 	| { type: "collection" }
+	| { type: "collections"; id?: string }
 	| { type: "film_night"; id: string; state?: string }
 	| { type: "browser_handoff"; id: string; state: HandoffState };
 
@@ -678,16 +680,100 @@ export type ProgrammeListItem = { id: string; number: number; made_at: string; h
 export type CuratorShown = { title_id: string; name: string; year?: number; poster_path?: string | null };
 export type GapFacts = { film: CuratorShown; group: { id: number; name: string }; have: CuratorShown[]; total: number };
 export type SeasonGapFacts = { show: CuratorShown; season: number; whole: boolean; missing: number[]; episodes: number; have_seasons: number[]; seasons: number; airing: boolean; followable: boolean };
-export type CullRefusal = "unproven" | "not_listed" | "played" | "favourite" | "young" | "followed" | "downloaded" | "gone";
+export type UserCollectionGapFacts = { title: CuratorShown; primary: { id: string; name: string }; also_in: { id: string; name: string }[] };
+export type CullRefusal = "unproven" | "not_listed" | "played" | "favourite" | "young" | "followed" | "downloaded" | "gone" | "in_collection";
 export type CullFacts = { film: CuratorShown; last_played?: string; months: number; entry: { bytes: number; unknown: boolean; after_days: number }; data: { bytes: number; unknown: boolean }; closed?: CullRefusal };
-export type ScopeFacts = { scope: "collection" | "maker" | "show"; name: string; key: string };
+export type ScopeFacts = { scope: "collection" | "maker" | "show" | "user_collection"; name: string; key: string };
 
 type FindingBase = { key: string; title_id: string; state: "candidate" | "shown" | "dismissed" | "done"; why: string | null; why_language: string | null; first_seen: string; shown_at: string | null; closed_at: string | null };
-export type Finding = (FindingBase & { kind: "collection_gap"; facts: GapFacts }) | (FindingBase & { kind: "maker_gap"; facts: GapFacts }) | (FindingBase & { kind: "season_gap"; facts: SeasonGapFacts }) | (FindingBase & { kind: "cull"; facts: CullFacts });
+export type Finding =
+	| (FindingBase & { kind: "collection_gap"; facts: GapFacts })
+	| (FindingBase & { kind: "maker_gap"; facts: GapFacts })
+	| (FindingBase & { kind: "season_gap"; facts: SeasonGapFacts })
+	| (FindingBase & { kind: "user_collection_gap"; facts: UserCollectionGapFacts })
+	| (FindingBase & { kind: "cull"; facts: CullFacts });
 /** A dismissal row: a finding the owner said no to, or a wider one (`dismiss:…` keys, `ScopeFacts`). */
 export type CollectionFindings = { looked_at?: string; next_look?: string; due: boolean; media_server: boolean; findings: (Finding | (FindingBase & { kind: Finding["kind"]; facts: ScopeFacts }))[] };
 
 export type CullCheck = { ok: true; facts: CullFacts } | { ok: false; reason: CullRefusal };
+
+/** Collections (docs/collections.md): living media memory shared by UI, Chat, Curator, Trends, Film Night and MCP. */
+export type CollectionAttribution = "owner" | "chat" | "auto";
+export type CollectionSummary = {
+	id: string;
+	name: string;
+	notes: string;
+	notes_by: CollectionAttribution;
+	cover_title_id: string | null;
+	cover_poster_path: string | null;
+	cover_posters: string[];
+	locked: boolean;
+	created_by: CollectionAttribution;
+	item_count: number;
+	owned_count: number;
+	missing_count: number;
+	created_at: string;
+	updated_at: string;
+};
+export type CollectionItemView = {
+	position: number;
+	title_id: string;
+	kind: "movie" | "tv";
+	media_class: string;
+	name: string;
+	original_name: string | null;
+	year: number | null;
+	poster_path: string | null;
+	in_library: boolean;
+	file_count: number;
+	note: string;
+	note_by: CollectionAttribution;
+	added_by: CollectionAttribution;
+	added_at: string;
+};
+export type CollectionDetail = {
+	id: string;
+	name: string;
+	notes: string;
+	notes_by: CollectionAttribution;
+	cover_title_id: string | null;
+	cover_poster_path: string | null;
+	cover_posters: string[];
+	locked: boolean;
+	created_by: CollectionAttribution;
+	total_items: number;
+	owned_count: number;
+	missing_count: number;
+	limit: number;
+	offset: number;
+	created_at: string;
+	updated_at: string;
+	items: CollectionItemView[];
+	exclusions?: { title_id: string; excluded_at: string }[];
+};
+export type CollectionCardSnapshot = {
+	id: string;
+	name: string;
+	notes: string;
+	locked: boolean;
+	cover_title_id: string | null;
+	cover_poster_path: string | null;
+	cover_posters: string[];
+	total_items: number;
+	owned_count: number;
+	missing_count: number;
+	preview_items: { position: number; title_id: string; name: string; year: number | null; poster_path: string | null; in_library: boolean }[];
+};
+export type OrganizeSummary = {
+	created: number;
+	added: number;
+	notes_updated: number;
+	skipped: number;
+	deferred: boolean;
+	reason?: "cap" | "busy" | "empty" | "error";
+	remaining: number;
+	text: string;
+};
 
 /** A film night (docs/film-night.md), as `film_night.show` returns it. Never an invitation. */
 export type FilmNightState = "draft" | "voting" | "decided" | "ready" | "done" | "cancelled";
@@ -695,7 +781,7 @@ export type FilmNightCandidate = { position: number; title_id: string; name: str
 export type FilmNightBallot = { number: number; owner: boolean; invited: boolean; name: string | null; ticks: number[]; favourite: number | null; cast_at: string | null };
 export type FilmNightAttempt = { id: number; position: number; title_id: string; state: "choosing" | "downloading" | "filed" | "gave_up"; job_run_id: string | null; hash: string | null; why: string | null; created_at: string; ended_at: string | null };
 export type FilmNight = {
-	plan: { id: string; sentence: string; starts_at: string; closes_at: string; guests: number; state: FilmNightState; revision: number; limits: { max_minutes?: number; exclude_genres?: string[] }; order: number[] | null; nobody_voted: boolean; current: number | null; why: string | null; thread_id: string | null };
+	plan: { id: string; sentence: string; starts_at: string; closes_at: string; guests: number; state: FilmNightState; revision: number; limits: { max_minutes?: number; exclude_genres?: string[]; collection_id?: string; collection_name?: string; include_watched?: boolean }; order: number[] | null; nobody_voted: boolean; current: number | null; why: string | null; thread_id: string | null };
 	candidates: FilmNightCandidate[];
 	ballots: FilmNightBallot[];
 	count: { order: number[]; ticks: Record<string, number>; favourites: Record<string, number>; ballots: number; nobody: boolean };

@@ -53,5 +53,6 @@ export * from "./spend.ts";
 export * from "./mcp.ts";
 export * from "./programme.ts";
 export * from "./curator.ts";
+export * from "./collections.ts";
 export * from "./film-night.ts";
 export * from "./strategy.ts";

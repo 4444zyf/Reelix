@@ -504,3 +504,98 @@ test("privacy and drafts: ballots go 30 days after the plan ended; a draft nobod
 		app.close();
 	}
 });
+
+test("collection_id scoping: persists limits, restricts movies strictly even with by_owner, counts left_out, and rejects < 3", async () => {
+	const w = await world();
+	try {
+		insertTitle(w.app, { id: "tv:99", kind: "tv", tmdb_id: 99, name: "Some Show" });
+		insertTitle(w.app, { id: "local:m1", kind: "movie", name: "Local Only" });
+		const col = (
+			await w.run(
+				"collections.create",
+				{
+					name: "Friday Picks",
+					items: [{ title_id: "movie:700001" }, { title_id: "movie:700003" }, { title_id: "movie:700006" }, { title_id: "movie:700007" }, { title_id: "tv:99" }, { title_id: "local:m1" }],
+				},
+				"owner:web",
+			)
+		).output as { id: string };
+
+		// Too few eligible movies throws too_few_candidates.
+		const tiny = (await w.run("collections.create", { name: "Tiny", items: [{ title_id: "movie:700001" }, { title_id: "tv:99" }] }, "owner:web")).output as { id: string };
+		await assert.rejects(
+			w.run("film_night.plan", { sentence: "Tiny night", starts_at: local(72 * HOUR), guests: 3, collection_id: tiny.id }),
+			(e: any) => e.code === "too_few_candidates",
+		);
+
+		const planRes = (await w.run("film_night.plan", { sentence: "Collection night", starts_at: local(72 * HOUR), guests: 3, collection_id: col.id, include_watched: true })).output as {
+			id: string;
+			limits: { collection_id?: string; collection_name?: string; include_watched?: boolean };
+			candidates: { id: string; source: string }[];
+			left_out: Record<string, number>;
+		};
+		assert.equal(planRes.limits.collection_id, col.id);
+		assert.equal(planRes.limits.collection_name, "Friday Picks");
+		assert.equal(planRes.limits.include_watched, true);
+		assert.deepEqual(planRes.candidates.map((c) => [c.id, c.source]), [
+			["movie:700001", "collection"],
+			["movie:700003", "collection"],
+			["movie:700006", "collection"],
+			["movie:700007", "collection"],
+		]);
+		assert.equal(planRes.left_out["not a film"], 1);
+		assert.equal(planRes.left_out["local title (no TMDB id)"], 1);
+
+		// Propose rejects non-member EVEN WITH by_owner: true.
+		await assert.rejects(
+			w.run("film_night.propose", {
+				id: planRes.id,
+				picks: [
+					{ title_id: "movie:700001", reason: "ok" },
+					{ title_id: "movie:700003", reason: "ok" },
+					{ title_id: "movie:45745", reason: "sneak outside", by_owner: true },
+				],
+			}),
+			(e: any) => e.code === "invalid_input",
+		);
+
+		// Valid members succeed.
+		await w.run("film_night.propose", {
+			id: planRes.id,
+			picks: [
+				{ title_id: "movie:700001", reason: "fun" },
+				{ title_id: "movie:700003", reason: "warm" },
+				{ title_id: "movie:700006", reason: "tense" },
+			],
+		});
+
+		// With include_watched: false, a collection member excluded from pool_json is rejected unless by_owner: true.
+		const unwatchedPlan = (await w.run("film_night.plan", { sentence: "Unwatched collection night", starts_at: local(72 * HOUR), guests: 3, collection_id: col.id, include_watched: false })).output as {
+			id: string;
+			candidates: { id: string }[];
+		};
+		const trimmedPool = unwatchedPlan.candidates.filter((p) => p.id !== "movie:700007");
+		w.app.db.prepare("UPDATE film_nights SET pool_json = ? WHERE id = ?").run(JSON.stringify(trimmedPool), unwatchedPlan.id);
+		await assert.rejects(
+			w.run("film_night.propose", {
+				id: unwatchedPlan.id,
+				picks: [
+					{ title_id: "movie:700001", reason: "ok" },
+					{ title_id: "movie:700003", reason: "ok" },
+					{ title_id: "movie:700007", reason: "excluded from pool" },
+				],
+			}),
+			(e: any) => e.code === "invalid_input",
+		);
+		await w.run("film_night.propose", {
+			id: unwatchedPlan.id,
+			picks: [
+				{ title_id: "movie:700001", reason: "ok" },
+				{ title_id: "movie:700003", reason: "ok" },
+				{ title_id: "movie:700007", reason: "owner asked", by_owner: true },
+			],
+		});
+	} finally {
+		await w.close();
+	}
+});

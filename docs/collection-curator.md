@@ -311,3 +311,10 @@ Not built, and why:
 - **The real model and the real TMDB.** A look with the owner's model in the demo, and TMDB answers recorded from the real API, need the owner's accounts.
 - **Stitch mock-ups.** The tab was built from §5 with the existing cards, posters and tokens; it is a candidate for a redesign in Stitch.
 - **The owner's look at the tab.** The screenshots were taken from the demo before the owner reviewed the tab.
+
+## Updated 2026-12-25: integration with Collections
+
+See [collections.md](collections.md):
+- In the Library tab bar, this diagnostic tab is relabeled **Curator** (`整理` / `Curation` / `Куратор`) beside the new **Collections** (`合集`) tab. Existing `?tab=collection` links remain supported (alias `?tab=curator`), and operations stay under `collection.*`.
+- New finding kind `user_collection_gap` (`user_collection:<title_id>`) tracks released/aired unowned items inside owner collections, deduplicates with dismissal-aware deterministic primary selection (`also_in`), and closes duplicate TMDB `collection_gap`/`maker_gap` findings.
+- Films in any user collection are excluded from `cull` suggestions and refused with `cull_in_collection` across `cullTests()`, `collection.cull_check`, `library.remove({ cull })`, and `RemoveDialog`. Open culls close proactively when a title is added to a collection.

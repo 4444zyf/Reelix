@@ -184,6 +184,14 @@
 		},
 		"standing": {
 			"title": "Autorisation permanente"
+		},
+		"collection": {
+			"open": "Ouvrir la collection",
+			"fillMissing": "Compléter",
+			"fillMissingPrompt": "Cherche et aide-moi à récupérer les titres manquants de la collection « {{name}} » ({{id}}).",
+			"ownedOf": "{{owned}} / {{total}} dans la bibliothèque",
+			"locked": "Verrouillée",
+			"missing": "Manquant"
 		}
 	},
 	"watch": {

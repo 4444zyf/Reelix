@@ -10,6 +10,7 @@ const FilmNightScreen = lazy(() => import("../screens/FilmNightScreen").then((m)
 const FollowingScreen = lazy(() => import("../screens/FollowingScreen").then((m) => ({ default: m.FollowingScreen })));
 const InboxScreen = lazy(() => import("../screens/InboxScreen").then((m) => ({ default: m.InboxScreen })));
 const LibraryScreen = lazy(() => import("../screens/LibraryScreen").then((m) => ({ default: m.LibraryScreen })));
+const CollectionDetailScreen = lazy(() => import("../screens/CollectionDetailScreen").then((m) => ({ default: m.CollectionDetailScreen })));
 const PluginScreen = lazy(() => import("../screens/PluginScreen").then((m) => ({ default: m.PluginScreen })));
 const ProgrammeScreen = lazy(() => import("../screens/ProgrammeScreen").then((m) => ({ default: m.ProgrammeScreen })));
 const AdoptScreen = lazy(() => import("../screens/ScanReviewScreen").then((m) => ({ default: m.AdoptScreen })));
@@ -30,6 +31,7 @@ export function AppRoutes() {
 				<Route path="library" element={<LibraryScreen />} />
 				<Route path="library/adopt" element={<AdoptScreen />} />
 				<Route path="library/register" element={<RegisterScreen />} />
+				<Route path="library/collections/:id" element={<CollectionDetailScreen />} />
 				<Route path="library/:titleId" element={<TitleScreen />} />
 				<Route path="programme" element={<ProgrammeScreen />} />
 				<Route path="programme/:id" element={<ProgrammeScreen />} />

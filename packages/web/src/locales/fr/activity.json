@@ -162,7 +162,8 @@
 			"follow_tick": "Vérifier les séries suivies",
 			"follow_refresh": "Actualiser les épisodes des séries suivies",
 			"programme": "Programme de la semaine",
-			"curator": "Conservateur de la collection"
+			"curator": "Curation de la bibliothèque",
+			"collections-catchup": "Organiser les collections en attente"
 		}
 	},
 	"inbox": {

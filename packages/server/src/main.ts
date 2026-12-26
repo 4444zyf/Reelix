@@ -26,6 +26,7 @@ import { modelTestOperation } from "./models.ts";
 import { registerNightly } from "./nightly.ts";
 import { registerProgramme } from "./programme.ts";
 import { registerCurator } from "./curator.ts";
+import { registerCollections } from "./collections.ts";
 import { registerFilmNight } from "./film-night.ts";
 import { GuestListener } from "./film-night-guest.ts";
 import { Watcher } from "./watcher.ts";
@@ -84,6 +85,7 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 	const watcher = new Watcher(app, jobs);
 	const rescheduled = [registerNightly(app, jobs), registerProgramme(app, jobs, host)];
 	registerCurator(app, jobs, host);
+	const stopCollections = registerCollections(app, jobs, host);
 	registerFilmNight(app, jobs, host);
 	// A new time or day takes effect at once, not after the old one has passed (docs/weekly-programme.md §4.3).
 	app.pluginEvents.on("config.changed", ({ paths }) => {
@@ -197,6 +199,7 @@ export async function startServer(o: { devPlugin?: string } = {}): Promise<void>
 		clearInterval(strategyTimer);
 		jobs.stop();
 		asks.stop();
+		await stopCollections();
 		detachBrowserUpgrade();
 		await handoffs.shutdown();
 		await streamHub.shutdown();

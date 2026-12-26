@@ -6,6 +6,8 @@ import type { Reelix } from "./app.ts";
 import type { TmdbKind, TmdbSearchItem } from "./clients/tmdb.ts";
 import { TranslationPaused } from "./subtitles/translate.ts";
 import { normName } from "./parser.ts";
+import { collectionsTasteText } from "./collections.ts";
+import { markOutside } from "./outside.ts";
 import { json } from "./db.ts";
 import { type Candidate, ratingsText, toCandidate } from "./titles.ts";
 import { type MediaServerProvider, activeMediaServer, chooseWatchUsers, serverError } from "./media-server.ts";
@@ -205,7 +207,8 @@ export function libraryText(app: Reelix): string {
 export function suggestionBasis(app: Reelix, history?: WatchHistory): string {
 	const lib = libraryForTaste(app).map((r) => `${r.id}${r.followed ? "+" : ""}`).sort();
 	const watched = (history?.titles ?? []).map((w) => `${w.kind}:${w.tmdb_id ?? w.name}:${w.plays}:${w.episodes ?? 0}:${w.favourite ? 1 : 0}`).sort();
-	return createHash("sha256").update(`${app.config.language ?? "en"}\n${ownerPreferences(app)}\n${lib.join(",")}\n${watched.join(",")}`).digest("hex").slice(0, 16);
+	const collections = collectionsTasteText(app);
+	return createHash("sha256").update(`${app.config.language ?? "en"}\n${ownerPreferences(app)}\n${collections}\n${lib.join(",")}\n${watched.join(",")}`).digest("hex").slice(0, 16);
 }
 
 /** Candidates: this week's trending plus TMDB's recommendations for recent and followed titles, minus the library. */
@@ -250,7 +253,9 @@ export function suggestionPrompt(app: Reelix, candidates: TrendItem[], history?:
 		`For each, write one short sentence (under 25 words) in ${lang} saying why it suits THEM, naming the title in their library or the note it connects to. If the link is weak, say so plainly ("popular this week; a change from your usual"). No spoilers, no hype.`,
 		'Answer with JSON only: {"picks":[{"id":"movie:123","why":"…"}]}. Use the ids exactly as given. Pick at least 3 when there are that many candidates (fewer only if the rest are things their notes say they avoid); a weak match with an honest reason beats an empty row.',
 	].join("\n");
-	const user = `Their notes:\n${ownerPreferences(app) || "(none yet)"}\n\nWatched on their media server, most recent first:\n${historyText(history)}\n\nIn their library or followed:\n${libText}\n\nCandidates (id | name | year | overview):\n${candText}`;
+	const colText = collectionsTasteText(app);
+	const colSection = colText ? `\n\nTheir collections:\n${markOutside("owner's collections", colText)}` : "";
+	const user = `Their notes:\n${ownerPreferences(app) || "(none yet)"}${colSection}\n\nWatched on their media server, most recent first:\n${historyText(history)}\n\nIn their library or followed:\n${libText}\n\nCandidates (id | name | year | overview):\n${candText}`;
 	return { system, user };
 }
 
@@ -299,7 +304,7 @@ export async function makeSuggestions(app: Reelix, complete: Complete | undefine
 		history: history && { users: history.users, titles: history.titles.length, error: history.error },
 	};
 	let result: Suggestions;
-	if (!ownerPreferences(app) && !libraryForTaste(app).length && !history?.titles.length) result = { ...base, state: "nothing_known" };
+	if (!ownerPreferences(app) && !libraryForTaste(app).length && !history?.titles.length && !collectionsTasteText(app)) result = { ...base, state: "nothing_known" };
 	else if (!complete) result = { ...base, state: "no_model" };
 	else {
 		try {

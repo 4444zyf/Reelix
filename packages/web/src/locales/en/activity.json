@@ -160,7 +160,8 @@
 			"follow_tick": "Check followed shows",
 			"follow_refresh": "Refresh followed shows' episodes",
 			"programme": "Weekly programme",
-			"curator": "Collection curator"
+			"curator": "Library curator",
+			"collections-catchup": "Organize pending collections"
 		}
 	},
 	"inbox": {

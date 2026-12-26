@@ -77,6 +77,10 @@ Not checked: the 2026-07-28 authorization page itself; how Claude Desktop reache
 | `reelix_library` | `library.list` | `query` (optional, a name) | Per title: id, kind, name, original name, year, how many files |
 | `reelix_title` | `title.find` | `query`, `year` (optional) | The match or candidates: id, kind, name, original name, year, overview; whether it is in the library; seasons with episode counts held |
 | `reelix_downloads` | `download.status` (all titles, or one `hash`) | `hash` (optional) | Hash, name, title name, state, progress, size, estimate |
+| `reelix_collections` | `collections.list` | `query` (optional) | Per collection: id, name, notes, locked, item/owned/missing counts, updated_at |
+| `reelix_collection` | `collections.get` | `id`, `limit?`, `offset?` | Collection metadata + paginated ordered items (position, title_id, kind, media_class, name, original_name, year, in_library, file_count, note); no exclusions, paths, or provenance |
+
+- **Disclosure note for collections:** connected MCP clients can read collection names, notes, and item notes (parallel to `notes/preferences.md` in `reelix_ask`). Every string goes through `redactDeep()` (`app.redact()`), which scrubs configured secrets — not arbitrary personal prose. `mcpSystemPrompt()` omits the automatic collection summary; inside `reelix_ask`, `collections_list` and `collections_get` are read-only tools. All mutating `collections.*` operations are denied for `mcp:*`.
 
 - **Never returned:** paths, the owner's notes on a title, reasons and notes of downloads, ratings sources, settings, anything of a plugin. Fields are copied by name into a new object; that object is then redacted through every string in it, since an operation's `output` is not redacted today.
 - **What "read only" means.** `reelix_title` may save TMDB's facts about a title, as every search in Reelix does. That is a cache of public data. Nothing is downloaded, filed, followed or removed, and no setting changes.

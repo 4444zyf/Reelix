@@ -11,7 +11,7 @@ import { cn, titleLabel } from "../../lib/utils";
 export type RemoveLevel = "entry" | "torrent" | "data";
 
 /** Why the server refuses to remove a cull whose tests no longer hold: its error code is `cull_<reason>`. */
-const CULL_REFUSALS: CullRefusal[] = ["unproven", "not_listed", "played", "favourite", "young", "followed", "downloaded", "gone"];
+const CULL_REFUSALS: CullRefusal[] = ["unproven", "not_listed", "played", "favourite", "young", "followed", "downloaded", "gone", "in_collection"];
 
 const LEVELS: { level: RemoveLevel }[] = [{ level: "entry" }, { level: "torrent" }, { level: "data" }];
 
@@ -75,6 +75,8 @@ export function RemoveDialog({ title: t, open, onOpenChange, onRemoved, cull }: 
 				qc.invalidateQueries({ queryKey: ["library"] });
 				qc.invalidateQueries({ queryKey: ["downloads"] });
 				qc.invalidateQueries({ queryKey: ["collection"] });
+				qc.invalidateQueries({ queryKey: ["collections"] });
+				qc.invalidateQueries({ queryKey: ["collection-detail"] });
 				onRemoved?.(level, !season);
 			}}
 		>
