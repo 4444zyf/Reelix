@@ -135,7 +135,7 @@ export class ModelsUnavailable extends TranslationPaused {
  * substitution, so it is reported as what the provider said and not as a warning. Only providers
  * that name it set it; pi's Google adapters never do.
  */
-type RoutedAnswer = ModelAnswer & { skipped: ModelFailure[]; served?: string };
+type RoutedAnswer = ModelAnswer & { skipped: ModelFailure[]; served?: string; stopReason?: string };
 
 /**
  * Which model does a piece of work use (docs/models.md)? Each role has an ordered list; a call
@@ -276,7 +276,7 @@ export class ModelRouter {
 				this.ok(c.spec);
 				// Against the model's own id: `c.spec` carries the provider in front of it, pi's `responseModel` does not.
 				const served = typeof m?.responseModel === "string" && m.responseModel !== c.model.id ? m.responseModel : undefined;
-				return { text, model: c.spec, served, skipped: failures };
+				return { text, model: c.spec, served, skipped: failures, stopReason: typeof m?.stopReason === "string" ? m.stopReason : undefined };
 			} catch (e) {
 				if (signal?.aborted) throw new Error("aborted");
 				const failure = this.classify(c.spec, timer.aborted ? `no answer within ${limitS} s (a reasoning model may need its thinking switched off for this role)` : errorMessage(e));

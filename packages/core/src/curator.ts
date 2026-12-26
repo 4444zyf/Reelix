@@ -4,6 +4,7 @@ import type { ServerItem } from "@reelix/plugin";
 import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
 import type { TmdbFilm, TmdbMakers } from "./clients/tmdb.ts";
+import { hasAnyCollectionItem, hasPlayableFiles } from "./collections.ts";
 import { json, kvGet, kvSet } from "./db.ts";
 import { LANGUAGE_NAMES, ownerLanguage } from "./i18n.ts";
 import { keptLookup, lookup } from "./lookups.ts";
@@ -38,7 +39,7 @@ const RECENT_DOWNLOAD_DAYS = 30;
 /** Every question to the media server asks for at most this many films; an answer this long may be cut off. */
 export const SERVER_LIMIT = 5000;
 
-export type FindingKind = "collection_gap" | "maker_gap" | "season_gap" | "cull";
+export type FindingKind = "collection_gap" | "maker_gap" | "season_gap" | "user_collection_gap" | "cull";
 export type FindingState = "candidate" | "shown" | "dismissed" | "done";
 
 /** A title as a card shows it; `title_id` opens its page. */
@@ -48,7 +49,9 @@ type Shown = { title_id: string; name: string; year?: number; poster_path?: stri
 export type GapFacts = { film: Shown; group: { id: number; name: string }; have: Shown[]; total: number };
 /** `missing`: the aired episodes of the season the library lacks; all of them when `whole`. */
 export type SeasonFacts = { show: Shown; season: number; whole: boolean; missing: number[]; episodes: number; have_seasons: number[]; seasons: number; airing: boolean; followable: boolean };
-export type CullRefusal = "unproven" | "not_listed" | "played" | "favourite" | "young" | "followed" | "downloaded" | "gone";
+/** An unowned released/aired title inside one or more owner collections (docs/collections.md §6.1). */
+export type UserCollectionGapFacts = { title: Shown; primary: { id: string; name: string }; also_in: { id: string; name: string }[] };
+export type CullRefusal = "unproven" | "not_listed" | "played" | "favourite" | "young" | "followed" | "downloaded" | "gone" | "in_collection";
 /** Space figures are estimates; `unknown` when they cannot be worked out (§3.3). */
 export type CullFacts = {
 	film: Shown;
@@ -60,9 +63,9 @@ export type CullFacts = {
 	/** Why the finding closed when it was checked again before removing. */
 	closed?: CullRefusal;
 };
-/** A wider "not interested": every finding of a collection, a director or a show. `key`: the finding it was given on. */
-export type ScopeFacts = { scope: "collection" | "maker" | "show"; name: string; key: string };
-export type FindingFacts = GapFacts | SeasonFacts | CullFacts | ScopeFacts;
+/** A wider "not interested": every finding of a collection, a director, a show, or a user collection. `key`: the finding it was given on. */
+export type ScopeFacts = { scope: "collection" | "maker" | "show" | "user_collection"; name: string; key: string };
+export type FindingFacts = GapFacts | SeasonFacts | UserCollectionGapFacts | CullFacts | ScopeFacts;
 
 export type Finding = { key: string; kind: FindingKind; title_id: string; state: FindingState; facts: FindingFacts; why: string | null; why_language: string | null; first_seen: string; shown_at: string | null; closed_at: string | null };
 
@@ -79,6 +82,10 @@ function scopeOf(f: { key: string; kind: FindingKind; title_id: string; facts: F
 		return { key: `dismiss:${scope}:${g.id}`, scope, name: g.name };
 	}
 	if (f.kind === "season_gap") return { key: `dismiss:show:${f.title_id}`, scope: "show", name: (f.facts as SeasonFacts).show.name };
+	if (f.kind === "user_collection_gap") {
+		const u = f.facts as UserCollectionGapFacts;
+		return { key: `dismiss:user_collection:${u.primary.id}`, scope: "user_collection", name: u.primary.name };
+	}
 	return undefined;
 }
 
@@ -225,6 +232,131 @@ async function seasonGaps(app: Reelix): Promise<{ found: Computed[]; seen: Set<s
 	return { found, seen };
 }
 
+/** Missing released/aired titles from user collections (docs/collections.md §6.1), deduplicated with dismissal-aware deterministic primary selection. */
+const USER_GAP_LOOKUPS_PER_LOOK = 50;
+
+function eligibleCollectionsForTitle(app: Reelix, titleId: string, dismissedScopes: Set<string>): { id: string; name: string }[] {
+	const rows = app.db
+		.prepare(
+			`SELECT c.id, c.name FROM collection_items ci
+			 JOIN collections c ON c.id = ci.collection_id
+			 WHERE ci.title_id = ?
+			 ORDER BY c.locked DESC, c.created_at ASC, c.id ASC`,
+		)
+		.all(titleId) as { id: string; name: string }[];
+	return rows.filter((c) => !dismissedScopes.has(`dismiss:user_collection:${c.id}`));
+}
+
+async function userCollectionGaps(app: Reelix, dismissedScopes: Set<string>): Promise<{ found: Computed[]; complete: boolean; checked: Set<string> }> {
+	const members = app.db
+		.prepare(
+			`SELECT DISTINCT t.*
+			 FROM collection_items ci
+			 JOIN titles t ON t.id = ci.title_id
+			 WHERE t.id NOT LIKE 'local:%'
+			   AND NOT EXISTS (SELECT 1 FROM files f WHERE f.title_id = t.id AND f.kind IN ('video', 'disc'))
+			   AND NOT EXISTS (SELECT 1 FROM follows fo WHERE fo.title_id = t.id AND fo.season IS NULL)
+			 ORDER BY t.id ASC`,
+		)
+		.all() as TitleRow[];
+	let tmdb: ReturnType<Reelix["tmdb"]> | undefined;
+	try {
+		tmdb = app.tmdb();
+	} catch {
+		tmdb = undefined;
+	}
+	const day = today();
+	const currentYear = Number(day.slice(0, 4));
+	let fetched = 0;
+	let complete = true;
+	const found: Computed[] = [];
+	const checked = new Set<string>();
+
+	for (const row of members) {
+		const cols = eligibleCollectionsForTitle(app, row.id, dismissedScopes);
+		if (!cols.length) {
+			checked.add(row.id);
+			continue;
+		}
+		let isReleased: boolean | undefined;
+		if (row.kind === "movie") {
+			if (row.release_date) isReleased = row.release_date <= day;
+			else if (row.year != null && row.year < currentYear) isReleased = true;
+			else if (row.year != null && row.year > currentYear) isReleased = false;
+			else if (row.tmdb_id && tmdb) {
+				const key = `tmdb:release-date:movie:${row.tmdb_id}`;
+				const kept = keptLookup<string | null>(app, key);
+				let date: string | null | undefined = kept?.value;
+				if (!kept) {
+					if (fetched >= USER_GAP_LOOKUPS_PER_LOOK) {
+						complete = false;
+						continue;
+					}
+					fetched++;
+					date = await tmdbLookup(app, key, async () => (await tmdb!.details("movie", row.tmdb_id!)).release_date ?? null).catch(() => undefined);
+					if (date === undefined) {
+						complete = false;
+						continue;
+					}
+				}
+				if (date) {
+					app.db.prepare("UPDATE titles SET release_date = COALESCE(release_date, ?) WHERE id = ?").run(date, row.id);
+					isReleased = date <= day;
+				} else {
+					isReleased = false;
+				}
+			} else {
+				// Without positive release evidence for a current-year or undated movie, do not guess.
+				isReleased = false;
+				if (row.tmdb_id && !tmdb) complete = false;
+			}
+		} else {
+			const seasons = json<{ season_number: number; air_date?: string | null }[]>(row.seasons_json, []);
+			if (seasons.length) {
+				isReleased = seasons.some((s) => s.season_number > 0 && !!s.air_date && s.air_date < day);
+			} else if (row.tmdb_id && tmdb) {
+				const key = `tmdb:tv-aired:${row.tmdb_id}`;
+				const kept = keptLookup<string | null>(app, key);
+				let earliest: string | null | undefined = kept?.value;
+				if (!kept) {
+					if (fetched >= USER_GAP_LOOKUPS_PER_LOOK) {
+						complete = false;
+						continue;
+					}
+					fetched++;
+					earliest = await tmdbLookup(app, key, async () => {
+						const d = await tmdb!.details("tv", row.tmdb_id!);
+						if (d.seasons?.length) {
+							app.db.prepare("UPDATE titles SET seasons_json = ? WHERE id = ?").run(JSON.stringify(d.seasons), row.id);
+						}
+						const dates = (d.seasons ?? []).filter((s) => s.season_number > 0 && s.air_date).map((s) => s.air_date!).sort();
+						return dates[0] ?? null;
+					}).catch(() => undefined);
+					if (earliest === undefined) {
+						complete = false;
+						continue;
+					}
+				}
+				isReleased = !!earliest && earliest < day;
+			} else {
+				isReleased = false;
+				if (row.tmdb_id && !tmdb) complete = false;
+			}
+		}
+		checked.add(row.id);
+		if (!isReleased) continue;
+		const primary = cols[0]!;
+		const also_in = cols.slice(1);
+		found.push({
+			key: `user_collection:${row.id}`,
+			kind: "user_collection_gap",
+			title_id: row.id,
+			facts: { title: rowShown(row), primary, also_in } satisfies UserCollectionGapFacts,
+		});
+	}
+	return { found, complete, checked };
+}
+
 // ------------------------------------------------------------------ culls: only on positive evidence (§3.3)
 
 /** What every active user of the media server played, marked as favourite, and can see, read in full; or why not. */
@@ -326,6 +458,7 @@ function cullTests(app: Reelix, row: TitleRow, ev: WatchEvidence): { facts: Cull
 	if (files.some((f) => f.created_at > floor)) return { refused: "young" };
 	if (app.db.prepare("SELECT 1 FROM follows WHERE title_id = ?").get(row.id)) return { refused: "followed" };
 	if (app.db.prepare("SELECT 1 FROM downloads WHERE title_id = ? AND added_at > ?").get(row.id, new Date(Date.now() - RECENT_DOWNLOAD_DAYS * 86_400_000).toISOString())) return { refused: "downloaded" };
+	if (hasAnyCollectionItem(app, row.id)) return { refused: "in_collection" };
 	const oldest = files.map((f) => f.created_at).sort()[0]!;
 	return { facts: { film: rowShown(row), last_played: last, months: monthsSince(last ?? oldest), ...spaceEstimates(app, row.id, present) } };
 }
@@ -356,10 +489,37 @@ function unproveCulls(app: Reelix): void {
 
 /** What needs no question to TMDB or the media server: a missing film now there, a cull gone, culls with no media server. */
 function settleFindings(app: Reelix): void {
+	const now = nowIso();
 	const close = app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?");
+	const closeCull = app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ?, facts_json = ? WHERE key = ?");
+	const updateFacts = app.db.prepare("UPDATE curator_findings SET facts_json = ? WHERE key = ?");
+	const dismissedScopes = new Set((app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
 	for (const f of openFindings(app)) {
+		if (f.kind === "cull") {
+			if (!inLibrary(app, f.title_id)) close.run(now, f.key);
+			else if (hasAnyCollectionItem(app, f.title_id)) closeCull.run(now, JSON.stringify({ ...f.facts, closed: "in_collection" }), f.key);
+			continue;
+		}
+		if (f.kind === "user_collection_gap") {
+			if (hasPlayableFiles(app, f.title_id) || app.db.prepare("SELECT 1 FROM follows WHERE title_id = ? AND season IS NULL").get(f.title_id)) {
+				close.run(now, f.key);
+				continue;
+			}
+			const cols = eligibleCollectionsForTitle(app, f.title_id, dismissedScopes);
+			if (!cols.length) {
+				close.run(now, f.key);
+				continue;
+			}
+			const cur = f.facts as UserCollectionGapFacts;
+			const nextPrimary = cols[0]!;
+			const nextAlso = cols.slice(1);
+			if (cur.primary?.id !== nextPrimary.id || cur.primary?.name !== nextPrimary.name || JSON.stringify(cur.also_in ?? []) !== JSON.stringify(nextAlso)) {
+				updateFacts.run(JSON.stringify({ ...cur, primary: nextPrimary, also_in: nextAlso }), f.key);
+			}
+			continue;
+		}
 		const owned = inLibrary(app, f.title_id);
-		if ((f.kind === "cull" && !owned) || ((f.kind === "collection_gap" || f.kind === "maker_gap") && owned)) close.run(nowIso(), f.key);
+		if ((f.kind === "collection_gap" || f.kind === "maker_gap") && owned) close.run(now, f.key);
 	}
 	if (!activeMediaServer(app)) unproveCulls(app);
 }
@@ -371,11 +531,18 @@ function settleFindings(app: Reelix): void {
  * left shown, and none may be shown.
  */
 export async function refreshFindings(app: Reelix): Promise<{ culls: boolean }> {
+	const dismissedScopes = new Set((app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
+	const userGaps = await userCollectionGaps(app, dismissedScopes);
 	const gaps = await filmGaps(app);
 	const seasons = await seasonGaps(app);
 	const cull = await culls(app);
-	const found = [...gaps.found, ...seasons.found, ...cull.found];
-	const dismissedScopes = new Set((app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
+	const activeUserGapTitles = new Set(userGaps.found.map((f) => f.title_id));
+	// Also respect previously open user_collection_gap findings when user gap lookup was incomplete.
+	for (const f of openFindings(app)) {
+		if (f.kind === "user_collection_gap" && !userGaps.complete && !userGaps.checked.has(f.title_id)) activeUserGapTitles.add(f.title_id);
+	}
+	const dedupedFilmGaps = gaps.found.filter((g) => !activeUserGapTitles.has(g.title_id));
+	const found = [...userGaps.found, ...dedupedFilmGaps, ...seasons.found, ...cull.found];
 	const now = nowIso();
 	const upsert = app.db.prepare(
 		`INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen) VALUES (?, ?, ?, ?, 'candidate', ?)
@@ -389,20 +556,36 @@ export async function refreshFindings(app: Reelix): Promise<{ culls: boolean }> 
 	const kept = new Set<string>();
 	for (const c of found) {
 		const scope = scopeOf(c);
-		if (scope && dismissedScopes.has(scope.key)) continue;
+		if (c.kind !== "user_collection_gap" && scope && dismissedScopes.has(scope.key)) continue;
 		upsert.run(c.key, c.kind, c.title_id, JSON.stringify(c.facts), now);
 		kept.add(c.key);
 	}
 	const worked = (f: Finding): boolean => {
+		if (f.kind === "user_collection_gap") {
+			return userGaps.complete || userGaps.checked.has(f.title_id) || hasPlayableFiles(app, f.title_id) || !eligibleCollectionsForTitle(app, f.title_id, dismissedScopes).length;
+		}
 		if (f.kind === "collection_gap" || f.kind === "maker_gap") {
+			if (activeUserGapTitles.has(f.title_id)) return true;
 			const g = (f.facts as GapFacts).group;
 			return gaps.complete || gaps.seen.has(`${f.kind === "collection_gap" ? "collection" : "maker"}:${g.id}`) || inLibrary(app, f.title_id);
 		}
 		if (f.kind === "season_gap") return seasons.seen.has(f.title_id) || !inLibrary(app, f.title_id);
-		return cull.proven || !inLibrary(app, f.title_id);
+		return cull.proven || !inLibrary(app, f.title_id) || hasAnyCollectionItem(app, f.title_id);
 	};
 	const close = app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?");
-	for (const f of openFindings(app)) if (!kept.has(f.key) && worked(f)) close.run(now, f.key);
+	const closeCull = app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ?, facts_json = ? WHERE key = ?");
+	for (const f of openFindings(app)) {
+		// Always close open duplicate TMDB gaps superseded by an active user_collection_gap, even if TMDB was incomplete.
+		if ((f.kind === "collection_gap" || f.kind === "maker_gap") && activeUserGapTitles.has(f.title_id)) {
+			close.run(now, f.key);
+			continue;
+		}
+		if (f.kind === "cull" && hasAnyCollectionItem(app, f.title_id)) {
+			closeCull.run(now, JSON.stringify({ ...f.facts, closed: "in_collection" }), f.key);
+			continue;
+		}
+		if (!kept.has(f.key) && worked(f)) close.run(now, f.key);
+	}
 	if (!cull.proven) unproveCulls(app);
 	return { culls: cull.proven };
 }
@@ -421,7 +604,7 @@ export function curatorPlaces(app: Reelix): number {
 export function promptCandidates(app: Reelix, culls: boolean): Finding[] {
 	const all = (app.db.prepare("SELECT * FROM curator_findings WHERE state = 'candidate' ORDER BY first_seen, key").all() as Row[]).map(toFinding).filter((f) => culls || f.kind !== "cull");
 	const chosen = new Set<string>();
-	for (const kind of ["collection_gap", "maker_gap", "season_gap", "cull"] as FindingKind[]) {
+	for (const kind of ["user_collection_gap", "collection_gap", "maker_gap", "season_gap", "cull"] as FindingKind[]) {
 		const first = all.find((f) => f.kind === kind);
 		if (first) chosen.add(first.key);
 	}
@@ -444,6 +627,11 @@ function candidateLine(f: Finding): string {
 	if (f.kind === "season_gap") {
 		const s = f.facts as SeasonFacts;
 		return `${f.key} | missing ${s.whole ? "season" : "episodes of a season"} | ${named(s.show)} | season ${s.season}${s.whole ? "" : `: have ${s.episodes - s.missing.length} of ${s.episodes} episodes`} | have seasons ${s.have_seasons.length} of ${s.seasons}`;
+	}
+	if (f.kind === "user_collection_gap") {
+		const u = f.facts as UserCollectionGapFacts;
+		const also = u.also_in?.length ? ` (+${u.also_in.map((a) => a.name).join(", ")})` : "";
+		return `${f.key} | missing title from your collection | ${named(u.title)} | collection: ${u.primary.name}${also}`;
 	}
 	const c = f.facts as CullFacts;
 	return `${f.key} | could be deleted to free space | ${named(c.film)} | ${c.last_played ? `not played for ${c.months} months` : `never played in ${c.months} months`}`;
@@ -551,12 +739,27 @@ export async function curatorLook(app: Reelix, o: { complete: Complete; capReach
 		app.emit({ type: "collection" });
 		return { counted: false, shown: [], text: `The model's answer could not be used (${why}); the look is not counted and is tried again tomorrow.` };
 	}
-	const show = app.db.prepare("UPDATE curator_findings SET state = 'shown', why = ?, why_language = ?, shown_at = ? WHERE key = ? AND state = 'candidate'");
 	const now = nowIso();
-	for (const p of picks) show.run(p.why || null, ownerLanguage(app), now, p.key);
+	const applied: string[] = [];
+	app.db.exec("BEGIN");
+	try {
+		settleFindings(app);
+		const remaining = curatorPlaces(app);
+		const show = app.db.prepare("UPDATE curator_findings SET state = 'shown', why = ?, why_language = ?, shown_at = ? WHERE key = ? AND state = 'candidate'");
+		for (const p of picks) {
+			if (applied.length >= remaining) break;
+			if (Number(show.run(p.why || null, ownerLanguage(app), now, p.key).changes) > 0) applied.push(p.key);
+		}
+		app.db.exec("COMMIT");
+	} catch (e) {
+		try {
+			app.db.exec("ROLLBACK");
+		} catch {}
+		throw e;
+	}
 	return counted(
-		picks.map((p) => p.key),
-		picks.length ? `${picks.length} new finding(s) shown.` : `The model chose none of the ${candidates.length} candidate(s).`,
+		applied,
+		applied.length ? `${applied.length} new finding(s) shown.` : `The model chose none of the ${candidates.length} candidate(s).`,
 	);
 }
 
@@ -584,7 +787,8 @@ export type CollectionFindings = { looked_at?: string; next_look?: string; due: 
 function findingText(f: Finding): string {
 	if (isScope(f.key)) {
 		const s = f.facts as ScopeFacts;
-		return `${f.key} | not interested in anything more from the ${s.scope === "maker" ? "director" : s.scope} ${s.name}`;
+		const who = s.scope === "maker" ? "director" : s.scope === "user_collection" ? "collection" : s.scope;
+		return `${f.key} | not interested in anything more from the ${who} ${s.name}`;
 	}
 	const line = candidateLine(f).split(" | ").slice(1).join(" | ");
 	const space = f.kind === "cull" ? (f.facts as CullFacts) : undefined;
@@ -599,7 +803,7 @@ defineOperation({
 	effect: "read",
 	tool: "collection_findings",
 	input: Type.Object({
-		kind: Type.Optional(Type.Union([Type.Literal("collection_gap"), Type.Literal("maker_gap"), Type.Literal("season_gap"), Type.Literal("cull")])),
+		kind: Type.Optional(Type.Union([Type.Literal("user_collection_gap"), Type.Literal("collection_gap"), Type.Literal("maker_gap"), Type.Literal("season_gap"), Type.Literal("cull")])),
 		all: Type.Optional(Type.Boolean()),
 	}),
 	async run(ctx, i) {
@@ -628,7 +832,6 @@ defineOperation({
 		const f = requireFinding(ctx.app, i.key);
 		if (isScope(f.key)) throw new ReelixError("invalid_input", `${f.key} is already a dismissal.`);
 		const now = nowIso();
-		ctx.app.db.prepare("UPDATE curator_findings SET state = 'dismissed', closed_at = ? WHERE key = ?").run(now, f.key);
 		if (i.scope) {
 			const scope = scopeOf(f);
 			if (!scope) throw new ReelixError("invalid_input", "A cull has no wider dismissal: Keep is for this film.");
@@ -636,8 +839,26 @@ defineOperation({
 			ctx.app.db
 				.prepare("INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen, closed_at) VALUES (?, ?, ?, ?, 'dismissed', ?, ?) ON CONFLICT(key) DO UPDATE SET facts_json = excluded.facts_json, state = 'dismissed', closed_at = excluded.closed_at")
 				.run(scope.key, f.kind, f.title_id, JSON.stringify(facts), now, now);
-			// The others under it no longer hold; a restored dismissal brings them back at the next look.
-			for (const o of openFindings(ctx.app)) if (scopeOf(o)?.key === scope.key) ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?").run(now, o.key);
+			if (f.kind === "user_collection_gap") {
+				const dismissedScopes = new Set((ctx.app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
+				const updateFacts = ctx.app.db.prepare("UPDATE curator_findings SET facts_json = ? WHERE key = ?");
+				const close = ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?");
+				for (const o of openFindings(ctx.app)) {
+					if (o.kind !== "user_collection_gap" || scopeOf(o)?.key !== scope.key) continue;
+					const cols = eligibleCollectionsForTitle(ctx.app, o.title_id, dismissedScopes);
+					if (cols.length > 0) {
+						updateFacts.run(JSON.stringify({ ...(o.facts as UserCollectionGapFacts), primary: cols[0]!, also_in: cols.slice(1) }), o.key);
+					} else {
+						close.run(now, o.key);
+					}
+				}
+			} else {
+				ctx.app.db.prepare("UPDATE curator_findings SET state = 'dismissed', closed_at = ? WHERE key = ?").run(now, f.key);
+				// The others under it no longer hold; a restored dismissal brings them back at the next look.
+				for (const o of openFindings(ctx.app)) if (scopeOf(o)?.key === scope.key) ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?").run(now, o.key);
+			}
+		} else {
+			ctx.app.db.prepare("UPDATE curator_findings SET state = 'dismissed', closed_at = ? WHERE key = ?").run(now, f.key);
 		}
 		ctx.app.emit({ type: "collection" });
 		return { dismissed: i.scope ? scopeOf(f)!.key : f.key };
@@ -657,16 +878,27 @@ defineOperation({
 		if (f.state !== "dismissed") throw new ReelixError("invalid_input", `${f.key} is not dismissed.`);
 		// Back on the tab only if it was there, a place is left among the twelve, and it is not a cull: a cull's evidence
 		// is as old as its dismissal, so it waits as a candidate for a look to prove it again (§3.3).
-		const back = (key: string) => {
+		const back = (key: string, allowDoneUserGap: boolean) => {
 			const was = getFinding(ctx.app, key);
-			if (was?.state !== "dismissed") return;
+			if (!was) return;
+			if (was.state !== "dismissed" && !(allowDoneUserGap && was.kind === "user_collection_gap" && was.state === "done")) return;
+			if (was.kind === "user_collection_gap") {
+				const dismissedScopes = new Set((ctx.app.db.prepare("SELECT key FROM curator_findings WHERE key LIKE 'dismiss:%' AND state = 'dismissed'").all() as { key: string }[]).map((r) => r.key));
+				const cols = eligibleCollectionsForTitle(ctx.app, was.title_id, dismissedScopes);
+				if (hasPlayableFiles(ctx.app, was.title_id) || !!ctx.app.db.prepare("SELECT 1 FROM follows WHERE title_id = ? AND season IS NULL").get(was.title_id) || !cols.length) {
+					ctx.app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ? WHERE key = ?").run(nowIso(), key);
+					return;
+				}
+				const nextFacts: UserCollectionGapFacts = { ...(was.facts as UserCollectionGapFacts), primary: cols[0]!, also_in: cols.slice(1) };
+				ctx.app.db.prepare("UPDATE curator_findings SET facts_json = ? WHERE key = ?").run(JSON.stringify(nextFacts), key);
+			}
 			if (was.shown_at && was.kind !== "cull" && shownCount(ctx.app) < OPEN_MAX) ctx.app.db.prepare("UPDATE curator_findings SET state = 'shown', closed_at = NULL WHERE key = ?").run(key);
 			else ctx.app.db.prepare("UPDATE curator_findings SET state = 'candidate', why = NULL, why_language = NULL, shown_at = NULL, closed_at = NULL WHERE key = ?").run(key);
 		};
 		if (isScope(f.key)) {
 			ctx.app.db.prepare("DELETE FROM curator_findings WHERE key = ?").run(f.key);
-			back((f.facts as ScopeFacts).key);
-		} else back(f.key);
+			back((f.facts as ScopeFacts).key, true);
+		} else back(f.key, false);
 		ctx.app.emit({ type: "collection" });
 		const now = getFinding(ctx.app, isScope(f.key) ? (f.facts as ScopeFacts).key : f.key);
 		return { restored: f.key, shown: now?.state === "shown" };
@@ -703,6 +935,13 @@ async function checkCull(app: Reelix, f: Finding): Promise<CullCheck> {
 export async function requireCull(app: Reelix, key: string, titleId: string): Promise<void> {
 	const f = requireCullFinding(app, key);
 	if (f.title_id !== titleId) throw new ReelixError("invalid_input", `${key} is about ${f.title_id}, not ${titleId}.`);
+	if (hasAnyCollectionItem(app, titleId) || (f.state === "done" && (f.facts as CullFacts).closed === "in_collection")) {
+		if (f.state !== "done" && f.state !== "dismissed") {
+			app.db.prepare("UPDATE curator_findings SET state = 'done', closed_at = ?, facts_json = ? WHERE key = ?").run(nowIso(), JSON.stringify({ ...f.facts, closed: "in_collection" }), f.key);
+			app.emit({ type: "collection" });
+		}
+		throw new ReelixError("cull_in_collection", "The cull no longer holds (in_collection); nothing was removed and the finding is closed.");
+	}
 	if (f.state !== "shown") throw new ReelixError("invalid_input", `${key} is not on the Collection tab (${f.state}); nothing was removed.`);
 	const r = await checkCull(app, f);
 	if (!r.ok) throw new ReelixError(`cull_${r.reason}`, `The cull no longer holds (${r.reason}); nothing was removed and the finding is closed.`);

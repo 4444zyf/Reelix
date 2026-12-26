@@ -164,6 +164,14 @@
 		},
 		"standing": {
 			"title": "常设批准"
+		},
+		"collection": {
+			"open": "打开合集",
+			"fillMissing": "补齐未入库作品",
+			"fillMissingPrompt": "请帮我查找并获取合集“{{name}}”（{{id}}）中缺失的作品。",
+			"ownedOf": "库中有 {{owned}} / {{total}}",
+			"locked": "已锁定",
+			"missing": "未入库"
 		}
 	},
 	"watch": {

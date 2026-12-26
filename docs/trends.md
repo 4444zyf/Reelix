@@ -85,3 +85,5 @@ Jellyfin watch history (§2.1), built the same day:
 Not verified against a real Jellyfin server; the requests follow Jellyfin's documented API.
 
 Moved on 2026-11-19 (plugins.md §21, 6b): the Jellyfin client is the `jellyfin` plugin (`plugins/jellyfin`) behind `reelix:media.server@1`; `trends.ts` reads the history through the seam (`items` with `played` and `favourite`), and the choice of users stays in core (`chooseWatchUsers`, with the provider's `watchUsers`). Its tests are in `packages/core/test/trends.test.ts` and `plugins/jellyfin/test`, with the fake moved to `plugins/jellyfin/test/fake-jellyfin.ts`. The Bangumi trends of §3 are tested there too, with a fake Bangumi (`plugins/bangumi/test/fake-bangumi.ts`); not against the real Bangumi API.
+
+Updated on 2026-12-25: "For you" also reads the owner's collections ([collections.md](collections.md) §6.2) via deterministic `collectionsTasteText()` (wrapped with `markOutside` in `suggestionPrompt()`, hashed into `suggestionBasis()`, and counted in `nothing_known`).

@@ -39,6 +39,8 @@ export type TmdbDetails = {
 	original_title: string;
 	english_title?: string;
 	year?: number;
+	/** Exact TMDB release_date (movie) or first_air_date (tv), YYYY-MM-DD when known. */
+	release_date?: string;
 	runtime?: number;
 	episode_run_time?: number[];
 	overview?: string;
@@ -204,6 +206,7 @@ export class TmdbClient {
 			original_title: raw.original_title ?? raw.original_name,
 			english_title: english,
 			year: date ? Number(date.slice(0, 4)) || undefined : undefined,
+			release_date: date || undefined,
 			runtime: raw.runtime ?? undefined,
 			episode_run_time: raw.episode_run_time,
 			overview: raw.overview,

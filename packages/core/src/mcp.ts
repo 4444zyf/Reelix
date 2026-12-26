@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
+import type { CollectionDetail, CollectionSummary } from "./collections.ts";
 import { json } from "./db.ts";
 import type { DownloadView } from "./downloads.ts";
 import { dismissInbox } from "./inbox.ts";
@@ -26,8 +27,8 @@ const MCP_DAY_LIMITS: McpLimits = { asks_per_day: 50, downloads_per_day: 10, tok
 export const MCP_RUN_LIMITS = { tool_calls: 30, downloads: 3, work_ms: 10 * 60_000 } as const;
 export const MCP_QUESTION_MS = 24 * 3_600_000;
 
-/** Deny by default (§4.2): the operations the three exact reads run. Nothing else exists for a client. */
-const MCP_READ_OPERATIONS: readonly string[] = ["library.list", "title.find", "download.status"];
+/** Deny by default (§4.2): the operations the exact reads run. Nothing else exists for a client. */
+const MCP_READ_OPERATIONS: readonly string[] = ["library.list", "title.find", "download.status", "collections.list", "collections.get"];
 /** What an ask's session reaches (§5.2), and nothing else, whichever tool asks. */
 const MCP_SESSION_OPERATIONS: readonly string[] = [...MCP_READ_OPERATIONS, "title.trending", "release.search", "release.files", "download.add", "download.remove"];
 
@@ -187,6 +188,52 @@ export function downloadsAnswer(o: DownloadView[]) {
 /** `title_trending` inside an ask: id, kind, name, year and whether it is in the library. */
 export function trendingAnswer(o: { items: { id: string; kind?: string; name: string; year?: number | null; in_library?: boolean }[] }) {
 	return { items: o.items.map((x) => ({ id: x.id, kind: x.kind ?? null, name: x.name, year: x.year ?? null, in_library: !!x.in_library })) };
+}
+
+/** Shared strict allowlisted projection for `reelix_collections` / `collections_list` (no paths, cover internals, or provenance). */
+export function collectionsListAnswer(o: { collections: CollectionSummary[] }, query?: string) {
+	const q = query?.trim().toLowerCase();
+	const list = q ? o.collections.filter((c) => c.name.toLowerCase().includes(q) || c.notes.toLowerCase().includes(q)) : o.collections;
+	return {
+		collections: list.map((c) => ({
+			id: c.id,
+			name: c.name,
+			notes: c.notes,
+			locked: c.locked,
+			item_count: c.item_count,
+			owned_count: c.owned_count,
+			missing_count: c.missing_count,
+			updated_at: c.updated_at,
+		})),
+	};
+}
+
+/** Shared strict allowlisted projection for `reelix_collection` / `collections_get` (no exclusions, paths, or provenance). */
+export function collectionDetailAnswer(d: CollectionDetail) {
+	return {
+		id: d.id,
+		name: d.name,
+		notes: d.notes,
+		locked: d.locked,
+		total_items: d.total_items,
+		owned_count: d.owned_count,
+		missing_count: d.missing_count,
+		limit: d.limit,
+		offset: d.offset,
+		updated_at: d.updated_at,
+		items: d.items.map((it) => ({
+			position: it.position,
+			title_id: it.title_id,
+			kind: it.kind,
+			media_class: it.media_class,
+			name: it.name,
+			original_name: it.original_name,
+			year: it.year,
+			in_library: it.in_library,
+			file_count: it.file_count,
+			note: it.note,
+		})),
+	};
 }
 
 // ------------------------------------------------------------------ the calls a client made (§4.4)

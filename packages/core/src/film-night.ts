@@ -8,6 +8,7 @@ import { LANGUAGES, type Language, TMDB_LOCALES } from "./config.ts";
 import { json, kvGet } from "./db.ts";
 import { downloader } from "./downloader.ts";
 import { addDownload, getDownload, resumeAdd } from "./downloads.ts";
+import { hasPlayableFiles } from "./collections.ts";
 import { tr } from "./i18n.ts";
 import { addInbox } from "./inbox.ts";
 import { markOutside } from "./outside.ts";
@@ -25,12 +26,12 @@ import { ReelixError, errorMessage, newId, nowIso } from "./util.ts";
  */
 
 export type FilmNightState = "draft" | "voting" | "decided" | "ready" | "done" | "cancelled";
-export type FilmLimits = { max_minutes?: number; exclude_genres?: string[] };
+export type FilmLimits = { max_minutes?: number; exclude_genres?: string[]; collection_id?: string; collection_name?: string; include_watched?: boolean };
 export type Availability = "yes" | "no" | "unknown" | "owned";
 export type AttemptState = "choosing" | "downloading" | "filed" | "gave_up";
 
 /** A candidate code offered: the agent picks among these only. */
-export type PoolFilm = { id: string; name: string; year?: number; runtime?: number; genres: string[]; owned: boolean; source: "library" | "discover" | "recommended" | "trending"; overview?: string };
+export type PoolFilm = { id: string; name: string; year?: number; runtime?: number; genres: string[]; owned: boolean; source: "library" | "collection" | "discover" | "recommended" | "trending"; overview?: string };
 
 /** What a guest is shown of one film, in one language (§4.4). */
 export type GuestFilm = { title: string; overview: string; genres: string[] };
@@ -151,10 +152,23 @@ export function limitBreaks(limits: FilmLimits, f: { runtime?: number | null; ge
 	return out;
 }
 
-function checkLimits(l: FilmLimits): FilmLimits {
+function checkLimits(app: Reelix, l: FilmLimits): FilmLimits {
 	const exclude = [...new Set((l.exclude_genres ?? []).map((g) => g.trim()).filter(Boolean))];
 	for (const g of exclude) if (!FILM_GENRES.some((x) => x.toLowerCase() === g.toLowerCase())) throw new ReelixError("invalid_input", `"${g}" is not one of TMDB's film genres: ${FILM_GENRES.join(", ")}.`);
-	return { ...(l.max_minutes ? { max_minutes: l.max_minutes } : {}), ...(exclude.length ? { exclude_genres: exclude.map((g) => FILM_GENRES.find((x) => x.toLowerCase() === g.toLowerCase())!) } : {}) };
+	let collection_id: string | undefined;
+	let collection_name: string | undefined;
+	if (l.collection_id?.trim()) {
+		const row = app.db.prepare("SELECT id, name FROM collections WHERE id = ?").get(l.collection_id.trim()) as { id: string; name: string } | undefined;
+		if (!row) throw new ReelixError("not_found", `Collection "${l.collection_id}" was not found.`);
+		collection_id = row.id;
+		collection_name = row.name;
+	}
+	return {
+		...(l.max_minutes ? { max_minutes: l.max_minutes } : {}),
+		...(exclude.length ? { exclude_genres: exclude.map((g) => FILM_GENRES.find((x) => x.toLowerCase() === g.toLowerCase())!) } : {}),
+		...(collection_id ? { collection_id, collection_name } : {}),
+		...(l.include_watched ? { include_watched: true } : {}),
+	};
 }
 
 // ------------------------------------------------------------------ candidates (§4.2)
@@ -189,6 +203,41 @@ export async function filmCandidates(app: Reelix, limits: FilmLimits, seeds: str
 		if (why.length) return leave(why);
 		pool.push(f);
 	};
+
+	if (limits.collection_id) {
+		const members = app.db
+			.prepare(
+				`SELECT t.* FROM collection_items ci
+				 JOIN titles t ON t.id = ci.title_id
+				 WHERE ci.collection_id = ?
+				 ORDER BY ci.position ASC, ci.title_id ASC`,
+			)
+			.all(limits.collection_id) as TitleRow[];
+		for (const r of members) {
+			if (r.kind !== "movie") {
+				leave(["not a film"]);
+				continue;
+			}
+			if (r.tmdb_id === null) {
+				leave(["local title (no TMDB id)"]);
+				continue;
+			}
+			if (!limits.include_watched && watched.has(r.id)) {
+				leave(["already watched"]);
+				continue;
+			}
+			if (!r.runtime_min) await fetchTitle(app, "movie", r.tmdb_id).catch(() => undefined);
+			const fresh = app.db.prepare("SELECT * FROM titles WHERE id = ?").get(r.id) as TitleRow | undefined;
+			if (!fresh) continue;
+			const why = limitBreaks(limits, { runtime: fresh.runtime_min, genres: rowToTitle(fresh).genres });
+			if (why.length) {
+				leave(why);
+				continue;
+			}
+			if (pool.length < MAX_POOL) pool.push(poolOf(fresh, "collection", hasPlayableFiles(app, r.id)));
+		}
+		return { pool, left_out };
+	}
 
 	const owned = app.db.prepare(`SELECT t.* FROM titles t WHERE t.kind = 'movie' AND t.tmdb_id IS NOT NULL AND ${IN_LIBRARY} ORDER BY t.updated_at DESC`).all() as TitleRow[];
 	for (const r of owned) {
@@ -571,6 +620,8 @@ defineOperation({
 		guests: Type.Integer({ minimum: 2, maximum: 20, description: "people, the owner included" }),
 		max_minutes: Type.Optional(Type.Integer({ minimum: 30, maximum: 600 })),
 		exclude_genres: Type.Optional(Type.Array(Type.String(), { description: `among ${FILM_GENRES.join(", ")}` })),
+		collection_id: Type.Optional(Type.String({ description: "restrict candidates strictly to movies inside this collection (col_...)" })),
+		include_watched: Type.Optional(Type.Boolean({ description: "allow already-watched movies when planning from a collection" })),
 		wishes: Type.Optional(Type.String({ description: "wishes in words, e.g. something light" })),
 		seeds: Type.Optional(Type.Array(Type.String(), { description: "title ids whose TMDB recommendations to add" })),
 		closes_at: Type.Optional(Type.String({ description: "end of voting, local time; at least 6 hours before the evening" })),
@@ -582,8 +633,12 @@ defineOperation({
 		const starts = parseTime(i.starts_at, "starts_at");
 		if (starts.getTime() <= Date.now()) throw new ReelixError("invalid_input", "The evening is in the past.");
 		const closes = closingTime(starts, i.closes_at ? parseTime(i.closes_at, "closes_at") : undefined);
-		const limits = checkLimits({ max_minutes: i.max_minutes, exclude_genres: i.exclude_genres });
+		const limits = checkLimits(ctx.app, { max_minutes: i.max_minutes, exclude_genres: i.exclude_genres, collection_id: i.collection_id, include_watched: i.include_watched });
 		const { pool, left_out } = await filmCandidates(ctx.app, limits, i.seeds ?? []);
+		if (limits.collection_id && pool.length < VOTED) {
+			const detail = Object.entries(left_out).map(([why, n]) => `${n} ${why}`).join("; ");
+			throw new ReelixError("too_few_candidates", `Collection "${limits.collection_name ?? limits.collection_id}" has only ${pool.length} eligible film(s) (need at least ${VOTED})${detail ? `; left out: ${detail}` : ""}.`);
+		}
 		const id = newId("fn_");
 		ctx.app.db
 			.prepare("INSERT INTO film_nights (id, sentence, wishes, starts_at, closes_at, guests, limits_json, pool_json, left_out_json, state, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)")
@@ -627,12 +682,19 @@ defineOperation({
 		for (const pick of picks) {
 			const id = pick.title_id;
 			const offered = pool.find((c) => c.id === id);
-			if (!offered && !pick.by_owner) throw new ReelixError("invalid_input", `${id} is not among this plan's candidates. Pick among them; a film the owner named goes in with by_owner=true.`);
+			if (limits.collection_id) {
+				const member = app.db.prepare("SELECT 1 FROM collection_items WHERE collection_id = ? AND title_id = ?").get(limits.collection_id, id);
+				if (!member) throw new ReelixError("invalid_input", `${id} is not in collection "${limits.collection_name ?? limits.collection_id}". A collection-scoped film night only accepts its members (even with by_owner=true).`);
+			}
+			if (!offered && !pick.by_owner) {
+				throw new ReelixError("invalid_input", `${id} is not among this plan's candidates. Pick among them; a film the owner named goes in with by_owner=true.`);
+			}
 			const t = requireTitle(app, id);
 			if (t.kind !== "movie") throw new ReelixError("invalid_input", `${id} is not a film: a film night is one sitting.`);
+			if (limits.collection_id && t.tmdb_id === null) throw new ReelixError("invalid_input", `${id} is a local title without a TMDB id and cannot be used in a film night vote.`);
 			const breaks = limitBreaks(limits, { runtime: t.runtime_min, genres: t.genres });
 			if (breaks.length && !pick.by_owner) throw new ReelixError("invalid_input", `${id} no longer fits this plan's limits: ${breaks.join(", ")}.`);
-			const owned = ownedNow(app, id);
+			const owned = limits.collection_id ? hasPlayableFiles(app, id) : ownedNow(app, id);
 			const a = owned ? { available: "owned" as const, note: null } : await availability(app, id);
 			checked.push({ title_id: id, reason: pick.reason.trim().slice(0, 300), by_owner: !!pick.by_owner, breaks, owned, available: a.available, note: a.note });
 		}

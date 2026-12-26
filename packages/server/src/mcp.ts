@@ -3,7 +3,7 @@ import { McpServer, WebStandardStreamableHTTPServerTransport, createMcpHandler, 
 import type { Context, Hono } from "hono";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { type McpClient, type Reelix, ReelixError, clientOfToken, downloadsAnswer, errorMessage, getMcpClient, libraryAnswer, originAllowed, recordMcpCall, redactDeep, runOperation, titleAnswer } from "@reelix/core";
+import { type McpClient, type Reelix, ReelixError, clientOfToken, collectionDetailAnswer, collectionsListAnswer, downloadsAnswer, errorMessage, getMcpClient, libraryAnswer, originAllowed, recordMcpCall, redactDeep, runOperation, titleAnswer } from "@reelix/core";
 import { AttemptLimit } from "./auth.ts";
 import { MAX_WAIT_S, type McpAsks } from "./mcp-ask.ts";
 
@@ -119,6 +119,8 @@ function mcpServerFor(app: Reelix, client: McpClient, asks: McpAsks | undefined)
 		async (i: { query: string; year?: number }) => titleAnswer(app, await read("title.find", { query: i.query, year: i.year })),
 	);
 	addTool(app, server, client, "reelix_downloads", "Reelix's downloads, or one by hash: hash, name, title, state, progress (0-1), size in bytes and estimated seconds left.", Type.Object({ hash: Type.Optional(Type.String({ description: "a download's hash, or its first 6+ characters" })) }), async (i: { hash?: string }) => downloadsAnswer(await read("download.status", i.hash ? { hash: i.hash } : { all_titles: true })));
+	addTool(app, server, client, "reelix_collections", "The owner's collections (living groupings of films, shows and anime, including unowned titles): id, name, notes, locked state, and owned/missing counts.", Type.Object({ query: Type.Optional(Type.String({ description: "filter by name or notes" })) }), async (i: { query?: string }) => collectionsListAnswer(await read("collections.list", i.query ? { query: i.query } : {}), i.query));
+	addTool(app, server, client, "reelix_collection", "Read one collection's notes, custom order, members, ownership status and item notes.", Type.Object({ id: Type.String({ description: "collection id (col_...)" }), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })), offset: Type.Optional(Type.Integer({ minimum: 0 })) }), async (i: { id: string; limit?: number; offset?: number }) => collectionDetailAnswer(await read("collections.get", i)));
 	if (client.may_ask && asks) {
 		addTool(
 			app,

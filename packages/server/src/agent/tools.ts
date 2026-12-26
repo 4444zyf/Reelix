@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, sameData, tr, typedToolsOff } from "@reelix/core";
+import { APPROVE_OPTIONS, type ApprovalRequest, type InboxItem, type Reelix, type StandingMatches, type StandingRule, activeHidden, addInbox, approvalRequest, askableSecret, configChange, createApproval, effectLabel, errorMessage, getCollectionCardSnapshot, getHandle, getPath, getTitle, hasApproval, humanBytes, hiddenApprovalInput, newId, planNeedsApproval, destructiveApproval, playTarget, pluginCard, prepareInput, releaseOfHandle, requireTitle, runOperation, sameData, tr, typedToolsOff } from "@reelix/core";
 import { MAX_IMAGE_BYTES, MAX_REVIEW_BYTES, imageMimeType, isAllowedArtifactPath, makeReviewFrame } from "../media.ts";
 
 /** A film night's operations that are the owner's decision, and those whose result is shown as the plan's card. */
@@ -1430,10 +1430,10 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 		name: "show",
 		label: "show",
 		description:
-			"Put a rich card in the chat for the owner: kind=title (id), play (id, optional season/episode: buttons that open it in the owner's player; use it when they want to watch something in the library), releases (handles: the three that fit the owner's preferences best, your pick first; pick + reason), plan (items), image (path, e.g. a screenshot or QR code), verification (path + instructions), text (markdown). Cards with buttons let the owner act with one click.",
+			"Put a rich card in the chat for the owner: kind=title (id), play (id, optional season/episode: buttons that open it in the owner's player; use it when they want to watch something in the library), collection (id: a collection card with cover, progress and preview items), releases (handles: the three that fit the owner's preferences best, your pick first; pick + reason), plan (items), image (path, e.g. a screenshot or QR code), verification (path + instructions), text (markdown). Cards with buttons let the owner act with one click.",
 		parameters: Type.Object({
-			kind: Type.Union([Type.Literal("title"), Type.Literal("play"), Type.Literal("releases"), Type.Literal("plan"), Type.Literal("image"), Type.Literal("verification"), Type.Literal("text"), Type.Literal("progress")]),
-			id: Type.Optional(Type.String({ description: "title id for kind=title or play" })),
+			kind: Type.Union([Type.Literal("title"), Type.Literal("play"), Type.Literal("collection"), Type.Literal("releases"), Type.Literal("plan"), Type.Literal("image"), Type.Literal("verification"), Type.Literal("text"), Type.Literal("progress")]),
+			id: Type.Optional(Type.String({ description: "title id for kind=title or play, or collection id (col_...) for kind=collection" })),
 			season: Type.Optional(Type.Integer({ description: "for kind=play" })),
 			episode: Type.Optional(Type.Integer({ description: "for kind=play" })),
 			handles: Type.Optional(Type.Array(Type.String(), { description: "release handles for kind=releases" })),
@@ -1452,6 +1452,9 @@ export function buildTools(tc: ToolContext): AnyTool[] {
 				card = { kind: "title", title: t };
 			} else if (p.kind === "play") {
 				card = { kind: "play", play: await playTarget(tc.app, p.id, { season: p.season, episode: p.episode }) };
+			} else if (p.kind === "collection") {
+				if (typeof p.id !== "string" || !p.id.trim()) throw new Error("kind=collection requires a non-empty collection id.");
+				card = { kind: "collection", collection: getCollectionCardSnapshot(tc.app, p.id.trim()) };
 			} else if (p.kind === "releases") {
 				const releases = (p.handles ?? []).map((h: string) => releaseOfHandle(tc.app, h));
 				card = { kind: "releases", releases, pick: p.pick, reason: p.reason };

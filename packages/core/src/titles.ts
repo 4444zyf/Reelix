@@ -15,6 +15,7 @@ export type TitleRow = {
 	original_name: string | null;
 	folder_name: string | null;
 	year: number | null;
+	release_date: string | null;
 	names_json: string;
 	imdb_id: string | null;
 	douban_id: string | null;
@@ -86,10 +87,10 @@ export function upsertFromTmdb(app: Reelix, d: TmdbDetails): Title {
 	const seasons = d.seasons?.map((s) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date, name: s.name, poster_path: s.poster_path, overview: s.overview }));
 	app.db
 		.prepare(
-			`INSERT INTO titles (id, kind, tmdb_id, media_class, name, original_name, folder_name, year, names_json, imdb_id, runtime_min, seasons_json, poster_path, rating, overview, original_language, origin_country_json, genres_json, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO titles (id, kind, tmdb_id, media_class, name, original_name, folder_name, year, release_date, names_json, imdb_id, runtime_min, seasons_json, poster_path, rating, overview, original_language, origin_country_json, genres_json, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET name=excluded.name, original_name=excluded.original_name, folder_name=COALESCE(titles.folder_name, excluded.folder_name),
-			   year=excluded.year, names_json=excluded.names_json, imdb_id=COALESCE(excluded.imdb_id, titles.imdb_id), runtime_min=excluded.runtime_min,
+			   year=excluded.year, release_date=COALESCE(excluded.release_date, titles.release_date), names_json=excluded.names_json, imdb_id=COALESCE(excluded.imdb_id, titles.imdb_id), runtime_min=excluded.runtime_min,
 			   seasons_json=excluded.seasons_json, poster_path=excluded.poster_path, rating=excluded.rating, overview=excluded.overview,
 			   original_language=excluded.original_language, origin_country_json=excluded.origin_country_json, genres_json=excluded.genres_json, updated_at=excluded.updated_at`,
 		)
@@ -102,6 +103,7 @@ export function upsertFromTmdb(app: Reelix, d: TmdbDetails): Title {
 			d.original_title,
 			folder,
 			d.year ?? null,
+			d.release_date ?? null,
 			JSON.stringify(d.names),
 			d.imdb_id ?? null,
 			d.runtime ?? d.episode_run_time?.[0] ?? null,

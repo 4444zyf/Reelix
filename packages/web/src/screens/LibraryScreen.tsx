@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, FolderCheck, FolderInput, FolderSearch, Library, Newspaper, Rss, Search, Star } from "lucide-react";
+import { ChevronRight, FolderCheck, FolderInput, FolderSearch, Library, Newspaper, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
-import { Poster } from "../components/common/Poster";
 import { Screen } from "../components/common/Screen";
 import { Empty, ErrorState } from "../components/common/States";
 import { Button } from "../components/ui/button";
@@ -11,49 +10,14 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
 import { CollectionTab } from "../components/media/CollectionTab";
+import { CollectionsTab } from "../components/media/CollectionsTab";
 import { useFollows } from "../components/media/Follows";
-import { PlayButton } from "../components/media/PlayButton";
-import type { LibraryList, PlayTarget } from "../lib/types";
-import { cn, formatNumber } from "../lib/utils";
+import { MEDIA_GRID, MediaCard, type MediaCardItem } from "../components/media/MediaCard";
+import { cn } from "../lib/utils";
 import { useShortPath } from "../lib/paths";
 import { OPENED_KEY } from "./ProgrammeScreen";
 
-type LibraryTitle = LibraryList["titles"][number];
-/** A poster on the wall: a title in the library, or a followed one with nothing filed yet. */
-type Item = Pick<LibraryTitle, "id" | "name" | "year" | "poster_path" | "file_count"> & Partial<Pick<LibraryTitle, "rating" | "media_class" | "original_name" | "names">>;
-
-/** As many poster columns as fit (#6): two on a phone, more on a wider pane, never oversized posters. */
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4";
-
-function MediaCard({ t, followed, play }: { t: Item; followed?: boolean; play?: PlayTarget }) {
-	const { t: tr } = useTranslation("library");
-	const kinds: Record<string, string> = { movie: tr("kinds.movie"), show: tr("kinds.show"), anime: tr("kinds.anime") };
-	return (
-		<div className="group relative">
-		<Link to={`/library/${encodeURIComponent(t.id)}`} className="group block focus-visible:outline-none">
-			<div className="relative overflow-hidden rounded-xl shadow-[0_12px_30px_rgb(0_0_0/0.3)] transition-all group-hover:-translate-y-1 group-hover:shadow-[0_20px_40px_rgb(0_0_0/0.4)] group-hover:ring-2 group-hover:ring-primary/50 group-focus-visible:ring-2 group-focus-visible:ring-primary">
-				<Poster path={t.poster_path} alt={t.name} className="rounded-none" />
-				<div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2 pt-8">
-					<p className="display line-clamp-2 text-base leading-tight text-white">{t.name}</p>
-					<div className="mt-0.5 flex items-center gap-2 text-[11px] text-gray-300">
-						<span>{t.year ?? "—"}</span>
-						{t.rating ? (
-							<span className="inline-flex items-center gap-0.5">
-								<Star className="h-3 w-3 text-rating" />
-								{formatNumber(Number(t.rating), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-							</span>
-						) : null}
-						<span className="ml-auto">{tr("wall.files", { count: t.file_count })}</span>
-					</div>
-				</div>
-				{followed && <Rss className="absolute left-2 top-2 h-4 w-4 rounded bg-black/60 p-0.5 text-primary" aria-label={tr("wall.followed")} />}
-				{t.media_class && t.media_class !== "movie" && <span className="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">{kinds[t.media_class] ?? t.media_class}</span>}
-			</div>
-		</Link>
-		{play && <PlayButton target={play} compact className="absolute left-1/2 top-[38%] -translate-x-1/2 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:focus-within:opacity-100 md:group-hover:opacity-100" />}
-		</div>
-	);
-}
+type Item = MediaCardItem;
 
 /** How long the line about the latest programme stays at the top: a week, and a day's grace for a late issue. */
 const PROGRAMME_LINE_MS = 8 * 86_400_000;
@@ -95,7 +59,9 @@ export function LibraryScreen() {
 	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList });
 	// In the address, so going back to the Library returns to the same tab and filter (docs/web-app.md, "Touch and the Home Screen app").
 	const [params, setParams] = useSearchParams();
-	const cls = params.get("tab") ?? "all";
+	// Normalize legacy `?tab=collection` alias to `curator` before Tabs, rendering, and search input visibility.
+	const rawTab = params.get("tab") ?? "all";
+	const cls = rawTab === "collection" ? "curator" : rawTab;
 	const q = params.get("q") ?? "";
 	const setParam = (k: string, v: string, none: string) =>
 		setParams(
@@ -160,20 +126,23 @@ export function LibraryScreen() {
 							<TabsTrigger value="show">{tr("wall.tabs.show")}</TabsTrigger>
 							<TabsTrigger value="anime">{tr("wall.tabs.anime")}</TabsTrigger>
 							<TabsTrigger value="following">{tr("wall.tabs.following")}</TabsTrigger>
-							<TabsTrigger value="collection">{tr("wall.tabs.collection")}</TabsTrigger>
+							<TabsTrigger value="collections">{tr("wall.tabs.collections")}</TabsTrigger>
+							<TabsTrigger value="curator">{tr("wall.tabs.curator")}</TabsTrigger>
 						</TabsList>
 					</Tabs>
-					{cls !== "collection" && <Input type="search" aria-label={tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("wall.filter")} className="h-10 w-full sm:w-60" />}
+					{cls !== "curator" && <Input type="search" aria-label={cls === "collections" ? tr("collections.filter") : tr("wall.filter")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={cls === "collections" ? tr("collections.filter") : tr("wall.filter")} className="h-10 w-full sm:w-60" />}
 				</div>
 			}
 		>
 			<ProgrammeLine />
-			{cls === "collection" ? (
+			{cls === "collections" ? (
+				<CollectionsTab query={q} />
+			) : cls === "curator" ? (
 				<CollectionTab />
 			) : error ? (
 				<ErrorState error={error} onRetry={() => refetch()} />
 			) : isLoading ? (
-				<div className={GRID}>
+				<div className={MEDIA_GRID}>
 					{Array.from({ length: 12 }).map((_, i) => (
 						<div key={i} className="aspect-[2/3] w-full animate-pulse rounded-lg bg-muted" />
 					))}
@@ -187,14 +156,14 @@ export function LibraryScreen() {
 					</Empty>
 				)
 			) : (
-				<div className={GRID}>
+				<div className={MEDIA_GRID}>
 					{titles.map((t) => (
 						<MediaCard key={t.id} t={t} followed={followed.has(t.id)} play={play.data?.targets[t.id]} />
 					))}
 				</div>
 			)}
 
-			{untracked.length > 0 && cls !== "collection" && (
+			{untracked.length > 0 && cls !== "curator" && cls !== "collections" && (
 				<div className="surface-card mt-8 rounded-xl p-4">
 					<div className="flex flex-wrap items-center gap-2">
 						<FolderSearch className="h-4 w-4 text-warning" />

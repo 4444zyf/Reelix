@@ -2,7 +2,7 @@ import { Clapperboard, FileText, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChat } from "../../lib/chat";
-import type { Candidate, Card, Download, IndexerOutcome, PlanItem, PlayTarget, PluginCardData, Release, SubtitleSearch, Title, WatchAnswer } from "../../lib/types";
+import type { Candidate, Card, CollectionCardSnapshot, Download, IndexerOutcome, PlanItem, PlayTarget, PluginCardData, Release, SubtitleSearch, Title, WatchAnswer } from "../../lib/types";
 import { BrowserHandoffCard } from "../browser/BrowserHandoffCard";
 import { PlayCard } from "../media/PlayButton";
 import { Markdown } from "../common/Markdown";
@@ -18,6 +18,7 @@ import { PluginCard } from "./PluginCard";
 import { ProgressCard } from "./ProgressCard";
 import { ReleasesCard } from "./ReleasesCard";
 import { StandingDraft } from "../settings/StandingApprovals";
+import { CollectionCard } from "./CollectionCard";
 import { TitleCard } from "./TitleCard";
 import { WatchAnswerView } from "../watch/WatchPanel";
 
@@ -39,6 +40,8 @@ export function ChatCard({ card, threadId, readOnly }: { card: Card; threadId?: 
 			return c.play ? <PlayCard target={c.play as PlayTarget} /> : null;
 		case "title":
 			return c.title ? <TitleCard title={c.title as Title} /> : null;
+		case "collection":
+			return c.collection ? <CollectionCard collection={c.collection as CollectionCardSnapshot} readOnly={readOnly} canReply={canReply} /> : null;
 		case "candidates":
 			return <CandidatesCard candidates={(c.candidates ?? []) as Candidate[]} onPick={canReply ? (x) => tell(x.year ? t("cards.agent.candidateYear", { name: x.name, year: x.year, id: x.id }) : t("cards.agent.candidate", { name: x.name, id: x.id })) : undefined} />;
 		case "releases":

@@ -9,6 +9,7 @@ import { parsedFacts } from "./releases.ts";
 import type { Title } from "./titles.ts";
 import { AUDIO_EXT, SUB_EXT, VIDEO_EXT, isDiscStructure } from "./torrent.ts";
 import { type FolderTitle, allLibraryFolders, decidedText, folderLabel, libraryFolderFor, libraryRootFor, undecidedProblem, within } from "./library-folders.ts";
+import { emitLibraryArrival, hasAnyCollectionItem, playableFileCount, recordPlayableArrivalTx } from "./collections.ts";
 import { ReelixError, nowIso } from "./util.ts";
 
 export type PlanItem = {
@@ -164,14 +165,45 @@ function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): voi
 		 ON CONFLICT(dest) DO UPDATE SET source = excluded.source, title_id = COALESCE(excluded.title_id, files.title_id), download_hash = COALESCE(excluded.download_hash, files.download_hash)`,
 	);
 	const fid = app.db.prepare("SELECT id FROM files WHERE dest = ?");
+	const existingTitle = app.db.prepare("SELECT title_id FROM files WHERE dest = ?");
 	const ep = app.db.prepare("INSERT OR IGNORE INTO file_episodes (file_id, season, episode) VALUES (?, ?, ?)");
-	plan.items.forEach((item, i) => {
-		const r = results[i]!;
-		if (r.status !== "linked" && r.status !== "already") return;
-		ins.run(plan.title_id ?? null, plan.download_hash ?? null, item.source, item.dest, item.kind, item.version ?? null, nowIso());
-		const id = (fid.get(item.dest) as { id: number }).id;
-		for (const e of item.episodes ?? []) ep.run(id, e.season, e.episode);
-	});
+	const affected = new Set<string>();
+	if (plan.title_id) affected.add(plan.title_id);
+	const beforePlayable = new Map<string, number>();
+	const newlyArrived: string[] = [];
+
+	app.db.exec("BEGIN");
+	try {
+		for (let i = 0; i < plan.items.length; i++) {
+			const r = results[i]!;
+			if (r.status !== "linked" && r.status !== "already") continue;
+			const item = plan.items[i]!;
+			const prev = (existingTitle.get(item.dest) as { title_id: string | null } | undefined)?.title_id;
+			if (prev) affected.add(prev);
+		}
+		for (const tid of affected) beforePlayable.set(tid, playableFileCount(app, tid));
+
+		plan.items.forEach((item, i) => {
+			const r = results[i]!;
+			if (r.status !== "linked" && r.status !== "already") return;
+			ins.run(plan.title_id ?? null, plan.download_hash ?? null, item.source, item.dest, item.kind, item.version ?? null, nowIso());
+			const id = (fid.get(item.dest) as { id: number }).id;
+			for (const e of item.episodes ?? []) ep.run(id, e.season, e.episode);
+		});
+		for (const [tid, before] of beforePlayable) {
+			if (recordPlayableArrivalTx(app, tid, before)) newlyArrived.push(tid);
+		}
+		app.db.exec("COMMIT");
+	} catch (e) {
+		try {
+			app.db.exec("ROLLBACK");
+		} catch {}
+		throw e;
+	}
+	for (const tid of newlyArrived) emitLibraryArrival(app, tid);
+	if ([...affected].some((tid) => hasAnyCollectionItem(app, tid))) {
+		app.emit({ type: "collections" });
+	}
 }
 
 // ------------------------------------------------------------------ code planning (no model)

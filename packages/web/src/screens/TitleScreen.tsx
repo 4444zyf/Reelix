@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Captions, CheckCircle2, History as HistoryIcon, Map as MapIcon, Rss, Download as DownloadIcon, FileVideo, NotebookPen, Search, Star, Trash2, TriangleAlert, Wrench } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Captions, Check, CheckCircle2, History as HistoryIcon, Layers, Map as MapIcon, Plus, Rss, Download as DownloadIcon, FileVideo, NotebookPen, Search, Star, Trash2, TriangleAlert, Wrench } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -11,6 +11,7 @@ import { Screen } from "../components/common/Screen";
 import { ErrorState, Loading, Spinner } from "../components/common/States";
 import { toast } from "../components/hooks/use-toast";
 import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Select } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Progress } from "../components/ui/progress";
@@ -188,6 +189,110 @@ function NoteEditor({ t }: { t: Title }) {
 	);
 }
 
+function TitleCollections({ t }: { t: Title }) {
+	const { t: tr } = useTranslation("library");
+	const qc = useQueryClient();
+	const [open, setOpen] = useState(false);
+	const [newName, setNewName] = useState("");
+	const memberOf = useQuery({ queryKey: ["collections", { title_id: t.id }], queryFn: () => endpoints.collections({ title_id: t.id }) });
+	const allCols = useQuery({ queryKey: ["collections"], queryFn: () => endpoints.collections(), enabled: open });
+	const memberIds = new Set((memberOf.data?.collections ?? []).map((c) => c.id));
+	const refresh = () => {
+		void qc.invalidateQueries({ queryKey: ["collections"] });
+		void qc.invalidateQueries({ queryKey: ["collection-detail"] });
+		void qc.invalidateQueries({ queryKey: ["collection"] });
+		void qc.invalidateQueries({ queryKey: ["suggestions"] });
+	};
+	const toggle = useMutation({
+		mutationFn: async ({ id, included }: { id: string; included: boolean }) =>
+			included ? endpoints.removeCollectionItems(id, [t.id]) : endpoints.addCollectionItems(id, [{ title_id: t.id }]),
+		onSuccess: refresh,
+		onError: (e) => toast({ title: tr("collections.saveFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" }),
+	});
+	const create = useMutation({
+		mutationFn: () => endpoints.createCollection({ name: newName.trim(), items: [{ title_id: t.id }] }),
+		onSuccess: () => {
+			setNewName("");
+			refresh();
+		},
+		onError: (e) => toast({ title: tr("collections.createFailed"), description: e instanceof Error ? e.message : String(e), variant: "destructive" }),
+	});
+	const cols = memberOf.data?.collections ?? [];
+	return (
+		<div className="space-y-2">
+			<div className="flex flex-wrap items-center gap-1.5">
+				{memberOf.isLoading ? (
+					<Spinner />
+				) : memberOf.error ? (
+					<ErrorState error={memberOf.error} onRetry={() => memberOf.refetch()} />
+				) : cols.length === 0 ? (
+					<p className="text-sm text-muted-foreground">{tr("title.noCollections")}</p>
+				) : (
+					cols.map((c) => (
+						<Link key={c.id} to={`/library/collections/${encodeURIComponent(c.id)}`} className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium hover:bg-surface-hover">
+							<Layers className="h-3.5 w-3.5 text-primary" />
+							{c.name}
+						</Link>
+					))
+				)}
+				<Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>
+					<Plus className="h-3.5 w-3.5" />
+					{tr("title.addToCollection")}
+				</Button>
+			</div>
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent className="surface-card max-h-[80vh] max-w-md overflow-y-auto rounded-xl">
+					<DialogHeader>
+						<DialogTitle>{tr("title.addToCollection")}</DialogTitle>
+					</DialogHeader>
+					<div className="space-y-3">
+						<form
+							className="flex gap-2"
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (newName.trim()) create.mutate();
+							}}
+						>
+							<Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={tr("collections.namePlaceholder")} maxLength={120} className="h-9" />
+							<Button type="submit" size="sm" className="h-9 shrink-0" disabled={!newName.trim() || create.isPending}>
+								{create.isPending ? <Spinner /> : <Plus className="h-4 w-4" />}
+								{tr("collections.create")}
+							</Button>
+						</form>
+						{allCols.isLoading ? (
+							<Spinner />
+						) : allCols.error ? (
+							<ErrorState error={allCols.error} onRetry={() => allCols.refetch()} />
+						) : (
+							<ul className="space-y-1.5">
+								{(allCols.data?.collections ?? []).map((c) => {
+									const included = memberIds.has(c.id);
+									return (
+										<li key={c.id}>
+											<button
+												type="button"
+												disabled={toggle.isPending}
+												onClick={() => toggle.mutate({ id: c.id, included })}
+												className="flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm hover:bg-surface-hover"
+											>
+												<span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${included ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
+													{included && <Check className="h-3 w-3" />}
+												</span>
+												<span className="min-w-0 flex-1 truncate">{c.name}</span>
+												<span className="text-xs text-muted-foreground">{tr("collections.progress", { owned: c.owned_count, total: c.item_count })}</span>
+											</button>
+										</li>
+									);
+								})}
+							</ul>
+						)}
+					</div>
+				</DialogContent>
+			</Dialog>
+		</div>
+	);
+}
+
 function MediaClassPicker({ t }: { t: Title }) {
 	const { t: tr } = useTranslation("library");
 	const qc = useQueryClient();
@@ -356,6 +461,10 @@ export function TitleScreen() {
 							<FollowsPanel title={t} />
 						</Section>
 					)}
+
+					<Section title={tr("title.collections")} icon={<Layers />}>
+						<TitleCollections t={t} />
+					</Section>
 
 					<Section title={tr("title.notes")} icon={<NotebookPen />}>
 						<NoteEditor t={t} />

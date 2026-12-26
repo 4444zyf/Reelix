@@ -17,7 +17,8 @@
 			"show": "剧集",
 			"anime": "动画",
 			"following": "追更中",
-			"collection": "收藏"
+			"collections": "合集",
+			"curator": "整理"
 		},
 		"filter": "按名称筛选",
 		"noMatch": "没有匹配的作品",
@@ -61,6 +62,9 @@
 		"notes": "备注",
 		"noNotes": "暂无备注。备注是助手会读取的长期更正，例如“第 13 集是 S2E1”。",
 		"noNotesFilm": "暂无备注。备注是助手会读取的长期更正，例如“这是导演剪辑版”。",
+		"collections": "所属合集",
+		"noCollections": "尚未加入任何合集。",
+		"addToCollection": "加入合集",
 		"addNote": "添加备注",
 		"add": "添加",
 		"noteFailed": "备注未保存",
@@ -230,7 +234,7 @@
 		"open": "打开节目单",
 		"line": "本周节目单：{{headline}}",
 		"lineShort": "本周节目单",
-		"collection_other": "收藏：{{count}} 条新发现"
+		"collection_other": "整理：{{count}} 条新发现"
 	},
 	"collection": {
 		"newThisWeek_other": "本周新增 {{count}} 条",
@@ -238,7 +242,7 @@
 		"nextLook": "下次查看：{{date}}",
 		"neverLooked": "还没有查看过",
 		"lookNow": "立即查看",
-		"looked": "已查看收藏",
+		"looked": "已完成整理查看",
 		"lookFailed": "无法完成查看",
 		"noServer": "没有媒体服务器：Reelix 无法知道看过什么，因此不会建议删除任何内容。",
 		"missing": "缺少的",
@@ -248,6 +252,8 @@
 		"facts": {
 			"series": "{{name}} · 库中有 {{total}} 部中的 {{have}} 部",
 			"director": "导演：{{name}} · {{total}} 部影片中有 {{have}} 部",
+			"userCollection": "来自你的合集 {{name}}",
+			"userCollectionAlso": "（+{{names}}）",
 			"seasonMissing": "缺少第 {{season}} 季",
 			"episodesMissing": "第 {{season}} 季：{{total}} 集中有 {{have}} 集",
 			"seasons_other": "第 {{seasons}} 季，共 {{count}} 季",
@@ -269,7 +275,8 @@
 		"noMoreSeries": "不再提这个系列",
 		"noMoreDirector": "不再提这位导演",
 		"notThisShow": "不要这部剧",
-		"askPrompt": "关于我收藏中的建议 {{key}}（{{name}}）：",
+		"noMoreUserCollection": "不再提这个合集",
+		"askPrompt": "关于整理发现 {{key}}（{{name}}）：",
 		"followPrompt": "追更 {{name}} [{{id}}]：",
 		"closed": "不再建议",
 		"refused": {
@@ -280,7 +287,8 @@
 			"young": "它的文件还不到两年。",
 			"followed": "它正在追更。",
 			"downloaded": "最近 30 天内下载过。",
-			"gone": "它已不在库中。"
+			"gone": "它已不在库中。",
+			"in_collection": "它属于你的某个合集。"
 		},
 		"failed": "操作失败",
 		"restoredLater": "已恢复。之后的查看可能会再次提出它。",
@@ -289,8 +297,89 @@
 		"scopes": {
 			"collection": "不再提系列 {{name}}",
 			"maker": "不再提导演 {{name}}",
-			"show": "不要剧集 {{name}}"
+			"show": "不要剧集 {{name}}",
+			"user_collection": "不再提合集 {{name}}"
 		},
 		"undo": "撤销"
+	},
+	"collections": {
+		"count_other": "{{count}} 个合集",
+		"filter": "筛选合集",
+		"new": "新建合集",
+		"newTitle": "新建合集",
+		"create": "创建",
+		"created": "合集已创建",
+		"createFailed": "无法创建合集",
+		"organize": "AI 整理",
+		"organized": "已完成整理",
+		"organizeDeferred": "整理已延后",
+		"organizeFailed": "无法执行 AI 整理",
+		"noMatch": "没有匹配的合集",
+		"empty": "还没有合集",
+		"emptyHint": "将电影、剧集和动画自由组合为片单、系列或观影顺序，支持手动或 AI 自动维护。",
+		"progress": "{{owned}}/{{total}}",
+		"progressDetail": "已入库 {{owned}} / 共 {{total}} · 缺失 {{missing}}",
+		"noNotes": "暂无备注。",
+		"locked": "锁定",
+		"lockedHelp": "开启后禁止后台 AI 修改此合集。",
+		"nameLabel": "名称",
+		"namePlaceholder": "例如：科幻经典",
+		"notesLabel": "备注",
+		"notesPlaceholder": "观影顺序、背景或收录原因…",
+		"backToCollections": "返回合集列表",
+		"notFound": "未找到合集",
+		"editDetails": "编辑信息",
+		"save": "保存",
+		"cancel": "取消",
+		"saveFailed": "无法保存修改",
+		"changeCover": "更换封面",
+		"cover": "封面",
+		"autoCover": "自动 2×2 拼图",
+		"ask": "问助手",
+		"askPrompt": "关于我的合集“{{name}}”（{{id}}）：",
+		"fillMissing": "补齐未入库作品",
+		"fillMissingPrompt": "请帮我查找并获取合集“{{name}}”（{{id}}）中缺失的作品。",
+		"delete": "删除",
+		"deleteTitle": "删除“{{name}}”？",
+		"deleteDesc": "仅删除合集记录，不会影响媒体库条目或磁盘文件。",
+		"addTitle": "添加作品",
+		"addTitlePlaceholder": "搜索媒体库或 TMDB…",
+		"fromLibrary": "媒体库已有",
+		"fromTmdb": "TMDB 结果",
+		"noLocalMatch": "没有匹配的库内作品",
+		"noTmdbMatch": "没有匹配的 TMDB 作品",
+		"add": "添加",
+		"added": "已添加",
+		"views": {
+			"grid": "海报墙",
+			"list": "顺序列表"
+		},
+		"sortLabel": "排序方式",
+		"sorts": {
+			"custom": "自定义顺序",
+			"year": "年份",
+			"name": "名称"
+		},
+		"filterLabel": "筛选条目",
+		"filters": {
+			"all": "全部",
+			"owned": "已入库",
+			"missing": "未入库"
+		},
+		"reorderDisabledHint": "切换到“自定义顺序”并显示“全部”条目时可调整顺序。",
+		"reorderTooLargeHint": "仅当所有条目都在同一页内时才支持调整顺序。",
+		"pageRange": "当前显示 {{start}}–{{end}} / 共 {{total}} 项",
+		"prevPage": "上一页",
+		"nextPage": "下一页",
+		"emptyItems": "此合集还没有作品。",
+		"noFilterMatch": "没有符合当前筛选的作品。",
+		"inLibrary": "已入库",
+		"missingBadge": "未入库",
+		"findReleases": "查找资源",
+		"addItemNote": "添加备注…",
+		"itemNotePlaceholder": "为这部作品写句简短备注…",
+		"moveUp": "上移",
+		"moveDown": "下移",
+		"removeItem": "从合集移出"
 	}
 }

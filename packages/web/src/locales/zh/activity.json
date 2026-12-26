@@ -158,7 +158,8 @@
 			"follow_tick": "检查追剧",
 			"follow_refresh": "刷新追剧的剧集列表",
 			"programme": "每周节目单",
-			"curator": "收藏整理"
+			"curator": "媒体库整理",
+			"collections-catchup": "整理待归类合集"
 		}
 	},
 	"inbox": {

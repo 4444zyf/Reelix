@@ -8,6 +8,7 @@ import { tr } from "./i18n.ts";
 import { addInbox } from "./inbox.ts";
 import { within } from "./library-folders.ts";
 import { libraryOverview } from "./library.ts";
+import { emitLibraryArrival, hasAnyCollectionItem, playableFileCount, recordPlayableArrivalTx } from "./collections.ts";
 import { activeMediaServer, chooseWatchUsers, ourServerPath, serverError } from "./media-server.ts";
 import { inExtrasFolder, isSample, listFilesRecursive } from "./organiser.ts";
 import { parseReleaseName } from "./parser.ts";
@@ -274,19 +275,24 @@ export function registerFolder(app: Reelix, titleId: string, folder: string, fil
 	const ins = app.db.prepare("INSERT INTO files (title_id, download_hash, source, dest, kind, version_label, linked, created_at) VALUES (?, NULL, NULL, ?, ?, ?, 0, ?) ON CONFLICT(dest) DO NOTHING");
 	const fid = app.db.prepare("SELECT id FROM files WHERE dest = ?");
 	const ep = app.db.prepare("INSERT OR IGNORE INTO file_episodes (file_id, season, episode) VALUES (?, ?, ?)");
+	let arrived = false;
 	app.db.exec("BEGIN");
 	try {
+		const beforePlayable = playableFileCount(app, titleId);
 		for (const f of files) {
 			ins.run(titleId, f.path, f.kind, f.version ?? null, nowIso());
 			const id = (fid.get(f.path) as { id: number }).id;
 			for (const e of f.episodes ?? []) ep.run(id, e.season, e.episode);
 		}
 		app.db.prepare("UPDATE titles SET library_folder = ?, updated_at = ? WHERE id = ?").run(folder, nowIso(), titleId);
+		arrived = recordPlayableArrivalTx(app, titleId, beforePlayable);
 		app.db.exec("COMMIT");
 	} catch (e) {
 		app.db.exec("ROLLBACK");
 		throw e;
 	}
+	if (arrived) emitLibraryArrival(app, titleId);
+	if (hasAnyCollectionItem(app, titleId)) app.emit({ type: "collections" });
 }
 
 export function registerApply(app: Reelix, scanId: string | undefined, ns: number[]): RegisterRow[] {

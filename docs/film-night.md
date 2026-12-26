@@ -83,8 +83,8 @@ Every candidate is run through the exact limits. What fails is dropped and count
 
 The picking is done by the agent in the conversation where the owner asked. There is no separate model call and no new budget.
 
-- `film_night_plan` returns the candidates with their facts. The agent picks three and two reserves, each with one sentence of why, guided by the wishes and `notes/preferences.md`.
-- `film_night_propose` takes title ids. **An id that is not among the plan's candidates is refused.** The exception is a film the owner names: the agent finds it with `title.find` and adds it with `by_owner`; if it breaks an exact limit, the card says so beside it ("128 minutes; your limit is 120") and it stays.
+- `film_night_plan` returns the candidates with their facts. When `collection_id` is passed (see [collections.md](collections.md) §6.3), candidates are restricted strictly to movies inside that collection (`include_watched` optionally allows already-watched films; non-films and `local:` titles without TMDB ids are counted in `left_out`; fewer than 3 eligible movies throws `too_few_candidates`). The agent picks three and two reserves, each with one sentence of why, guided by the wishes and `notes/preferences.md`.
+- `film_night_propose` takes title ids. **An id that is not among the plan's candidates is refused.** The exception is a film the owner names (only for unscoped plans — collection-scoped plans enforce live collection membership even with `by_owner`): the agent finds it with `title.find` and adds it with `by_owner`; if it breaks an exact limit, the card says so beside it ("128 minutes; your limit is 120") and it stays.
 - **Each pick that is not owned is checked for availability by code**, one release search each. `yes`: at least one visible release (hidden ones do not count). `no`: every indexer answered and none had one; the pick is replaced by the next reserve. `unknown`: nothing found, but an indexer failed; the pick stays and the card says "could not be checked: 2 of 5 sites did not answer". Whether a release is *good* is judged later, by the agent, for the film being fetched (§6).
 
 ### 4.4 What guests are shown

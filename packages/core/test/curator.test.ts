@@ -473,3 +473,130 @@ test("an answer that cannot be used is a failed look, not the week's look: not J
 		await w.close();
 	}
 });
+
+test("user_collection_gap: release_date gating, paused follows, dismissal-aware primary, TMDB dedupe, restore validation, and cull protection", async () => {
+	const w = await world();
+	try {
+		const { app } = w;
+		const thisYear = new Date().getUTCFullYear();
+		const nextYear = thisYear + 1;
+		// movie:45745 (Sintel, owned) generates TMDB collection gap movie:10378 (Big Buck Bunny).
+		film(app, w.library, { id: 45745, name: "Sintel", year: 2010 });
+		insertTitle(app, { id: "movie:10378", kind: "movie", tmdb_id: 10378, name: "Big Buck Bunny", year: 2008 });
+		insertTitle(app, { id: "movie:55501", kind: "movie", tmdb_id: 55501, name: "This Year Undated", year: thisYear });
+		insertTitle(app, { id: "movie:55502", kind: "movie", tmdb_id: 55502, name: "Future Film", year: nextYear });
+		insertTitle(app, { id: "tv:95396", kind: "tv", tmdb_id: 95396, name: "Severance", year: 2022 });
+		app.db.prepare("UPDATE titles SET seasons_json = ? WHERE id = 'tv:95396'").run(JSON.stringify([{ season_number: 1, episode_count: 9, air_date: "2022-02-17" }]));
+		insertTitle(app, { id: "local:wish", kind: "movie", name: "Local Wishlist", year: 2010 });
+
+		// First refresh creates TMDB collection_gap for movie:10378.
+		await refreshFindings(app);
+		assert.equal(state(app, "collection:9001:10378"), "candidate");
+
+		const c1 = (await runOperation(app, "collections.create", { name: "First Set", items: [{ title_id: "movie:10378" }, { title_id: "movie:55501" }, { title_id: "movie:55502" }, { title_id: "tv:95396" }, { title_id: "local:wish" }] }, { actor: "owner:web" })).output as { id: string };
+		const c2 = (await runOperation(app, "collections.create", { name: "Locked Set", locked: true, items: [{ title_id: "movie:10378" }] }, { actor: "owner:web" })).output as { id: string };
+
+		// Paused whole-show follow suppresses user_collection_gap for tv:95396.
+		app.db.prepare("INSERT INTO follows (id, title_id, instruction, season, active, created_at) VALUES ('f_paused', 'tv:95396', 'watch', NULL, 0, ?)").run(nowIso());
+
+		await refreshFindings(app);
+		// Open TMDB duplicate is closed and superseded by user_collection:movie:10378.
+		assert.equal(state(app, "collection:9001:10378"), "done");
+		const ug = findings(app).find((f) => f.key === "user_collection:movie:10378")!;
+		assert.equal(ug.state, "candidate");
+		assert.equal((ug.facts as any).primary.id, c2.id, "locked collection wins deterministic primary selection");
+		assert.deepEqual((ug.facts as any).also_in.map((x: any) => x.id), [c1.id]);
+		assert.equal(state(app, "user_collection:movie:55501"), undefined, "current-year movie without release_date not guessed");
+		assert.equal(state(app, "user_collection:movie:55502"), undefined, "future-year movie excluded");
+		assert.equal(state(app, "user_collection:tv:95396"), undefined, "paused whole-show follow suppresses gap");
+		assert.equal(state(app, "user_collection:local:wish"), undefined, "local title excluded");
+
+		// Dismissing primary scope re-homes open finding to remaining collection.
+		app.db.prepare("INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen, closed_at) VALUES (?, 'user_collection_gap', 'movie:10378', ?, 'dismissed', ?, ?)").run(
+			`dismiss:user_collection:${c2.id}`,
+			JSON.stringify({ scope: "user_collection", name: "Locked Set", key: "user_collection:movie:10378" }),
+			nowIso(),
+			nowIso(),
+		);
+		await refreshFindings(app);
+		const rehomed = findings(app).find((f) => f.key === "user_collection:movie:10378")!;
+		assert.equal((rehomed.facts as any).primary.id, c1.id);
+
+		// Restore validates ownership: once owned, restore marks done instead of reopening.
+		await runOperation(app, "collection.dismiss", { key: "user_collection:movie:10378" }, { actor: "owner:web" });
+		const ownedDest = join(w.library, "Movies", "Big Buck Bunny (2008)", "Big Buck Bunny.mkv");
+		touch(ownedDest, 1000);
+		app.db.prepare("INSERT INTO files (title_id, dest, kind, linked, created_at) VALUES ('movie:10378', ?, 'video', 0, ?)").run(ownedDest, nowIso());
+		const restored = (await runOperation(app, "collection.restore", { key: "user_collection:movie:10378" }, { actor: "owner:web" })).output as { shown: boolean };
+		assert.equal(restored.shown, false);
+		assert.equal(state(app, "user_collection:movie:10378"), "done");
+
+		// Proactive cull closing & requireCull returning cull_in_collection.
+		app.db.prepare("INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen, shown_at) VALUES ('cull:movie:45745', 'cull', 'movie:45745', '{}', 'shown', ?, ?)").run(nowIso(), nowIso());
+		await runOperation(app, "collections.add", { id: c1.id, items: [{ title_id: "movie:45745" }] }, { actor: "owner:web" });
+		const cullRow = findings(app).find((f) => f.key === "cull:movie:45745")!;
+		assert.equal(cullRow.state, "done");
+		assert.equal((cullRow.facts as CullFacts).closed, "in_collection");
+		await assert.rejects(runOperation(app, "library.remove", { title_id: "movie:45745", level: "entry", cull: "cull:movie:45745" }, { actor: "owner:web" }), (e: any) => e.code === "cull_in_collection");
+	} finally {
+		await w.close();
+	}
+});
+
+test("user_collection_gap scope dismiss re-homes/closes as done, rename syncs, delete cleans dismiss row, restore checks follow, and requireCull keeps dismissed cull", async () => {
+	const w = await world();
+	try {
+		const { app } = w;
+		insertTitle(app, { id: "movie:10378", kind: "movie", tmdb_id: 10378, name: "Big Buck Bunny", year: 2008 });
+		insertTitle(app, { id: "tv:95396", kind: "tv", tmdb_id: 95396, name: "Severance", year: 2022 });
+		app.db.prepare("UPDATE titles SET seasons_json = ? WHERE id = 'tv:95396'").run(JSON.stringify([{ season_number: 1, episode_count: 9, air_date: "2022-02-17" }]));
+
+		const c1 = (await runOperation(app, "collections.create", { name: "Alpha", items: [{ title_id: "movie:10378" }] }, { actor: "owner:web" })).output as { id: string };
+		const c2 = (await runOperation(app, "collections.create", { name: "Beta", locked: true, items: [{ title_id: "movie:10378" }] }, { actor: "owner:web" })).output as { id: string };
+
+		await refreshFindings(app);
+		assert.equal((findings(app).find((f) => f.key === "user_collection:movie:10378")!.facts as any).primary.id, c2.id);
+
+		// Rename primary collection -> collection.findings (settleFindings) updates facts.primary.name.
+		await runOperation(app, "collections.update", { id: c2.id, name: "Beta Prime" }, { actor: "owner:web" });
+		await runOperation(app, "collection.findings", { all: true }, { actor: "owner:web" });
+		assert.equal((findings(app).find((f) => f.key === "user_collection:movie:10378")!.facts as any).primary.name, "Beta Prime");
+
+		// Scope-dismiss primary (Beta Prime): re-homes open finding to Alpha without marking title dismissed.
+		await runOperation(app, "collection.dismiss", { key: "user_collection:movie:10378", scope: true }, { actor: "owner:web" });
+		const afterFirst = findings(app).find((f) => f.key === "user_collection:movie:10378")!;
+		assert.equal(afterFirst.state, "candidate");
+		assert.equal((afterFirst.facts as any).primary.id, c1.id);
+
+		// Scope-dismiss last collection (Alpha): marks finding done (NOT dismissed) so future collections still reopen it.
+		await runOperation(app, "collection.dismiss", { key: "user_collection:movie:10378", scope: true }, { actor: "owner:web" });
+		assert.equal(state(app, "user_collection:movie:10378"), "done");
+
+		// Deleting Beta Prime removes its orphaned dismiss:user_collection:<id> row.
+		await runOperation(app, "collections.delete", { id: c2.id }, { actor: "owner:web" });
+		assert.equal(state(app, `dismiss:user_collection:${c2.id}`), undefined);
+
+		// Restoring Alpha's scope dismissal reopens the done user_collection_gap.
+		await runOperation(app, "collection.restore", { key: `dismiss:user_collection:${c1.id}` }, { actor: "owner:web" });
+		assert.equal(state(app, "user_collection:movie:10378"), "candidate");
+
+		// Restoring a dismissed user_collection_gap whose show has a whole-show follow marks it done.
+		const c3 = (await runOperation(app, "collections.create", { name: "TV Set", items: [{ title_id: "tv:95396" }] }, { actor: "owner:web" })).output as { id: string };
+		await refreshFindings(app);
+		await runOperation(app, "collection.dismiss", { key: "user_collection:tv:95396" }, { actor: "owner:web" });
+		app.db.prepare("INSERT INTO follows (id, title_id, instruction, season, active, created_at) VALUES ('f_tv', 'tv:95396', 'watch', NULL, 0, ?)").run(nowIso());
+		const restoredTv = (await runOperation(app, "collection.restore", { key: "user_collection:tv:95396" }, { actor: "owner:web" })).output as { shown: boolean };
+		assert.equal(restoredTv.shown, false);
+		assert.equal(state(app, "user_collection:tv:95396"), "done");
+		assert.ok(c3.id);
+
+		// requireCull refuses with cull_in_collection without overwriting a dismissed ("Keep") cull to done.
+		film(app, w.library, { id: 45745, name: "Sintel", year: 2010 });
+		app.db.prepare("INSERT INTO curator_findings (key, kind, title_id, facts_json, state, first_seen, shown_at, closed_at) VALUES ('cull:movie:45745', 'cull', 'movie:45745', '{}', 'dismissed', ?, ?, ?)").run(nowIso(), nowIso(), nowIso());
+		await runOperation(app, "collections.add", { id: c1.id, items: [{ title_id: "movie:45745" }] }, { actor: "owner:web" });
+		await assert.rejects(runOperation(app, "library.remove", { title_id: "movie:45745", level: "entry", cull: "cull:movie:45745" }, { actor: "owner:web" }), (e: any) => e.code === "cull_in_collection");
+		assert.equal(state(app, "cull:movie:45745"), "dismissed");
+	} finally {
+		await w.close();
+	}
+});
