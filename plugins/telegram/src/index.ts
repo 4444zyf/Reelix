@@ -17,6 +17,24 @@ const ALBUM_DEBOUNCE_MS = 800;
 const ALBUM_MAX_WAIT_MS = 2500;
 const ALBUM_RETRY_WINDOW_MS = 30_000;
 const ALBUM_MAX_PHOTOS = 4;
+const MAX_UPDATE_RETRIES = 5;
+const RETRY_DELAY_MS = 500;
+const ALBUM_WAIT_MS = 100;
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+	if (signal.aborted) return Promise.resolve();
+	return new Promise((resolve) => {
+		const onAbort = () => {
+			clearTimeout(t);
+			resolve();
+		};
+		const t = setTimeout(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
+}
 
 /** What an outside failure means for the seam: expected, so not counted against the plugin. */
 function outcomeOf(e: unknown): Outcome {
@@ -60,9 +78,58 @@ type Album = {
 	debounce?: ReturnType<typeof setTimeout>;
 };
 
-function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unknown) => void) {
+function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unknown) => void, initialOffset: number) {
 	const albums = new Map<string, Album>();
 	const recentAlbumUpdates = new Map<number, number>();
+	const pendingAlbumUpdates = new Set<number>();
+	const inFlight = new Set<number>();
+	const completed = new Set<number>();
+	const failedUpdates = new Set<number>();
+	const failedCounts = new Map<number, number>();
+	let committedOffset = initialOffset;
+	let highWater = initialOffset;
+	let persistChain = Promise.resolve();
+	let notifyWaiters: (() => void) | undefined;
+	let waitersPromise = new Promise<void>((r) => (notifyWaiters = r));
+
+	const wake = () => {
+		const notify = notifyWaiters;
+		waitersPromise = new Promise<void>((r) => (notifyWaiters = r));
+		notify?.();
+	};
+
+	function hasHeld(): boolean {
+		return pendingAlbumUpdates.size > 0 || inFlight.size > 0 || failedUpdates.size > 0;
+	}
+
+	function persistOffset(): Promise<void> {
+		if (hasHeld() || highWater <= committedOffset) return persistChain;
+		committedOffset = highWater;
+		for (const id of completed) if (id < committedOffset) completed.delete(id);
+		for (const id of failedCounts.keys()) if (id < committedOffset) failedCounts.delete(id);
+		const toWrite = committedOffset;
+		persistChain = persistChain
+			.then(async () => {
+				if (ctx.signal.aborted) return;
+				await ctx.kv.set("offset", toWrite);
+			})
+			.catch(onError);
+		return persistChain;
+	}
+
+	function recordFailure(id: number) {
+		const tries = (failedCounts.get(id) ?? 0) + 1;
+		if (tries >= MAX_UPDATE_RETRIES) {
+			failedCounts.delete(id);
+			failedUpdates.delete(id);
+			completed.add(id);
+			highWater = Math.max(highWater, id + 1);
+		} else {
+			failedCounts.set(id, tries);
+			failedUpdates.add(id);
+		}
+	}
+
 	function clearTimers(album: Album) {
 		clearTimeout(album.deadline);
 		clearTimeout(album.debounce);
@@ -71,6 +138,12 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unkn
 		for (const album of albums.values()) clearTimers(album);
 		albums.clear();
 		recentAlbumUpdates.clear();
+		pendingAlbumUpdates.clear();
+		inFlight.clear();
+		completed.clear();
+		failedUpdates.clear();
+		failedCounts.clear();
+		wake();
 	}, { once: true });
 
 	async function receive(m: TgMessage, sender: string, content: Pick<ChatIncoming, "text" | "images" | "audio">) {
@@ -103,19 +176,43 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unkn
 		if (!album) return;
 		albums.delete(key);
 		clearTimers(album);
-		const expiresAt = Date.now() + ALBUM_RETRY_WINDOW_MS;
-		for (const id of album.photos.keys()) recentAlbumUpdates.set(id, expiresAt);
-		void sendAlbum(album, sender).catch(onError);
+		const ids = [...album.photos.keys()];
+		void (async () => {
+			try {
+				await sendAlbum(album, sender);
+				if (ctx.signal.aborted) return;
+				const expiresAt = Date.now() + ALBUM_RETRY_WINDOW_MS;
+				for (const id of ids) {
+					pendingAlbumUpdates.delete(id);
+					failedUpdates.delete(id);
+					failedCounts.delete(id);
+					recentAlbumUpdates.set(id, expiresAt);
+					completed.add(id);
+					highWater = Math.max(highWater, id + 1);
+				}
+				await persistOffset();
+			} catch (e) {
+				if (ctx.signal.aborted) return;
+				onError(e);
+				for (const id of ids) {
+					pendingAlbumUpdates.delete(id);
+					recordFailure(id);
+				}
+				await persistOffset();
+			} finally {
+				wake();
+			}
+		})();
 	}
 
-	function bufferPhoto(m: TgMessage, sender: string, groupId: string, fileId: string, updateId: number) {
-		if (ctx.signal.aborted) return;
+	function bufferPhoto(m: TgMessage, sender: string, groupId: string, fileId: string, updateId: number): boolean {
+		if (ctx.signal.aborted) return false;
 		const now = Date.now();
 		for (const [id, expiresAt] of recentAlbumUpdates) {
 			if (expiresAt > now) break;
 			recentAlbumUpdates.delete(id);
 		}
-		if (recentAlbumUpdates.has(updateId)) return;
+		if (recentAlbumUpdates.has(updateId) || pendingAlbumUpdates.has(updateId)) return false;
 
 		const key = `${m.chat.id}:${sender}:${groupId}`;
 		let album = albums.get(key);
@@ -123,36 +220,46 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unkn
 			album = { photos: new Map(), deadline: setTimeout(flushAlbum, ALBUM_MAX_WAIT_MS, key, sender) };
 			albums.set(key, album);
 		}
-		if (album.photos.has(updateId)) return;
+		if (album.photos.has(updateId)) return false;
+		failedUpdates.delete(updateId);
+		pendingAlbumUpdates.add(updateId);
 		album.photos.set(updateId, { message: m, fileId });
 		clearTimeout(album.debounce);
 		album.debounce = setTimeout(flushAlbum, ALBUM_DEBOUNCE_MS, key, sender);
+		return true;
 	}
 
-	async function onMessage(m: TgMessage, updateId: number): Promise<void> {
+	async function onMessage(m: TgMessage, updateId: number): Promise<boolean> {
 		const sender = m.from ? String(m.from.id) : "";
 		const owner = await ctx.owner.of(CHANNEL);
 		// Pictures and voice messages are fetched only for the owner; a voice message only when it is short.
 		const photo = m.photo?.at(-1);
 		if (photo && m.media_group_id !== undefined) {
-			if (owner === sender) bufferPhoto(m, sender, m.media_group_id, photo.file_id, updateId);
-			return;
+			if (owner === sender) return bufferPhoto(m, sender, m.media_group_id, photo.file_id, updateId);
+			return false;
 		}
 		const images = photo && owner === sender ? [await photoImage(photo.file_id)] : undefined;
 		const voice = owner === sender ? m.voice : undefined;
 		const tooLong = () => tg.sendMessage(m.chat.id, ctx.t("voiceTooLong", { seconds: VOICE_MAX_SECONDS }), { replyTo: m.message_id });
-		if (voice && (voice.duration > VOICE_MAX_SECONDS || (voice.file_size ?? 0) > VOICE_MAX_BYTES)) return void (await tooLong());
+		if (voice && (voice.duration > VOICE_MAX_SECONDS || (voice.file_size ?? 0) > VOICE_MAX_BYTES)) {
+			await tooLong();
+			return false;
+		}
 		let audio: { data: Uint8Array; mimeType: string } | undefined;
 		if (voice) {
 			try {
 				audio = { data: await tg.downloadFile(voice.file_id, VOICE_MAX_BYTES), mimeType: voice.mime_type ?? "audio/ogg" };
 			} catch (e) {
 				// Larger than Telegram said: the download stopped at the limit.
-				if ((e instanceof TelegramError && e.status === 413) || (e as { code?: unknown } | null)?.code === "network_too_large") return void (await tooLong());
+				if ((e instanceof TelegramError && e.status === 413) || (e as { code?: unknown } | null)?.code === "network_too_large") {
+					await tooLong();
+					return false;
+				}
 				throw e;
 			}
 		}
 		await receive(m, sender, { text: m.text ?? m.caption, images, audio });
+		return false;
 	}
 
 	async function onCallback(q: TgCallback): Promise<void> {
@@ -176,10 +283,48 @@ function createUpdates(ctx: PluginContext, tg: TelegramClient, onError: (e: unkn
 		if ((r.status === "sent" || r.status === "discarded") && q.message?.text) await tg.editText(q.message.chat.id, q.message.message_id, `${q.message.text}\n\n✓ ${ctx.t(`voice.${r.status}`)}`);
 	}
 
-	return async (u: TgUpdate) => {
-		if (ctx.signal.aborted) return;
-		if (u.callback_query) await onCallback(u.callback_query);
-		else if (u.message) await onMessage(u.message, u.update_id);
+	async function handle(u: TgUpdate): Promise<"skipped" | "buffered" | "done" | "failed"> {
+		if (ctx.signal.aborted) return "skipped";
+		const id = u.update_id;
+		if (id < committedOffset || completed.has(id) || pendingAlbumUpdates.has(id) || inFlight.has(id)) return "skipped";
+		inFlight.add(id);
+		let buffered = false;
+		try {
+			if (u.callback_query) await onCallback(u.callback_query);
+			else if (u.message) buffered = await onMessage(u.message, id);
+			if (ctx.signal.aborted) return "skipped";
+			inFlight.delete(id);
+			if (buffered) return "buffered";
+			failedUpdates.delete(id);
+			failedCounts.delete(id);
+			completed.add(id);
+			highWater = Math.max(highWater, id + 1);
+			await persistOffset();
+			return "done";
+		} catch (e) {
+			inFlight.delete(id);
+			if (ctx.signal.aborted) return "skipped";
+			onError(e);
+			recordFailure(id);
+			await persistOffset();
+			return "failed";
+		}
+	}
+
+	return {
+		handle,
+		offset: () => committedOffset,
+		hasPending: () => pendingAlbumUpdates.size > 0 || failedUpdates.size > 0,
+		async waitPending(signal: AbortSignal) {
+			if (!pendingAlbumUpdates.size && !failedUpdates.size) return;
+			const done = new AbortController();
+			const combined = signal.aborted ? signal : AbortSignal.any([signal, done.signal]);
+			try {
+				await Promise.race([waitersPromise, sleepAbortable(ALBUM_WAIT_MS, combined)]);
+			} finally {
+				done.abort();
+			}
+		},
 	};
 }
 
@@ -318,21 +463,27 @@ export default definePlugin({
 		const updateError = (e: unknown) => {
 			if (!ctx.signal.aborted) ctx.log(`could not handle an update: ${shown(e)}`);
 		};
-		const handle = createUpdates(ctx, tg, updateError);
 
 		// Ending after a failure is the normal way out: Reelix starts the loop again after a growing delay.
 		await ctx.task("poll", async ({ signal }) => {
 			try {
 				status.bot = (await tg.getMe(signal)).username;
-				let offset = (await ctx.kv.get<number>("offset")) ?? 0;
+				const initialOffset = (await ctx.kv.get<number>("offset")) ?? 0;
+				const updatesHandler = createUpdates(ctx, tg, updateError, initialOffset);
 				while (!signal.aborted) {
-					const updates = await tg.getUpdates(offset, POLL_SECONDS, signal);
+					const updates = await tg.getUpdates(updatesHandler.offset(), POLL_SECONDS, signal);
 					status.error = undefined;
+					let progressed = false;
+					let failed = false;
 					for (const u of updates) {
-						offset = Math.max(offset, u.update_id + 1);
-						await ctx.kv.set("offset", offset);
-						await handle(u).catch(updateError);
+						if (signal.aborted) break;
+						const outcome = await updatesHandler.handle(u);
+						if (outcome === "buffered" || outcome === "done") progressed = true;
+						else if (outcome === "failed") failed = true;
 					}
+					if (signal.aborted) break;
+					if (failed) await sleepAbortable(RETRY_DELAY_MS, signal);
+					else if (updates.length && !progressed && updatesHandler.hasPending()) await updatesHandler.waitPending(signal);
 				}
 			} catch (e) {
 				if (!signal.aborted) status.error = shown(e);

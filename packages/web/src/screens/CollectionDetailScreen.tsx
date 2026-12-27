@@ -126,7 +126,7 @@ function AddTitleDialog({
 		return () => clearTimeout(timer);
 	}, [query]);
 
-	const library = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList, enabled: open, staleTime: 30_000 });
+	const library = useQuery({ queryKey: ["library", "titles"], queryFn: () => endpoints.libraryList({ untracked: false }), enabled: open, staleTime: 30_000 });
 	const tmdb = useQuery({
 		queryKey: ["collection-find", debounced],
 		queryFn: () => endpoints.titleFind({ query: debounced }),
@@ -309,6 +309,13 @@ export function CollectionDetailScreen() {
 			setNotesDraft(data.notes);
 		}
 	}, [data, editHeader]);
+
+	const totalItems = data?.total_items;
+	useEffect(() => {
+		if (totalItems === undefined) return;
+		if (totalItems === 0 && offset > 0) setOffset(0);
+		else if (totalItems > 0 && offset >= totalItems) setOffset(Math.floor((totalItems - 1) / PAGE_SIZE) * PAGE_SIZE);
+	}, [totalItems, offset]);
 
 	const refresh = () => {
 		void qc.invalidateQueries({ queryKey: ["collection-detail", collectionId] });

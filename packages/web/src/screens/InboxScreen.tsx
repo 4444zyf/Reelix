@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bell, Check, ClipboardCheck, ClipboardList, HardDrive, Hourglass, Inbox, KeyRound, MessageCircleQuestion, MessageSquare, Newspaper, Popcorn, Search, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -371,6 +371,8 @@ function InboxRow({ item, selected, onSelect }: { item: InboxItem; selected: boo
 	);
 }
 
+const INBOX_PAGE = 100;
+
 /**
  * The Inbox as a mailbox (docs/web-app.md, "Inbox"): status tabs, search, sender and kind filters; the list, with what
  * waits for the owner first and the rest by day; the chosen item beside it, or on its own page on a narrow screen.
@@ -385,15 +387,34 @@ export function InboxScreen() {
 	const [query, setQuery] = useState("");
 	const [kinds, setKinds] = useState<Set<string>>(new Set());
 	const [source, setSource] = useState("");
-	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["inbox", status], queryFn: () => endpoints.inbox(status) });
+	const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+		queryKey: ["inbox", status],
+		initialPageParam: undefined as string | undefined,
+		queryFn: ({ pageParam }) => endpoints.inbox(status, { limit: INBOX_PAGE, before: pageParam }),
+		getNextPageParam: (lastPage) => {
+			if (lastPage.length < INBOX_PAGE) return undefined;
+			const last = lastPage.at(-1);
+			return last ? `${last.created_at}|${last.id}` : undefined;
+		},
+	});
+	const items = useMemo(() => {
+		const seen = new Set<string>();
+		const out: InboxItem[] = [];
+		for (const page of data?.pages ?? []) {
+			for (const it of page) {
+				if (seen.has(it.id)) continue;
+				seen.add(it.id);
+				out.push(it);
+			}
+		}
+		return out;
+	}, [data]);
 	// A notification opens its item; one already handled is found under "all".
 	useEffect(() => {
 		if (!data || status !== "open") return;
-		if (wanted && !data.some((it) => it.id === wanted)) setStatus("all");
-		else if (wantedHandoff && !data.some((it) => (it.payload as { handoffId?: unknown } | undefined)?.handoffId === wantedHandoff)) setStatus("all");
-	}, [wanted, wantedHandoff, status, data]);
-
-	const items = data ?? [];
+		if (wanted && !items.some((it) => it.id === wanted)) setStatus("all");
+		else if (wantedHandoff && !items.some((it) => (it.payload as { handoffId?: unknown } | undefined)?.handoffId === wantedHandoff)) setStatus("all");
+	}, [wanted, wantedHandoff, status, data, items]);
 	const sources = useMemo(() => [...new Set(items.map((it) => it.source_name).filter((s): s is string => !!s))].sort(), [items]);
 	const q = query.trim().toLowerCase();
 	const shown = items.filter((it) => (!kinds.size || kinds.has(it.kind)) && (!source || it.source_name === source) && (!q || [it.title, it.summary, it.body, it.source_name, it.answer].some((x) => x?.toLowerCase().includes(q))));
@@ -477,6 +498,14 @@ export function InboxScreen() {
 					</ul>
 				</section>
 			))}
+			{hasNextPage && (
+				<div className="border-t border-line p-3">
+					<Button type="button" variant="outline" size="sm" className="w-full" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+						{isFetchingNextPage && <Spinner />}
+						{t("inbox.loadMore")}
+					</Button>
+				</div>
+			)}
 		</nav>
 	);
 

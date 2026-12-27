@@ -45,9 +45,20 @@ export function useLiveDownload(hash: string | undefined): Live | undefined {
 	return useSyncExternalStore(subscribe, () => (hash ? live.get(hash) : undefined));
 }
 
-/** Merge what the event stream reported over a fetched row. */
-export function withLive(d: Download, l: Live | undefined): Download {
-	if (!l) return d;
+/** Discard live download overrides older than an authoritative query fetch. */
+export function pruneLive(hashes: Iterable<string>, fetchedAt: number): void {
+	for (const hash of hashes) {
+		const cur = live.get(hash);
+		if (!cur || cur.at > fetchedAt) continue;
+		live.delete(hash);
+		const listeners = hashListeners.get(hash);
+		if (listeners) for (const l of listeners) l();
+	}
+}
+
+/** Merge what the event stream reported over a fetched row, ignoring overrides older than `fetchedAt`. */
+export function withLive(d: Download, l: Live | undefined, fetchedAt?: number): Download {
+	if (!l || (fetchedAt !== undefined && l.at <= fetchedAt)) return d;
 	return { ...d, state: l.state ?? d.state, progress: l.progress ?? d.live?.progress ?? d.progress };
 }
 

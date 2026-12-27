@@ -44,7 +44,8 @@
 		"noMatchHint": "筛选也会匹配原名和别名。试试少输几个字，或换一个媒体类型。",
 		"discoverSomething": "去发现",
 		"registerFolders": "登记文件夹",
-		"newEpisodes_other": "+{{count}} 集"
+		"newEpisodes_other": "+{{count}} 集",
+		"showMore_other": "再显示 {{count}} 部"
 	},
 	"title": {
 		"fallbackTitle": "作品",
@@ -149,7 +150,15 @@
 		"removedTitle": "已移除 {{title}}",
 		"partial": "部分移除 {{title}}",
 		"nothingRemoved": "未能移除 {{title}}",
-		"summary": "解除链接 {{unlinked}} 个 · 移入回收站 {{trashed}} 个"
+		"summary": "解除链接 {{unlinked}} 个 · 移入回收站 {{trashed}} 个",
+		"previewLoading": "正在检查受影响的文件…",
+		"previewFailed": "无法预览受影响的文件。服务端仍会在移除前进行检查。",
+		"previewFiles_other": "匹配到 {{count}} 个文件",
+		"previewDownloads_other": "影响 {{count}} 个下载",
+		"expandedTitle": "此次移除的范围超出你所选内容",
+		"expandedExtraEpisodes": "匹配的文件还包含额外剧集：{{episodes}}。",
+		"expandedSharedPack_other": "有 {{count}} 个受影响的种子为合集包或与其他文件共用。",
+		"allowExpanded": "我已了解并确认移除扩大的范围"
 	},
 	"review": {
 		"scan": "扫描",

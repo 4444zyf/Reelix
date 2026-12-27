@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { NotificationDispatcher, addInbox, getInbox, inboxNeedsOwner, listInbox, nowIso, restoreRemoved, type Reelix } from "@reelix/core";
@@ -6,7 +7,7 @@ import type { Notice } from "@reelix/plugin";
 import { insertTitle, tempApp, touch } from "../../core/test/helpers.ts";
 import type { AgentHost } from "../src/agent/host.ts";
 import { JobRunner, nextRunAt } from "../src/jobs.ts";
-import { registerNightly } from "../src/nightly.ts";
+import { backup, registerNightly } from "../src/nightly.ts";
 
 test("weekly schedules: the next run on the day and time; a changed schedule takes effect at once", () => {
 	const thu = new Date(2026, 11, 10, 10, 0);
@@ -210,6 +211,76 @@ test("nightly attaches structured low-space cleanup and reconciles one path-free
 		detachNotifier();
 		detachDownloader();
 		jobs.stop();
+		app.close();
+	}
+});
+
+test("H4: backup writes atomically, keeps prior same-day backup on failure, and preserves manually named files", () => {
+	const { app } = tempApp();
+	try {
+		const dir = app.paths.backups;
+		const manual = join(dir, "pre-upgrade-2026-11-01.db");
+		const oldDb = join(dir, "reelix-2020-01-01.db");
+		const oldCfg = join(dir, "config-2020-01-01.yaml");
+		writeFileSync(manual, "manual");
+		writeFileSync(oldDb, "old-db");
+		writeFileSync(oldCfg, "old-cfg");
+		writeFileSync(app.paths.config, "language: en\n");
+
+		const out = backup(app);
+		assert.ok(existsSync(out));
+		assert.ok(existsSync(manual), "manually named old file is preserved");
+		assert.equal(existsSync(oldDb), false, "old dated backup db is pruned");
+		assert.equal(existsSync(oldCfg), false, "old dated backup config is pruned");
+		const goodBytes = readFileSync(out);
+
+		const origExec = app.db.exec.bind(app.db);
+		app.db.exec = ((sql: string) => {
+			if (sql.startsWith("VACUUM INTO")) {
+				const m = /VACUUM INTO '([^']+)'/.exec(sql);
+				if (m) writeFileSync(m[1]!, "partial");
+				throw new Error("disk full");
+			}
+			return origExec(sql);
+		}) as typeof app.db.exec;
+		assert.throws(() => backup(app), /disk full/);
+		app.db.exec = origExec;
+
+		assert.deepEqual(readFileSync(out), goodBytes, "prior same-day backup remains intact");
+		assert.equal(readdirSync(dir).some((n) => n.includes(".tmp.")), false, "temp file cleaned up on failure");
+	} finally {
+		app.close();
+	}
+});
+
+test("M32: nextRunAt honors explicit timeZone across date boundary and DST, and registerNightly recomputes on timezone change", () => {
+	const crossDay = new Date("2026-12-26T20:00:00.000Z"); // 2026-12-27 04:00 in Asia/Shanghai (Sun), 2026-12-26 20:00 in UTC (Sat)
+	assert.equal(nextRunAt("daily 03:30", crossDay, "Asia/Shanghai"), "2026-12-27T19:30:00.000Z");
+	assert.equal(nextRunAt("daily 03:30", crossDay, "UTC"), "2026-12-27T03:30:00.000Z");
+	assert.equal(nextRunAt("weekly sun 03:30", crossDay, "Asia/Shanghai"), "2027-01-02T19:30:00.000Z");
+	assert.equal(nextRunAt("weekly sun 03:30", crossDay, "UTC"), "2026-12-27T03:30:00.000Z");
+
+	// Explicit timeZone handles spring-forward and fall-back without changing process TZ.
+	assert.equal(nextRunAt("daily 02:30", new Date("2026-03-08T05:00:00Z"), "America/New_York"), "2026-03-08T07:30:00.000Z");
+	assert.equal(nextRunAt("daily 02:30", new Date("2026-03-08T07:30:00Z"), "America/New_York"), "2026-03-09T06:30:00.000Z");
+	assert.equal(nextRunAt("daily 01:30", new Date("2026-11-01T04:00:00Z"), "America/New_York"), "2026-11-01T05:30:00.000Z");
+	assert.equal(nextRunAt("daily 01:30", new Date("2026-11-01T05:30:00Z"), "America/New_York"), "2026-11-02T06:30:00.000Z");
+
+	const { app } = tempApp();
+	const jobs = new JobRunner(app, {} as AgentHost);
+	try {
+		app.setConfig("schedule.nightly_at", "03:30");
+		app.setConfig("schedule.timezone", "UTC");
+		const reschedule = registerNightly(app, jobs);
+		const next = () => (app.db.prepare("SELECT next_run_at FROM jobs WHERE id = 'nightly'").get() as { next_run_at: string }).next_run_at;
+		const utcNext = next();
+		app.setConfig("schedule.timezone", "Asia/Shanghai");
+		reschedule();
+		const shanghaiNext = next();
+		assert.notEqual(shanghaiNext, utcNext, "changing schedule.timezone recomputes next_run_at immediately");
+		assert.equal(shanghaiNext, nextRunAt("daily 03:30", new Date(), "Asia/Shanghai"));
+	} finally {
+		void jobs.stop();
 		app.close();
 	}
 });

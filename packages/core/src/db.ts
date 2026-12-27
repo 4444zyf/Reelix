@@ -717,26 +717,62 @@ const MIGRATIONS: string[] = [
 	DROP INDEX IF EXISTS inbox_programme;
 	DROP TABLE IF EXISTS programmes;
 	`,
+	// 28: durable library moves, parked job inbox links, follow episode attempt generations, handle lookup columns, and polling indexes.
+	`
+	CREATE TABLE IF NOT EXISTS library_moves (
+		id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		removed_id INTEGER,
+		file_id INTEGER,
+		title_id TEXT,
+		source_path TEXT NOT NULL,
+		staged_path TEXT NOT NULL,
+		dest_path TEXT NOT NULL,
+		is_disc INTEGER NOT NULL DEFAULT 0,
+		is_unlink INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL
+	);
+	ALTER TABLE job_runs ADD COLUMN parked_inbox_id TEXT;
+	ALTER TABLE job_runs ADD COLUMN resume_text TEXT;
+	ALTER TABLE follow_episodes ADD COLUMN attempt_gen INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE handles ADD COLUMN provider TEXT;
+	ALTER TABLE handles ADD COLUMN ref TEXT;
+	ALTER TABLE handles ADD COLUMN last_used_at TEXT;
+	UPDATE handles SET provider = json_extract(payload_json, '$.provider'), ref = json_extract(payload_json, '$.ref'), last_used_at = created_at;
+	CREATE INDEX IF NOT EXISTS handles_provider_ref ON handles(provider, ref);
+	CREATE INDEX IF NOT EXISTS handles_last_used ON handles(last_used_at);
+	CREATE INDEX IF NOT EXISTS downloads_state_added ON downloads(state, added_at DESC);
+	CREATE INDEX IF NOT EXISTS inbox_status_created_id ON inbox(status, created_at DESC, id DESC);
+	`,
 ];
 
 export function openDb(path: string): Db {
 	const db = new DatabaseSync(path);
-	db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -16000; PRAGMA journal_size_limit = 33554432; PRAGMA mmap_size = 0;");
-	db.exec("CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)");
-	const row = db.prepare("SELECT v FROM schema_version").get() as { v: number } | undefined;
-	let v = row?.v ?? 0;
-	if (!row) db.prepare("INSERT INTO schema_version (v) VALUES (0)").run();
-	while (v < MIGRATIONS.length) {
-		db.exec("BEGIN");
+	db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -16000; PRAGMA journal_size_limit = 33554432; PRAGMA mmap_size = 0;");
+	try {
+		db.exec("BEGIN IMMEDIATE");
 		try {
-			db.exec(MIGRATIONS[v]!);
-			v++;
-			db.prepare("UPDATE schema_version SET v = ?").run(v);
+			db.exec("CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)");
+			const row = db.prepare("SELECT v FROM schema_version").get() as { v: number } | undefined;
+			let v = row?.v ?? 0;
+			if (!row) db.prepare("INSERT INTO schema_version (v) VALUES (0)").run();
+			while (v < MIGRATIONS.length) {
+				db.exec(MIGRATIONS[v]!);
+				v++;
+				db.prepare("UPDATE schema_version SET v = ?").run(v);
+			}
 			db.exec("COMMIT");
 		} catch (e) {
-			db.exec("ROLLBACK");
+			try {
+				db.exec("ROLLBACK");
+			} catch {}
 			throw e;
 		}
+	} catch (e) {
+		try {
+			db.close();
+		} catch {}
+		throw e;
 	}
 	return db;
 }

@@ -7,7 +7,7 @@ import { FILM_GENRES, type TmdbFilmFacts, type TmdbSearchItem, tmdbGenreId } fro
 import { LANGUAGES, type Language, TMDB_LOCALES } from "./config.ts";
 import { json, kvGet } from "./db.ts";
 import { downloader } from "./downloader.ts";
-import { addDownload, getDownload, resumeAdd } from "./downloads.ts";
+import { addDownload, getDownload, requestIntentHash, resumeAdd } from "./downloads.ts";
 import { hasPlayableFiles } from "./collections.ts";
 import { tr } from "./i18n.ts";
 import { addInbox } from "./inbox.ts";
@@ -882,7 +882,7 @@ defineOperation({
 		const plan = planRow(app, input.plan);
 		const attempt = attemptOfJob(app, ctx.actor);
 		if (!plan || !attempt || attempt.plan !== plan.id) return undefined;
-		const hash = attempt.hash ?? kvGet(app.db, `req:${ctx.requestId}`);
+		const hash = attempt.hash ?? requestIntentHash(kvGet(app.db, `req:${ctx.requestId}`));
 		if (!hash) return undefined;
 		const done = (name: string) => ({ status: "succeeded" as const, output: { plan: plan.id, hash, name } });
 		if (attempt.hash) {

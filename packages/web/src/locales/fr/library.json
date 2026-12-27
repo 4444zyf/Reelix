@@ -54,7 +54,10 @@
 		"registerFolders": "Enregistrer des dossiers",
 		"newEpisodes_one": "+{{count}} épisode",
 		"newEpisodes_many": "+{{count}} d’épisodes",
-		"newEpisodes_other": "+{{count}} épisodes"
+		"newEpisodes_other": "+{{count}} épisodes",
+		"showMore_one": "Afficher {{count}} de plus",
+		"showMore_many": "Afficher {{count}} de plus",
+		"showMore_other": "Afficher {{count}} de plus"
 	},
 	"title": {
 		"fallbackTitle": "Titre",
@@ -173,7 +176,21 @@
 		"removedTitle": "{{title}} retiré",
 		"partial": "{{title}} partiellement retiré",
 		"nothingRemoved": "Impossible de retirer {{title}}",
-		"summary": "{{unlinked}} délié(s) · {{trashed}} mis à la corbeille"
+		"summary": "{{unlinked}} délié(s) · {{trashed}} mis à la corbeille",
+		"previewLoading": "Vérification des fichiers concernés…",
+		"previewFailed": "Impossible de prévisualiser les fichiers concernés. Le serveur vérifiera tout de même avant la suppression.",
+		"previewFiles_one": "{{count}} fichier concerné",
+		"previewFiles_many": "{{count}} de fichiers concernés",
+		"previewFiles_other": "{{count}} fichiers concernés",
+		"previewDownloads_one": "{{count}} téléchargement affecté",
+		"previewDownloads_many": "{{count}} de téléchargements affectés",
+		"previewDownloads_other": "{{count}} téléchargements affectés",
+		"expandedTitle": "Cette suppression dépasse votre sélection",
+		"expandedExtraEpisodes": "Épisodes supplémentaires dans les fichiers concernés : {{episodes}}.",
+		"expandedSharedPack_one": "{{count}} torrent concerné est un pack ou est partagé avec d’autres fichiers.",
+		"expandedSharedPack_many": "{{count}} de torrents concernés sont des packs ou sont partagés avec d’autres fichiers.",
+		"expandedSharedPack_other": "{{count}} torrents concernés sont des packs ou sont partagés avec d’autres fichiers.",
+		"allowExpanded": "Je comprends et je souhaite supprimer la portée élargie"
 	},
 	"review": {
 		"scan": "Analyser",

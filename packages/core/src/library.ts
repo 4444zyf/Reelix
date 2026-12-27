@@ -67,6 +67,7 @@ type TitleFile = ReturnType<typeof titleFiles>[number];
 
 export function removalFiles(app: Reelix, input: RemoveSelection): TitleFile[] {
 	const { season, episodes, paths } = input;
+	if (episodes !== undefined && episodes.length === 0) return [];
 	return titleFiles(app, input.title_id).filter((file) => {
 		if ((!file.exists && file.kind !== "disc") || !rootOf(app, file.dest)) return false;
 		if (paths?.length && !paths.includes(file.dest)) return false;
@@ -127,30 +128,62 @@ export async function removeFromLibrary(app: Reelix, input: RemoveSelection, opt
 			download_hash, version_label, episodes_json, is_disc, original_created_at, original_filed_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`);
+	const insertMove = app.db.prepare(`
+		INSERT INTO library_moves (id, kind, removed_id, file_id, title_id, source_path, staged_path, dest_path, is_disc, is_unlink, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`);
+	const deleteMove = app.db.prepare("DELETE FROM library_moves WHERE id = ?");
 	for (const f of files) {
 		const root = rootOf(app, f.dest)!;
 		const disc = f.exists && f.kind === "disc" && lstatSync(f.dest).isDirectory();
 		const unlink = f.exists && canUnlink(f, disc);
 		const deleteSource = !!(willDeleteData && unlink && f.download_hash);
 		let staged: string | undefined;
+		let moveId: string | undefined;
 		let removedId: number | bigint | undefined;
+		if (f.exists) {
+			try {
+				// Record the staged move before renaming so startup reconciliation can finish or roll back after a crash.
+				const path = unlink ? join(dirname(f.dest), newId(".reelix-unlink-")) : join(trashDir(root), newId("removed_"));
+				moveId = newId("lm_");
+				insertMove.run(moveId, "remove", null, f.id, title.id, f.dest, path, path, Number(disc), Number(unlink), nowIso());
+				try {
+					renameSync(f.dest, path);
+					staged = path;
+				} catch (error) {
+					deleteMove.run(moveId);
+					moveId = undefined;
+					throw error;
+				}
+			} catch (error) {
+				out.failed_files++;
+				out.notes.push(`Could not remove ${f.dest}: ${(error as Error).message}`);
+				continue;
+			}
+		}
 		app.db.exec("SAVEPOINT remove_file");
 		try {
-			if (f.exists) {
-				// A temporary move makes the filesystem change reversible until the database commits.
-				const path = unlink ? join(dirname(f.dest), newId(".reelix-unlink-")) : join(trashDir(root), newId("removed_"));
-				renameSync(f.dest, path);
-				staged = path;
+			if (staged) {
 				removedId = insert.run(title.id, f.source, f.dest, f.kind, unlink ? null : staged, nowIso(), unlink ? null : expires,
 					deleteSource ? "never" : null, f.download_hash, f.version_label,
 					JSON.stringify(f.episodes), Number(f.kind === "disc"), f.created_at, f.filed_at).lastInsertRowid;
 			}
 			app.db.prepare("DELETE FROM file_episodes WHERE file_id = ?").run(f.id);
 			app.db.prepare("DELETE FROM files WHERE id = ?").run(f.id);
+			if (moveId) deleteMove.run(moveId);
 			app.db.exec("RELEASE remove_file");
 		} catch (error) {
 			app.db.exec("ROLLBACK TO remove_file; RELEASE remove_file");
-			if (staged) renameSync(staged, f.dest);
+			if (staged) {
+				try {
+					if (existsSync(staged) && !existsSync(f.dest)) renameSync(staged, f.dest);
+					if (moveId && (!existsSync(staged) || existsSync(f.dest))) deleteMove.run(moveId);
+				} catch {
+					// Leave library_moves intact so reconcileLibraryMoves() can finish moving the file back on startup.
+				}
+			} else if (moveId) {
+				deleteMove.run(moveId);
+			}
 			out.failed_files++;
 			out.notes.push(`Could not remove ${f.dest}: ${(error as Error).message}`);
 			continue;
@@ -282,15 +315,24 @@ type RemovedRow = {
 export type RemovedEntry = Omit<RemovedRow, "file_kind" | "episodes_json"> & {
 	kind: "trash" | "unlinked"; restorable: boolean; bytes: number | null; days_until_expiry: number | null;
 };
-export type RemovedQuery = { title_id?: string; only_expiring?: boolean; only_restorable?: boolean; ids?: number[]; limit?: number; offset?: number };
+export type RemovedQuery = { title_id?: string; only_expiring?: boolean; only_restorable?: boolean; ids?: number[]; limit?: number; offset?: number; before_removed_at?: string; before_id?: number };
 
 const REMOVED_SELECT = "SELECT r.*, r.kind AS file_kind, t.name AS title_name FROM removed r LEFT JOIN titles t ON t.id = r.title_id";
 const EXPIRING_WHERE = "r.trash_path IS NOT NULL AND r.expires_at > ? AND r.expires_at <= ?";
 const expiresWithin = (now: number, days: number) => [new Date(now).toISOString(), new Date(now + days * DAY).toISOString()];
 
-export function availableRemoval(r: Pick<RemovedRow, "trash_path" | "source" | "expires_at">, now: number): string | undefined {
+function pathExists(path: string, cache?: Map<string, boolean>): boolean {
+	if (!cache) return existsSync(path);
+	const cached = cache.get(path);
+	if (cached !== undefined) return cached;
+	const ok = existsSync(path);
+	cache.set(path, ok);
+	return ok;
+}
+
+export function availableRemoval(r: Pick<RemovedRow, "trash_path" | "source" | "expires_at">, now: number, cache?: Map<string, boolean>): string | undefined {
 	const path = r.trash_path ?? r.source;
-	if (!path || (r.expires_at && Date.parse(r.expires_at) <= now) || !existsSync(path)) return;
+	if (!path || (r.expires_at && Date.parse(r.expires_at) <= now) || !pathExists(path, cache)) return;
 	return path;
 }
 
@@ -305,9 +347,9 @@ export function fileBytes(path: string): number | null {
 	}
 }
 
-function removedEntry(r: RemovedRow, now: number): RemovedEntry {
+function removedEntry(r: RemovedRow, now: number, cache?: Map<string, boolean>): RemovedEntry {
 	const { file_kind, episodes_json, ...row } = r;
-	const path = availableRemoval(r, now);
+	const path = availableRemoval(r, now, cache);
 	return {
 		...row, kind: r.trash_path || r.expires_at ? "trash" : "unlinked", restorable: !!path, bytes: path ? fileBytes(path) : null,
 		days_until_expiry: r.expires_at ? Math.max(0, Math.ceil((Date.parse(r.expires_at) - now) / DAY)) : null,
@@ -315,18 +357,115 @@ function removedEntry(r: RemovedRow, now: number): RemovedEntry {
 }
 
 export function listRemoved(app: Reelix, query: RemovedQuery | string = {}): RemovedEntry[] {
-	const { title_id, only_expiring, only_restorable, ids, limit = 50, offset = 0 } = typeof query === "string" ? { title_id: query } : query;
+	const { title_id, only_expiring, only_restorable, ids, limit = 50, offset = 0, before_removed_at, before_id } = typeof query === "string" ? { title_id: query } : query;
 	const now = Date.now();
+	const cappedLimit = Math.min(200, limit);
 	const filterAvailability = !!(only_expiring || only_restorable);
-	const rows = app.db.prepare(`
-		${REMOVED_SELECT} WHERE r.restored_at IS NULL AND (? IS NULL OR r.title_id = ?)
-		${ids ? "AND r.id IN (SELECT value FROM json_each(?))" : ""}
-		${only_expiring ? `AND ${EXPIRING_WHERE} ORDER BY r.expires_at, r.id` : "ORDER BY r.removed_at DESC, r.id DESC"}
-		${filterAvailability ? "" : "LIMIT ? OFFSET ?"}
-	`).all(title_id ?? null, title_id ?? null, ...(ids ? [JSON.stringify(ids)] : []), ...(only_expiring ? expiresWithin(now, TRASH_EXPIRING_DAYS) : filterAvailability ? [] : [Math.min(200, limit), offset])) as RemovedRow[];
-	// Missing or expired files do not occupy a page of results when querying for restorable entries.
-	const page = filterAvailability ? rows.filter((r) => availableRemoval(r, now)).slice(offset, offset + Math.min(200, limit)) : rows;
-	return page.map((r) => removedEntry(r, now));
+	const existsCache = new Map<string, boolean>();
+	const idsClause = ids ? "AND r.id IN (SELECT value FROM json_each(?))" : "";
+	const idsArgs = ids ? [JSON.stringify(ids)] : [];
+
+	const beforeRemovedClause = before_removed_at !== undefined && before_id !== undefined
+		? "AND (r.removed_at < ? OR (r.removed_at = ? AND r.id < ?))"
+		: before_removed_at !== undefined
+			? "AND r.removed_at < ?"
+			: before_id !== undefined
+				? "AND r.id < ?"
+				: "";
+	const beforeRemovedArgs = before_removed_at !== undefined && before_id !== undefined
+		? [before_removed_at, before_removed_at, before_id]
+		: before_removed_at !== undefined
+			? [before_removed_at]
+			: before_id !== undefined
+				? [before_id]
+				: [];
+
+	if (!filterAvailability) {
+		const rows = app.db.prepare(`
+			${REMOVED_SELECT} WHERE r.restored_at IS NULL AND (? IS NULL OR r.title_id = ?)
+			${idsClause}
+			${beforeRemovedClause}
+			ORDER BY r.removed_at DESC, r.id DESC
+			LIMIT ? OFFSET ?
+		`).all(title_id ?? null, title_id ?? null, ...idsArgs, ...beforeRemovedArgs, cappedLimit, offset) as RemovedRow[];
+		return rows.map((r) => removedEntry(r, now, existsCache));
+	}
+
+	// Scan in bounded cursor batches so missing or expired files do not cause an unbounded table read.
+	const BATCH = 100;
+	const needed = offset + cappedLimit;
+	const matched: RemovedRow[] = [];
+	if (only_expiring) {
+		const window = expiresWithin(now, TRASH_EXPIRING_DAYS);
+		let cursorExpiresAt: string | undefined;
+		let cursorId: number | undefined;
+		const stmt = app.db.prepare(`
+			${REMOVED_SELECT} WHERE r.restored_at IS NULL AND (? IS NULL OR r.title_id = ?)
+			${idsClause}
+			${beforeRemovedClause}
+			AND ${EXPIRING_WHERE}
+			AND (? IS NULL OR r.expires_at > ? OR (r.expires_at = ? AND r.id > ?))
+			ORDER BY r.expires_at, r.id
+			LIMIT ?
+		`);
+		while (matched.length < needed) {
+			const batch = stmt.all(
+				title_id ?? null, title_id ?? null,
+				...idsArgs,
+				...beforeRemovedArgs,
+				...window,
+				cursorExpiresAt ?? null, cursorExpiresAt ?? null, cursorExpiresAt ?? null, cursorId ?? 0,
+				BATCH,
+			) as RemovedRow[];
+			for (const r of batch) {
+				if (availableRemoval(r, now, existsCache)) {
+					matched.push(r);
+					if (matched.length >= needed) break;
+				}
+			}
+			if (batch.length < BATCH) break;
+			const last = batch[batch.length - 1]!;
+			cursorExpiresAt = last.expires_at ?? undefined;
+			cursorId = last.id;
+		}
+	} else {
+		let cursorRemovedAt = before_removed_at;
+		let cursorId = before_id;
+		while (matched.length < needed) {
+			const cursorClause = cursorRemovedAt !== undefined && cursorId !== undefined
+				? "AND (r.removed_at < ? OR (r.removed_at = ? AND r.id < ?))"
+				: cursorRemovedAt !== undefined
+					? "AND r.removed_at < ?"
+					: cursorId !== undefined
+						? "AND r.id < ?"
+						: "";
+			const cursorArgs = cursorRemovedAt !== undefined && cursorId !== undefined
+				? [cursorRemovedAt, cursorRemovedAt, cursorId]
+				: cursorRemovedAt !== undefined
+					? [cursorRemovedAt]
+					: cursorId !== undefined
+						? [cursorId]
+						: [];
+			const batch = app.db.prepare(`
+				${REMOVED_SELECT} WHERE r.restored_at IS NULL AND (? IS NULL OR r.title_id = ?)
+				${idsClause}
+				${cursorClause}
+				ORDER BY r.removed_at DESC, r.id DESC
+				LIMIT ?
+			`).all(title_id ?? null, title_id ?? null, ...idsArgs, ...cursorArgs, BATCH) as RemovedRow[];
+			for (const r of batch) {
+				if (availableRemoval(r, now, existsCache)) {
+					matched.push(r);
+					if (matched.length >= needed) break;
+				}
+			}
+			if (batch.length < BATCH) break;
+			const last = batch[batch.length - 1]!;
+			cursorRemovedAt = last.removed_at;
+			cursorId = last.id;
+		}
+	}
+	return matched.slice(offset, offset + cappedLimit).map((r) => removedEntry(r, now, existsCache));
 }
 
 /** All restorable trash due to expire within the window, in expiry order. */
@@ -381,18 +520,51 @@ function restoreEntry(app: Reelix, id: number): RestoreOutcome {
 	const existing = app.db.prepare("SELECT 1 FROM files WHERE dest = ?").get(dest);
 	if (existing) return { id, dest, status: "conflict", error: "A library entry already uses that destination." };
 
-	const episodes = json<{ season: number; episode: number }[]>(r.episodes_json, []);
+	let episodes = json<{ season: number; episode: number }[]>(r.episodes_json, []);
 	const kind = r.is_disc ? "disc" : r.file_kind ?? "video";
+	if (r.episodes_json == null && kind === "video" && r.title_id) {
+		const titleRow = app.db.prepare("SELECT kind FROM titles WHERE id = ?").get(r.title_id) as { kind: string } | undefined;
+		if (titleRow?.kind === "tv") {
+			const parsed = parseReleaseName(basename(dest));
+			let season = parsed.season;
+			if (season === undefined) {
+				const dirMatch = /^(?:Season\s+(\d+)|S(\d+))$/i.exec(basename(dirname(dest)));
+				const raw = dirMatch?.[1] ?? dirMatch?.[2];
+				if (raw !== undefined) season = Number(raw);
+			}
+			const recoveredEps = parsed.episodes?.filter((ep) => Number.isInteger(ep) && ep >= 0);
+			if (season !== undefined && Number.isInteger(season) && season >= 0 && recoveredEps?.length) {
+				episodes = recoveredEps.map((episode) => ({ season, episode }));
+			} else {
+				return { id, dest, status: "failed", error: "Could not recover episode numbers for this legacy TV file; register the folder instead." };
+			}
+		}
+	}
+	let moveId: string | undefined;
 	let undo: (() => void) | undefined;
 	try {
 		if (lstatSync(dest, { throwIfNoEntry: false })) return { id, dest, status: "conflict", error: "Something already exists at the destination." };
 		mkdirSync(dirname(dest), { recursive: true });
+		if (r.trash_path) {
+			moveId = newId("lm_");
+			app.db.prepare(`
+				INSERT INTO library_moves (id, kind, removed_id, file_id, title_id, source_path, staged_path, dest_path, is_disc, is_unlink, created_at)
+				VALUES (?, 'restore', ?, NULL, ?, ?, ?, ?, ?, 0, ?)
+			`).run(moveId, id, r.title_id, path, dest, dest, r.is_disc, nowIso());
+			try {
+				renameSync(path, dest);
+			} catch (error) {
+				app.db.prepare("DELETE FROM library_moves WHERE id = ?").run(moveId);
+				moveId = undefined;
+				throw error;
+			}
+			undo = () => {
+				if (existsSync(dest) && !existsSync(path)) renameSync(dest, path);
+			};
+		}
 		app.db.exec("SAVEPOINT restore_file");
 		try {
-			if (r.trash_path) {
-				renameSync(path, dest);
-				undo = () => renameSync(dest, path);
-			} else if (r.is_disc && lstatSync(path).isDirectory()) {
+			if (!r.trash_path && r.is_disc && lstatSync(path).isDirectory()) {
 				const paths = walkFiles(path, true);
 				if (!paths.length) throw new ReelixError("unavailable", "The disc source is empty.");
 				mkdirSync(dest);
@@ -402,7 +574,7 @@ function restoreEntry(app: Reelix, id: number): RestoreOutcome {
 					mkdirSync(dirname(target), { recursive: true });
 					linkSync(source, target);
 				}
-			} else {
+			} else if (!r.trash_path) {
 				linkSync(path, dest);
 				undo = () => rmSync(dest);
 			}
@@ -417,11 +589,20 @@ function restoreEntry(app: Reelix, id: number): RestoreOutcome {
 				const parts = relative(root, dest).split(sep);
 				if (parts.length > 1 || (r.is_disc && lstatSync(dest).isDirectory())) recordTitleFolder(app, r.title_id, join(root, parts[0]!));
 			}
+			if (moveId) app.db.prepare("DELETE FROM library_moves WHERE id = ?").run(moveId);
 			app.db.prepare("UPDATE removed SET restored_at = ? WHERE id = ?").run(nowIso(), id);
 			app.db.exec("RELEASE restore_file");
 		} catch (error) {
 			app.db.exec("ROLLBACK TO restore_file; RELEASE restore_file");
-			undo?.();
+			let undone = true;
+			if (undo) {
+				try {
+					undo();
+				} catch {
+					undone = false;
+				}
+			}
+			if (moveId && undone) app.db.prepare("DELETE FROM library_moves WHERE id = ?").run(moveId);
 			throw error;
 		}
 		return { id, dest, status: "restored" };
@@ -469,6 +650,35 @@ export function restoreRemoved(app: Reelix, ids: number[]): RestoreResult {
 	return out;
 }
 
+type LibraryMoveRow = {
+	id: string; kind: string; removed_id: number | null; file_id: number | null; title_id: string | null;
+	source_path: string; staged_path: string; dest_path: string; is_disc: number; is_unlink: number; created_at: string;
+};
+
+/** Reconcile staged library filesystem moves interrupted before the database transaction committed. */
+export function reconcileLibraryMoves(app: Reelix): number {
+	const rows = app.db.prepare("SELECT * FROM library_moves ORDER BY created_at, id").all() as LibraryMoveRow[];
+	let reconciled = 0;
+	for (const row of rows) {
+		try {
+			const hasStaged = existsSync(row.staged_path);
+			const hasSource = existsSync(row.source_path);
+			if (hasStaged && !hasSource) {
+				mkdirSync(dirname(row.source_path), { recursive: true });
+				renameSync(row.staged_path, row.source_path);
+				app.db.prepare("DELETE FROM library_moves WHERE id = ?").run(row.id);
+				reconciled++;
+			} else if (hasSource && !hasStaged) {
+				app.db.prepare("DELETE FROM library_moves WHERE id = ?").run(row.id);
+				reconciled++;
+			}
+		} catch {
+			// Skip bad paths so one entry never blocks startup or other moves.
+		}
+	}
+	return reconciled;
+}
+
 /** Empty expired trash (nightly). */
 export function emptyExpiredTrash(app: Reelix): { deleted: number; bytes: number } {
 	const rows = app.db.prepare("SELECT id, trash_path FROM removed WHERE trash_path IS NOT NULL AND restored_at IS NULL AND expires_at <= ?")
@@ -491,7 +701,7 @@ export function emptyExpiredTrash(app: Reelix): { deleted: number; bytes: number
 	return { deleted, bytes };
 }
 
-export type LibraryQuery = { sort?: "recent" | "name" | "year"; recent_days?: number };
+export type LibraryQuery = { sort?: "recent" | "name" | "year"; recent_days?: number; include_untracked?: boolean };
 type RecentEpisode = { season: number; episode: number; filed_at: string };
 export type LibraryTitle = Title & { file_count: number; last_filed_at: string | null; recent_episodes?: RecentEpisode[] };
 
@@ -504,7 +714,7 @@ const LIBRARY_ORDERS = {
 export const filedSince = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
 /** Titles in the library and folders Reelix does not track. */
-export function libraryOverview(app: Reelix, { sort = "recent", recent_days }: LibraryQuery = {}): { titles: LibraryTitle[]; untracked_folders: string[] } {
+export function libraryOverview(app: Reelix, { sort = "recent", recent_days, include_untracked = true }: LibraryQuery = {}): { titles: LibraryTitle[]; untracked_folders: string[] } {
 	const cutoff = recent_days === undefined ? null : filedSince(recent_days);
 	const titles = app.db.prepare(`
 		WITH shelf AS (
@@ -515,27 +725,47 @@ export function libraryOverview(app: Reelix, { sort = "recent", recent_days }: L
 		)
 		SELECT * FROM shelf WHERE (? IS NULL OR last_filed_at >= ?) ORDER BY ${LIBRARY_ORDERS[sort]}
 	`).all(cutoff, cutoff) as unknown as (Parameters<typeof rowToTitle>[0] & Pick<LibraryTitle, "file_count" | "last_filed_at">)[];
-	const recentEpisodes = app.db.prepare(`
-		SELECT e.season, e.episode, MAX(f.filed_at) AS filed_at
-		FROM files f JOIN file_episodes e ON e.file_id = f.id
-		WHERE f.title_id = ? AND f.kind IN ('video','disc') AND f.filed_at >= ?
-		GROUP BY e.season, e.episode ORDER BY filed_at DESC, e.season DESC, e.episode DESC LIMIT 10
-	`);
 	const week = filedSince(RECENT_LIBRARY_DAYS);
-	const known = new Set(app.db.prepare("SELECT library_folder FROM titles WHERE library_folder IS NOT NULL").all().map((t) => t.library_folder));
+	const recentByTitle = new Map<string, RecentEpisode[]>();
+	const tvIds = titles.filter((t) => t.kind === "tv").map((t) => t.id);
+	if (tvIds.length) {
+		const recentRows = app.db.prepare(`
+			WITH grouped AS (
+				SELECT f.title_id, e.season, e.episode, MAX(f.filed_at) AS filed_at
+				FROM files f JOIN file_episodes e ON e.file_id = f.id
+				WHERE f.title_id IN (SELECT value FROM json_each(?)) AND f.kind IN ('video','disc') AND f.filed_at >= ?
+				GROUP BY f.title_id, e.season, e.episode
+			),
+			ranked AS (
+				SELECT title_id, season, episode, filed_at,
+					ROW_NUMBER() OVER (PARTITION BY title_id ORDER BY filed_at DESC, season DESC, episode DESC) AS rn
+				FROM grouped
+			)
+			SELECT title_id, season, episode, filed_at FROM ranked WHERE rn <= 10
+			ORDER BY title_id, filed_at DESC, season DESC, episode DESC
+		`).all(JSON.stringify(tvIds), week) as (RecentEpisode & { title_id: string })[];
+		for (const row of recentRows) {
+			const list = recentByTitle.get(row.title_id) ?? [];
+			list.push({ season: row.season, episode: row.episode, filed_at: row.filed_at });
+			recentByTitle.set(row.title_id, list);
+		}
+	}
 	const untracked: string[] = [];
-	for (const root of allLibraryFolders(app)) {
-		if (!existsSync(root)) continue;
-		for (const e of readdirSync(root, { withFileTypes: true })) {
-			if (e.isDirectory() && !e.name.startsWith(".") && !known.has(join(root, e.name))) untracked.push(join(root, e.name));
+	if (include_untracked) {
+		const known = new Set(app.db.prepare("SELECT library_folder FROM titles WHERE library_folder IS NOT NULL").all().map((t) => t.library_folder));
+		for (const root of allLibraryFolders(app)) {
+			if (!existsSync(root)) continue;
+			for (const e of readdirSync(root, { withFileTypes: true })) {
+				if (e.isDirectory() && !e.name.startsWith(".") && !known.has(join(root, e.name))) untracked.push(join(root, e.name));
+			}
 		}
 	}
 	return {
 		titles: titles.map((t) => ({
 			...rowToTitle(t), file_count: t.file_count, last_filed_at: t.last_filed_at,
-			...(t.kind === "tv" ? { recent_episodes: (recentEpisodes.all(t.id, week) as RecentEpisode[]).map((episode) => ({ ...episode })) } : {}),
+			...(t.kind === "tv" ? { recent_episodes: recentByTitle.get(t.id) ?? [] } : {}),
 		})),
-		untracked_folders: untracked.slice(0, 500),
+		untracked_folders: include_untracked ? untracked.slice(0, 500) : [],
 	};
 }
 

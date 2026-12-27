@@ -44,6 +44,7 @@ type ContextSlot = {
 	proxyKey: string;
 	remote?: Browser;
 	ephemeral?: EphemeralLauncher;
+	ephemeralToken?: symbol | number;
 	stop: AbortController;
 	closing: boolean;
 	timer?: NodeJS.Timeout;
@@ -214,36 +215,43 @@ export class BrowserService {
 	}
 
 	private async sharedBrowser(): Promise<Browser> {
-		await this.closingLocal;
+		while (this.closingLocal) await this.closingLocal;
 		this.stop.signal.throwIfAborted();
 		if (this.local) return this.local;
-		const chromium = await getChromium();
-		const pending = chromium.launch({
-			executablePath: this.executable(),
-			headless: !this.app.config.browser.headed,
-			args: [
-				"--no-first-run",
-				"--no-default-browser-check",
-				"--disable-dev-shm-usage",
-				"--disable-extensions",
-				"--disable-background-networking",
-				"--disable-default-apps",
-				"--disable-sync",
-				"--disable-translate",
-				"--metrics-recording-only",
-				"--mute-audio",
-				"--disk-cache-size=33554432",
-				"--media-cache-size=16777216",
-				"--renderer-process-limit=4",
-				"--js-flags=--max-old-space-size=256",
-				...(!this.app.config.browser.headed ? ["--disable-gpu"] : []),
-			],
-			timeout: 15_000,
+		const pending = Promise.resolve().then(async () => {
+			const chromium = await getChromium();
+			this.stop.signal.throwIfAborted();
+			const browser = await chromium.launch({
+				executablePath: this.executable(),
+				headless: !this.app.config.browser.headed,
+				args: [
+					"--no-first-run",
+					"--no-default-browser-check",
+					"--disable-dev-shm-usage",
+					"--disable-extensions",
+					"--disable-background-networking",
+					"--disable-default-apps",
+					"--disable-sync",
+					"--disable-translate",
+					"--metrics-recording-only",
+					"--mute-audio",
+					"--disk-cache-size=33554432",
+					"--media-cache-size=16777216",
+					"--renderer-process-limit=4",
+					"--js-flags=--max-old-space-size=256",
+					...(!this.app.config.browser.headed ? ["--disable-gpu"] : []),
+				],
+				timeout: 15_000,
+			});
+			browser.once("disconnected", () => {
+				if (this.local === pending) this.local = undefined;
+			});
+			return browser;
 		});
 		this.local = pending;
-		void pending.then((browser) => browser.once("disconnected", () => {
+		pending.catch(() => {
 			if (this.local === pending) this.local = undefined;
-		}), () => { if (this.local === pending) this.local = undefined; });
+		});
 		return pending;
 	}
 
@@ -251,8 +259,12 @@ export class BrowserService {
 		if (!this.local || this.reserved || this.localReservations || [...this.slots.values()].some((slot) => !slot.remote && !slot.ephemeral)) return;
 		const pending = this.local;
 		this.local = undefined;
-		this.closingLocal = pending.then((browser) => browser.close(), () => undefined).catch(() => undefined);
-		return this.closingLocal;
+		const closing = pending.then((browser) => browser.close(), () => undefined).catch(() => undefined);
+		this.closingLocal = closing;
+		void closing.finally(() => {
+			if (this.closingLocal === closing) this.closingLocal = undefined;
+		});
+		return closing;
 	}
 
 	private evictable(slot: ContextSlot, now: number): boolean {
@@ -357,7 +369,7 @@ export class BrowserService {
 		}
 	}
 
-	private registerSlot(options: Pick<ContextSlot, "key" | "generation" | "proxyKey" | "context" | "remote" | "folder" | "ephemeral">): ContextSlot {
+	private registerSlot(options: Pick<ContextSlot, "key" | "generation" | "proxyKey" | "context" | "remote" | "folder" | "ephemeral" | "ephemeralToken">): ContextSlot {
 		const slot: ContextSlot = { ...options, stop: new AbortController(), lastUsedAt: Date.now(), inFlightPin: 0, creatingPage: 0, closing: false, tabs: new Set(), redactions: new Set() };
 		this.slots.set(slot.key, slot);
 		slot.context.once("close", () => {
@@ -506,6 +518,7 @@ export class BrowserService {
 
 	async openEphemeral(owner: Extract<TabOwner, { kind: "ephemeral" }>, options: { model?: string; proxy?: BrowserContextOptions["proxy"] | null; signal?: AbortSignal } = {}): Promise<BrowserTab> {
 		const key = `ephemeral:${owner.handoffId}`;
+		const token = Symbol("ephemeral");
 		const signal = AbortSignal.any([this.stop.signal, ...(options.signal ? [options.signal] : [])]);
 		const proxy = options.proxy === null ? undefined : options.proxy ?? browserProxy(this.app.config, { model: options.model, bypass: LOOPBACK_BYPASS });
 		return this.lock(key, async () => {
@@ -523,7 +536,7 @@ export class BrowserService {
 				const context = await launcher.browser.newContext({ ...CONTEXT_OPTIONS, acceptDownloads: false, proxy });
 				const page = await context.newPage();
 				signal.throwIfAborted();
-				return this.adopt(this.registerSlot({ key, generation: owner.attemptGen, proxyKey: "", context, ephemeral: launcher }), page, owner);
+				return this.adopt(this.registerSlot({ key, generation: owner.attemptGen, proxyKey: "", context, ephemeral: launcher, ephemeralToken: token }), page, owner);
 			} catch (error) {
 				await launcher?.close();
 				throw error;
@@ -534,12 +547,14 @@ export class BrowserService {
 		});
 	}
 
-	async closeEphemeral(handoffId: string): Promise<void> {
+	async closeEphemeral(handoffId: string, token?: symbol | number): Promise<void> {
 		const key = `ephemeral:${handoffId}`;
-		this.authorization.revokeHandoff(handoffId);
+		if (token === undefined) this.authorization.revokeHandoff(handoffId);
 		await this.lock(key, async () => {
 			const slot = this.slots.get(key);
 			if (!slot) return;
+			if (token !== undefined && slot.ephemeralToken !== token) return;
+			if (token !== undefined) this.authorization.revokeHandoff(handoffId);
 			slot.closing = true;
 			await this.disposeSlot(slot, false);
 			this.slots.delete(key);
@@ -642,46 +657,52 @@ export class BrowserService {
 		this.tabChanged(tab);
 	}
 
-	holdTab(tab: BrowserTab, milliseconds = MAX_HOLD_MS, signal?: AbortSignal): () => void {
-		if (signal?.aborted || tab.stop.signal.aborted || tab.slot.closing) return () => {};
+	private createLease(tab: BrowserTab, milliseconds = MAX_HOLD_MS, signal?: AbortSignal, onRelease?: () => void): Lease | undefined {
+		if (signal?.aborted || tab.stop.signal.aborted || tab.slot.closing) return undefined;
 		const duration = Math.max(1, Math.min(MAX_HOLD_MS, milliseconds));
 		this.renew(tab);
+		let released = false;
+		const onAbort = () => release();
 		const release = () => {
+			if (released) return;
+			released = true;
 			clearTimeout(timer);
-			signal?.removeEventListener("abort", release);
+			signal?.removeEventListener("abort", onAbort);
+			tab.stop.signal.removeEventListener("abort", onAbort);
 			tab.holds.delete(lease);
+			onRelease?.();
 		};
 		const timer = setTimeout(release, duration);
 		timer.unref();
 		const lease: Lease = { expires: Date.now() + duration, release };
 		tab.holds.add(lease);
-		signal?.addEventListener("abort", release, { once: true });
-		return release;
+		signal?.addEventListener("abort", onAbort, { once: true });
+		tab.stop.signal.addEventListener("abort", onAbort, { once: true });
+		return lease;
+	}
+
+	holdTab(tab: BrowserTab, milliseconds = MAX_HOLD_MS, signal?: AbortSignal): () => void {
+		return this.createLease(tab, milliseconds, signal)?.release ?? (() => {});
 	}
 
 	holdInbox(tab: BrowserTab, id: string, milliseconds = MAX_HOLD_MS, signal?: AbortSignal): () => void {
 		if (signal?.aborted || tab.stop.signal.aborted || tab.slot.closing || getInbox(this.app, id)?.status !== "open") return () => {};
 		const leases = this.inboxHolds.get(id) ?? new Set<Lease>();
-		this.inboxHandoffTrack(id, leases);
-		const inner = this.holdTab(tab, milliseconds, signal);
-		const lease: Lease = {
-			expires: Date.now() + Math.max(1, Math.min(MAX_HOLD_MS, milliseconds)),
-			release: () => {
-				inner();
-				leases.delete(lease);
-				if (!leases.size) this.inboxHolds.delete(id);
-			},
-		};
+		this.inboxHolds.set(id, leases);
+		const lease = this.createLease(tab, milliseconds, signal, () => {
+			if (lease) leases.delete(lease);
+			if (!leases.size && this.inboxHolds.get(id) === leases) this.inboxHolds.delete(id);
+		});
+		if (!lease) {
+			if (!leases.size && this.inboxHolds.get(id) === leases) this.inboxHolds.delete(id);
+			return () => {};
+		}
 		leases.add(lease);
 		return lease.release;
 	}
 
-	private inboxHandoffTrack(id: string, leases: Set<Lease>): void {
-		this.inboxHolds.set(id, leases);
-	}
-
 	private releaseInbox(id: string): void {
-		for (const lease of this.inboxHolds.get(id) ?? []) lease.release();
+		for (const lease of [...(this.inboxHolds.get(id) ?? [])]) lease.release();
 	}
 
 	builtinTabForPlugin(plugin: string, page: string): BrowserTab {

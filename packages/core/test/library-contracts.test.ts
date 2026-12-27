@@ -3,9 +3,10 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-	Reelix, applyPlan, expiringTrash, followCalendar, getInbox, libraryOverview, libraryStorage, listRemoved, nowIso,
-	reconcileExpiringTrash, registerFolder, removeFromLibrary, removeLegacyProgrammeSchedule, restoreRemoved, runOperation, titleFiles,
+	Reelix, applyPlan, expiringTrash, followCalendar, getInbox, libraryOverview, libraryPlayLinks, libraryRemovalPreview, libraryStorage, listRemoved, nowIso,
+	playTarget, reconcileExpiringTrash, reconcileLibraryMoves, registerApply, registerFolder, removalFiles, removeFromLibrary, removeLegacyProgrammeSchedule, restoreRemoved, runOperation, titleFiles,
 } from "../src/index.ts";
+import { kvSet } from "../src/db.ts";
 import { insertTitle, tempApp, touch } from "./helpers.ts";
 
 const DAY = 86_400_000;
@@ -20,6 +21,17 @@ test("migration 27 upgrades filing metadata, retires Programme jobs, and preserv
 	const download = app.db.prepare("INSERT INTO downloads (hash, name, state, added_at, filed_at) VALUES ('known', 'Known', 'filed', ?, ?)");
 	download.run(old, filed);
 	app.db.exec(`
+		DROP TABLE IF EXISTS library_moves;
+		DROP INDEX IF EXISTS handles_provider_ref;
+		DROP INDEX IF EXISTS handles_last_used;
+		DROP INDEX IF EXISTS downloads_state_added;
+		DROP INDEX IF EXISTS inbox_status_created_id;
+		ALTER TABLE job_runs DROP COLUMN parked_inbox_id;
+		ALTER TABLE job_runs DROP COLUMN resume_text;
+		ALTER TABLE follow_episodes DROP COLUMN attempt_gen;
+		ALTER TABLE handles DROP COLUMN provider;
+		ALTER TABLE handles DROP COLUMN ref;
+		ALTER TABLE handles DROP COLUMN last_used_at;
 		ALTER TABLE files DROP COLUMN filed_at;
 		ALTER TABLE removed DROP COLUMN download_hash;
 		ALTER TABLE removed DROP COLUMN version_label;
@@ -49,7 +61,7 @@ test("migration 27 upgrades filing metadata, retires Programme jobs, and preserv
 
 	const upgraded = new Reelix(join(root, "data"));
 	try {
-		assert.equal(upgraded.db.prepare("SELECT v FROM schema_version").get()?.v, 27);
+		assert.equal(upgraded.db.prepare("SELECT v FROM schema_version").get()?.v, 28);
 		assert.deepEqual(upgraded.db.prepare("SELECT filed_at FROM files ORDER BY id").all().map((r) => r.filed_at), [filed, old, old, null]);
 		assert.deepEqual(upgraded.db.prepare("SELECT id FROM jobs").all().map((r) => r.id), ["nightly"]);
 		assert.equal(upgraded.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('programmes','inbox_programme')").get()?.n, 0);
@@ -414,6 +426,315 @@ test("follow.list summary distinguishes paused from finished and omits pending c
 		assert.match(out.text, /p1 \| Paused Show \| paused \|/);
 		assert.doesNotMatch(out.text, /next S1E1 check/);
 		assert.match(out.text, /f1 \| Done Show \| finished \|/);
+	} finally {
+		app.close();
+	}
+});
+
+test("B2: empty episodes list returns no files and is rejected by library.remove and preview", async () => {
+	const { app, library } = tempApp();
+	try {
+		insertTitle(app, { id: "tv:1", kind: "tv", name: "Show" });
+		const folder = join(library, "Shows", "Show");
+		const epPath = touch(join(folder, "Season 1", "Show S01E01.mkv"));
+		registerFolder(app, "tv:1", folder, [{ path: epPath, kind: "video", episodes: [{ season: 1, episode: 1 }] }]);
+
+		assert.deepEqual(removalFiles(app, { title_id: "tv:1", level: "entry", season: 1, episodes: [] }), []);
+		assert.throws(() => libraryRemovalPreview(app, { title_id: "tv:1", level: "entry", season: 1, episodes: [] }), { code: "invalid_input" });
+		await assert.rejects(runOperation(app, "library.remove", { title_id: "tv:1", level: "entry", season: 1, episodes: [] }, owner));
+		assert.ok(existsSync(epPath));
+	} finally {
+		app.close();
+	}
+});
+
+test("H1: libraryRemovalPreview flags dual-episode files and shared packs, and library.remove requires allow_expanded_scope", async () => {
+	const { app, library, downloads } = tempApp();
+	try {
+		insertTitle(app, { id: "tv:1", kind: "tv", name: "Dual" });
+		const folder = join(library, "Shows", "Dual");
+		const src1 = touch(join(downloads, "Dual S01E01E02.mkv"), 24);
+		const src2 = touch(join(downloads, "Dual S01E03.mkv"), 12);
+		const dest1 = join(folder, "Season 1", "Dual S01E01E02.mkv");
+		const dest2 = join(folder, "Season 1", "Dual S01E03.mkv");
+		app.db.prepare("INSERT INTO downloads (hash, name, state, size, added_at, episodes_json) VALUES ('packhash', 'Dual S01 Pack', 'filed', 36, ?, ?)")
+			.run(nowIso(), JSON.stringify([{ season: 1, episode: 1 }, { season: 1, episode: 2 }, { season: 1, episode: 3 }]));
+		applyPlan(app, {
+			title_id: "tv:1",
+			download_hash: "packhash",
+			items: [
+				{ source: src1, dest: dest1, kind: "video", episodes: [{ season: 1, episode: 1 }, { season: 1, episode: 2 }] },
+				{ source: src2, dest: dest2, kind: "video", episodes: [{ season: 1, episode: 3 }] },
+			],
+		});
+
+		const preview = (await runOperation(app, "library.remove.preview", { title_id: "tv:1", level: "data", season: 1, episodes: [1] }, owner)).output as ReturnType<typeof libraryRemovalPreview>;
+		assert.equal(preview.expanded_scope, true);
+		assert.deepEqual(preview.extra_episodes, [{ season: 1, episode: 2 }]);
+		assert.equal(preview.downloads.length, 1);
+		assert.equal(preview.downloads[0]!.shared_files, 1);
+		assert.equal(preview.downloads[0]!.is_pack, true);
+		assert.equal(preview.target_bytes, 24);
+		assert.equal(preview.download_bytes, 36);
+		assert.equal(preview.size_unknown, false);
+		assert.ok(preview.expanded_reasons.length >= 2);
+
+		await assert.rejects(runOperation(app, "library.remove", { title_id: "tv:1", level: "entry", season: 1, episodes: [1] }, owner), { code: "expanded_scope" });
+		assert.ok(existsSync(dest1));
+
+		await runOperation(app, "library.remove", { title_id: "tv:1", level: "entry", season: 1, episodes: [1], allow_expanded_scope: true }, owner);
+		assert.ok(!existsSync(dest1));
+		assert.ok(existsSync(dest2));
+	} finally {
+		app.close();
+	}
+});
+
+test("H3: reconcileLibraryMoves restores interrupted staged renames and clears finished rows", () => {
+	const { app, library } = tempApp();
+	try {
+		const original = join(library, "Movies", "Crash", "Crash.mkv");
+		const staged = touch(join(library, "Movies", ".reelix-trash", "removed_crash"), 12);
+		app.db.prepare(`
+			INSERT INTO library_moves (id, kind, removed_id, file_id, title_id, source_path, staged_path, dest_path, is_disc, is_unlink, created_at)
+			VALUES ('lm_1', 'remove', NULL, 1, 'movie:1', ?, ?, ?, 0, 0, ?)
+		`).run(original, staged, staged, nowIso());
+
+		const doneSource = touch(join(library, "Movies", "Done", "Done.mkv"), 12);
+		const missingStaged = join(library, "Movies", ".reelix-trash", "removed_done");
+		app.db.prepare(`
+			INSERT INTO library_moves (id, kind, removed_id, file_id, title_id, source_path, staged_path, dest_path, is_disc, is_unlink, created_at)
+			VALUES ('lm_2', 'remove', NULL, 2, 'movie:2', ?, ?, ?, 0, 0, ?)
+		`).run(doneSource, missingStaged, missingStaged, nowIso());
+
+		assert.equal(reconcileLibraryMoves(app), 2);
+		assert.ok(existsSync(original));
+		assert.ok(!existsSync(staged));
+		assert.ok(existsSync(doneSource));
+		assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM library_moves").get()?.n, 0);
+	} finally {
+		app.close();
+	}
+});
+
+test("H5 & H6: organise preview is side-effect-free, auto-apply rejects problems, and reconcile checks real state", async () => {
+	const { app, library, downloads } = tempApp();
+	try {
+		insertTitle(app, { id: "movie:1", kind: "movie", name: "Two Cuts", year: 2024 });
+		const folder = join(downloads, "TwoCuts");
+		touch(join(folder, "cut1.mkv"), 40);
+		touch(join(folder, "cut2.mkv"), 40);
+		const hash = "abcdef1234567890abcdef1234567890abcdef12";
+		app.db.prepare("INSERT INTO downloads (hash, title_id, name, state, content_path, added_at) VALUES (?, 'movie:1', 'Two Cuts', 'complete', ?, ?)")
+			.run(hash, folder, nowIso());
+
+		const preview = await runOperation(app, "organise", { mode: "plan", hash }, owner);
+		assert.ok((preview.output as { problems: string[] }).problems.length > 0);
+		assert.equal(app.db.prepare("SELECT state FROM downloads WHERE hash = ?").get(hash)?.state, "complete");
+
+		await assert.rejects(runOperation(app, "organise", { mode: "apply", hash }, owner), { code: "plan_problems" });
+		assert.equal(app.db.prepare("SELECT state FROM downloads WHERE hash = ?").get(hash)?.state, "complete");
+
+		const organiseOp = app.operations.get("organise")!;
+		assert.deepEqual(await organiseOp.reconcile!({ app, actor: "owner:web", requestId: "r1" }, { mode: "plan" }), { status: "succeeded" });
+		assert.deepEqual(await organiseOp.reconcile!({ app, actor: "owner:web", requestId: "r2" }, { mode: "apply", hash }), { status: "unknown" });
+
+		const itemSrc = touch(join(downloads, "single.mkv"), 20);
+		const itemDest = join(library, "Movies", "Two Cuts (2024)", "Two Cuts (2024).mkv");
+		assert.deepEqual(await organiseOp.reconcile!({ app, actor: "owner:web", requestId: "r3" }, { mode: "apply", items: [{ source: itemSrc, dest: itemDest, kind: "video" }] }), { status: "failed" });
+		await runOperation(app, "organise", { mode: "apply", title_id: "movie:1", items: [{ source: itemSrc, dest: itemDest, kind: "video" }] }, owner);
+		assert.deepEqual(await organiseOp.reconcile!({ app, actor: "owner:web", requestId: "r4" }, { mode: "apply", items: [{ source: itemSrc, dest: itemDest, kind: "video" }] }), { status: "succeeded" });
+		app.db.prepare("UPDATE downloads SET state = 'filed' WHERE hash = ?").run(hash);
+		assert.deepEqual(await organiseOp.reconcile!({ app, actor: "owner:web", requestId: "r5" }, { mode: "apply", hash }), { status: "succeeded" });
+
+		const regOp = app.operations.get("library.register.apply")!;
+		assert.deepEqual(await regOp.reconcile!({ app, actor: "owner:web", requestId: "r6" }, { id: "missing", all_confident: true }), { status: "unknown" });
+		const scan = {
+			id: "rg_test",
+			created_at: nowIso(),
+			rows: [{ n: 1, folder: join(library, "Movies", "Two Cuts (2024)"), name: "Two Cuts", title_id: "movie:1", confident: true, files: [{ path: itemDest, kind: "video" as const }], problems: [], status: "pending" as "pending" | "applied" }],
+		};
+		kvSet(app.db, "register:rg_test", JSON.stringify(scan));
+		assert.deepEqual(await regOp.reconcile!({ app, actor: "owner:web", requestId: "r7" }, { id: "rg_test", all_confident: true }), { status: "unknown" });
+		scan.rows[0]!.status = "applied";
+		kvSet(app.db, "register:rg_test", JSON.stringify(scan));
+		assert.deepEqual(await regOp.reconcile!({ app, actor: "owner:web", requestId: "r8" }, { id: "rg_test", all_confident: true }), { status: "succeeded" });
+	} finally {
+		app.close();
+	}
+});
+
+test("M9: registerApply rejects stale scans when files were deleted or added before apply", () => {
+	const { app, library } = tempApp();
+	try {
+		insertTitle(app, { id: "movie:1", kind: "movie", name: "Stale" });
+		const folder = join(library, "Movies", "Stale (2024)");
+		const file = touch(join(folder, "Stale.mkv"), 50);
+		kvSet(app.db, "register:rg_stale", JSON.stringify({
+			id: "rg_stale",
+			created_at: nowIso(),
+			rows: [{ n: 1, folder, name: "Stale (2024)", title_id: "movie:1", how: "tag", confident: true, files: [{ path: file, kind: "video" }], problems: [], status: "pending" }],
+		}));
+		rmSync(file);
+		const [deletedResult] = registerApply(app, "rg_stale", [1]);
+		assert.equal(deletedResult!.status, "failed");
+		assert.match(deletedResult!.error ?? "", /stale|missing/i);
+		assert.equal(titleFiles(app, "movie:1").length, 0);
+
+		touch(file, 50);
+		touch(join(folder, "ExtraCut.mkv"), 50);
+		kvSet(app.db, "register:rg_changed", JSON.stringify({
+			id: "rg_changed",
+			created_at: nowIso(),
+			rows: [{ n: 1, folder, name: "Stale (2024)", title_id: "movie:1", how: "tag", confident: true, files: [{ path: file, kind: "video" }], problems: [], status: "pending" }],
+		}));
+		const [changedResult] = registerApply(app, "rg_changed", [1]);
+		assert.equal(changedResult!.status, "failed");
+		assert.match(changedResult!.error ?? "", /changed/i);
+		assert.equal(titleFiles(app, "movie:1").length, 0);
+	} finally {
+		app.close();
+	}
+});
+
+test("M10: recordApplied updates kind/version_label, preserves timestamps, and replaces episode mappings", () => {
+	const { app, library, downloads } = tempApp();
+	try {
+		insertTitle(app, { id: "tv:1", kind: "tv", name: "Remap" });
+		const src = touch(join(downloads, "ep.mkv"), 20);
+		const dest = join(library, "Shows", "Remap", "Season 1", "ep.mkv");
+		applyPlan(app, { title_id: "tv:1", items: [{ source: src, dest, kind: "video", version: "1080p", episodes: [{ season: 1, episode: 1 }, { season: 1, episode: 2 }] }] });
+		const old = daysAgo(10);
+		app.db.prepare("UPDATE files SET created_at = ?, filed_at = ? WHERE dest = ?").run(old, old, dest);
+
+		applyPlan(app, { title_id: "tv:1", items: [{ source: src, dest, kind: "extra", version: "2160p", episodes: [{ season: 1, episode: 3 }] }] });
+		const [file] = titleFiles(app, "tv:1");
+		assert.equal(file!.kind, "extra");
+		assert.equal(file!.version_label, "2160p");
+		assert.equal(file!.created_at, old);
+		assert.equal(file!.filed_at, old);
+		assert.deepEqual(file!.episodes.map((e) => ({ season: e.season, episode: e.episode })), [{ season: 1, episode: 3 }]);
+	} finally {
+		app.close();
+	}
+});
+
+test("M11: applyPlan rejects empty disc folders and leaves zero partial links on disc conflict", () => {
+	const { app, library, downloads } = tempApp();
+	try {
+		insertTitle(app, { id: "movie:1", kind: "movie", name: "EmptyDisc" });
+		insertTitle(app, { id: "movie:2", kind: "movie", name: "ConflictDisc" });
+		const emptySrc = join(downloads, "EmptyDisc");
+		touch(join(emptySrc, ".DS_Store"), 4);
+		const emptyDest = join(library, "Movies", "EmptyDisc");
+		const [emptyRes] = applyPlan(app, { title_id: "movie:1", items: [{ source: emptySrc, dest: emptyDest, kind: "disc" }] });
+		assert.equal(emptyRes!.status, "failed");
+		assert.match(emptyRes!.error ?? "", /no files/i);
+
+		const discSrc = join(downloads, "ConflictDisc");
+		touch(join(discSrc, "BDMV", "a.bdmv"), 10);
+		touch(join(discSrc, "BDMV", "z.m2ts"), 20);
+		const discDest = join(library, "Movies", "ConflictDisc");
+		touch(join(discDest, "BDMV", "z.m2ts"), 99);
+		const [conflictRes] = applyPlan(app, { title_id: "movie:2", items: [{ source: discSrc, dest: discDest, kind: "disc" }] });
+		assert.equal(conflictRes!.status, "conflict");
+		assert.ok(!existsSync(join(discDest, "BDMV", "a.bdmv")));
+	} finally {
+		app.close();
+	}
+});
+
+test("M12: legacy TV restore recovers episode numbers from path or refuses before moving trash", () => {
+	const { app, library } = tempApp();
+	try {
+		insertTitle(app, { id: "tv:1", kind: "tv", name: "LegacyShow" });
+		const trash = join(library, "Shows", ".reelix-trash");
+		const recoverableTrash = touch(join(trash, "removed_rec"), 10);
+		const recoverableDest = join(library, "Shows", "LegacyShow", "Season 2", "LegacyShow - 04.mkv");
+		const unparseableTrash = touch(join(trash, "removed_bad"), 10);
+		const unparseableDest = join(library, "Shows", "LegacyShow", "LegacyShow.mkv");
+		const expires = daysAgo(-7);
+		const ins = app.db.prepare("INSERT INTO removed (title_id, dest, kind, trash_path, removed_at, expires_at, episodes_json) VALUES ('tv:1', ?, 'video', ?, ?, ?, NULL) RETURNING id");
+		const recId = Number(ins.get(recoverableDest, recoverableTrash, nowIso(), expires)!.id);
+		const badId = Number(ins.get(unparseableDest, unparseableTrash, nowIso(), expires)!.id);
+
+		const recRes = restoreRemoved(app, [recId]).outcomes[0]!;
+		assert.equal(recRes.status, "restored");
+		assert.deepEqual(titleFiles(app, "tv:1")[0]!.episodes.map((e) => ({ season: e.season, episode: e.episode })), [{ season: 2, episode: 4 }]);
+
+		const badRes = restoreRemoved(app, [badId]).outcomes[0]!;
+		assert.equal(badRes.status, "failed");
+		assert.match(badRes.error ?? "", /legacy TV file/i);
+		assert.ok(existsSync(unparseableTrash));
+		assert.ok(!existsSync(unparseableDest));
+	} finally {
+		app.close();
+	}
+});
+
+test("M24 & M25: playTarget finds episode #505, libraryOverview skips untracked scan when requested, and play links batch first episodes", async () => {
+	const { app, library } = tempApp();
+	try {
+		insertTitle(app, { id: "tv:long", kind: "tv", name: "LongShow" });
+		insertTitle(app, { id: "tv:short", kind: "tv", name: "ShortShow" });
+		touch(join(library, "Movies", "UntrackedFolder", "movie.mkv"));
+		const insFile = app.db.prepare("INSERT INTO files (title_id, dest, kind, linked, created_at, filed_at) VALUES (?, ?, 'video', 0, ?, ?) RETURNING id");
+		const insEp = app.db.prepare("INSERT INTO file_episodes (file_id, season, episode) VALUES (?, ?, ?)");
+		const now = nowIso();
+		for (let ep = 1; ep <= 510; ep++) {
+			const fid = Number(insFile.get("tv:long", join(library, "Shows", "LongShow", "Season 1", `E${ep}.mkv`), now, now)!.id);
+			insEp.run(fid, 1, ep);
+		}
+		const shortFid = Number(insFile.get("tv:short", join(library, "Shows", "ShortShow", "Season 2", "S02E03.mkv"), now, now)!.id);
+		insEp.run(shortFid, 2, 3);
+
+		const target = await playTarget(app, "tv:long", { season: 1, episode: 505 });
+		assert.equal(target.season, 1);
+		assert.equal(target.episode, 505);
+		assert.equal(target.note, undefined);
+		assert.equal(target.episodes!.length, 500);
+		assert.ok(target.episodes!.some((e) => e.season === 1 && e.episode === 505));
+
+		const skipped = libraryOverview(app, { include_untracked: false });
+		assert.deepEqual(skipped.untracked_folders, []);
+		assert.equal(skipped.titles.find((t) => t.id === "tv:long")!.recent_episodes!.length, 10);
+		assert.deepEqual(skipped.titles.find((t) => t.id === "tv:short")!.recent_episodes!.map((e) => [e.season, e.episode]), [[2, 3]]);
+
+		const full = libraryOverview(app);
+		assert.ok(full.untracked_folders.some((f) => f.endsWith("UntrackedFolder")));
+
+		const links = await libraryPlayLinks(app);
+		assert.equal(links.targets["tv:long"]!.season, 1);
+		assert.equal(links.targets["tv:long"]!.episode, 1);
+		assert.equal(links.targets["tv:short"]!.season, 2);
+		assert.equal(links.targets["tv:short"]!.episode, 3);
+	} finally {
+		app.close();
+	}
+});
+
+test("M26: listRemoved supports cursor pagination across bounded batches for only_restorable", () => {
+	const { app, library, downloads } = tempApp();
+	try {
+		insertTitle(app, { id: "movie:1", kind: "movie", name: "Cursor" });
+		const src = touch(join(downloads, "cursor.mkv"), 10);
+		const ins = app.db.prepare("INSERT INTO removed (title_id, source, dest, removed_at) VALUES ('movie:1', ?, ?, ?) RETURNING id");
+		const baseMs = Date.parse("2026-01-01T00:00:00.000Z");
+		const ids: number[] = [];
+		for (let i = 0; i < 120; i++) {
+			const at = new Date(baseMs + i * 1000).toISOString();
+			const source = i % 2 === 0 ? src : join(downloads, `missing-${i}.mkv`);
+			ids.push(Number(ins.get(source, join(library, "Movies", `${i}.mkv`), at)!.id));
+		}
+		const page1 = listRemoved(app, { only_restorable: true, limit: 25 });
+		assert.equal(page1.length, 25);
+		const last = page1[page1.length - 1]!;
+		const page2 = listRemoved(app, { only_restorable: true, limit: 25, before_removed_at: last.removed_at, before_id: last.id });
+		assert.equal(page2.length, 25);
+		assert.equal(page1.some((r) => page2.some((p) => p.id === r.id)), false);
+		const page3 = listRemoved(app, { only_restorable: true, limit: 25, before_removed_at: page2[24]!.removed_at, before_id: page2[24]!.id });
+		assert.equal(page3.length, 10);
+		assert.equal(ids.length, 120);
 	} finally {
 		app.close();
 	}

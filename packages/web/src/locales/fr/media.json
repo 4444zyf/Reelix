@@ -182,6 +182,9 @@
 		"noMatch": "Aucune série suivie ne correspond à votre recherche",
 		"checked": "Vérifié",
 		"checkedDetail": "Lancés : {{grabbed}}. Laissés à l’agent : {{agent}}. Rien trouvé pour l’instant : {{nothing}}.",
+		"checkedErrors_one": "{{count}} vérification a échoué.",
+		"checkedErrors_many": "{{count}} vérifications ont échoué.",
+		"checkedErrors_other": "{{count}} vérifications ont échoué.",
 		"nothingDue": "Aucun épisode n’était attendu.",
 		"notChecked": "Non vérifié",
 		"refreshFailed_one": "{{count}} liste d’épisodes n’a pas pu être actualisée depuis TMDB ; ses épisodes connus ont été vérifiés.",
@@ -240,7 +243,8 @@
 		"titleOnly": "Seulement {{title}}",
 		"showAll": "Afficher tous les téléchargements",
 		"free": "{{size}} libres sur les téléchargements",
-		"freeDownloader": "{{size}} libres sur le client de téléchargement"
+		"freeDownloader": "{{size}} libres sur le client de téléchargement",
+		"loadMore": "Charger plus"
 	},
 	"search": {
 		"sortBest": "Meilleure correspondance",

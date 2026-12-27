@@ -735,7 +735,7 @@ export class AgentHost {
 			this.unload(threadId);
 		}
 		this.threads.set(threadId, rt);
-		this.evictIdleThreads();
+		this.evictIdleThreads(threadId);
 		if (!rt.running && !rt.listeners.size) this.scheduleIdle(rt);
 		// Extensions get `session_start`; a plugin's handler that throws counts against it.
 		await created.bindExtensions({
@@ -774,12 +774,12 @@ export class AgentHost {
 		}
 	}
 
-	private evictIdleThreads(): void {
-		if (this.threads.size <= MAX_IDLE_THREADS) return;
+	private evictIdleThreads(protectId?: string): void {
 		const idle = [...this.threads.values()]
-			.filter((rt) => !rt.running && !rt.listeners.size && !rt.pendingAsk)
+			.filter((rt) => !rt.running && !rt.listeners.size && !rt.pendingAsk && rt.id !== protectId)
 			.sort((a, b) => a.lastActivityAt - b.lastActivityAt);
-		let toDrop = this.threads.size - MAX_IDLE_THREADS;
+		if (idle.length <= MAX_IDLE_THREADS) return;
+		let toDrop = idle.length - MAX_IDLE_THREADS;
 		for (const rt of idle) {
 			if (toDrop <= 0) break;
 			this.unload(rt.id);
@@ -1187,23 +1187,27 @@ export class AgentHost {
 		for (const l of this.globalListeners) l(ev);
 	}
 
-	/** Subscribe to a thread's events after `after`. Returns the backlog and an unsubscribe. */
-	subscribe(threadId: string, after: number, listener: (e: UiEvent) => void): { backlog: UiEvent[]; unsubscribe: () => void; seq: number } {
+	/** Subscribe to a thread's events after `after`. Returns the backlog, gap info, and an unsubscribe. */
+	subscribe(threadId: string, after: number, listener: (e: UiEvent) => void): { backlog: UiEvent[]; unsubscribe: () => void; seq: number; gap: boolean; currentSeq: number } {
 		const rt = this.threads.get(threadId);
-		if (!rt) return { backlog: [], unsubscribe: () => {}, seq: 0 };
+		if (!rt) return { backlog: [], unsubscribe: () => {}, seq: 0, gap: false, currentSeq: 0 };
 		rt.listeners.add(listener);
 		if (rt.idleTimer) {
 			clearTimeout(rt.idleTimer);
 			rt.idleTimer = undefined;
 		}
 		rt.lastActivityAt = Date.now();
+		const firstSeq = rt.events[0]?.seq;
+		const gap = after > rt.seq || (after > 0 && (firstSeq !== undefined ? firstSeq > after + 1 : after < rt.seq));
 		return {
-			backlog: rt.events.filter((e) => e.seq > after),
+			backlog: gap ? [] : rt.events.filter((e) => e.seq > after),
 			unsubscribe: () => {
 				rt.listeners.delete(listener);
 				if (!rt.listeners.size && !rt.running) this.scheduleIdle(rt);
 			},
 			seq: rt.seq,
+			gap,
+			currentSeq: rt.seq,
 		};
 	}
 

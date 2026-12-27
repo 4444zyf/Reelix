@@ -160,6 +160,20 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 		if (scan.data) setPicked(new Set(scan.data.rows.filter((r) => r.confident && r.status === "pending" && flow.items(r).length && !flow.blocker?.(r)).map((r) => r.n)));
 	}, [scan.data?.id, scan.data?.rows.length]);
 
+	useEffect(() => {
+		if (!scan.data) return;
+		const eligible = new Set(scan.data.rows.filter((r) => r.status === "pending" && !!r.title_id && flow.items(r).length > 0 && !flow.blocker?.(r)).map((r) => r.n));
+		setPicked((prev) => {
+			let changed = false;
+			const next = new Set<number>();
+			for (const n of prev) {
+				if (eligible.has(n)) next.add(n);
+				else changed = true;
+			}
+			return changed ? next : prev;
+		});
+	}, [scan.data?.rows, flow]);
+
 	const runScan = async () => {
 		setBusy("scan");
 		try {
@@ -176,7 +190,10 @@ function ScanReview<R extends ReviewRow>({ flow }: { flow: Flow<R> }) {
 		if (!scan.data || !picked.size) return;
 		setBusy("apply");
 		try {
-			const r = await runOp(flow.ops.apply, { id: scan.data.id, rows: [...picked].sort((a, b) => a - b) });
+			const applied = [...picked].sort((a, b) => a - b);
+			const r = await runOp(flow.ops.apply, { id: scan.data.id, rows: applied });
+			const appliedSet = new Set(applied);
+			setPicked((prev) => new Set([...prev].filter((n) => !appliedSet.has(n))));
 			toast({ title: t(`${flow.key}.done`), description: r.text.slice(0, 400) });
 			await qc.invalidateQueries({ queryKey: [flow.key] });
 			for (const key of flow.changes) qc.invalidateQueries({ queryKey: [key] });

@@ -15,6 +15,7 @@ const BACKOFF_MAX_MS = 60 * 60_000;
  */
 export function startTranslation({ app, host, jobs }: { app: Reelix; host: AgentHost; jobs: JobRunner }): void {
 	jobs.unmetered.add("translate");
+	jobs.unmetered.add("translate_wish");
 	jobs.kindMaxActive.set("translate", 1);
 	const titleOf = (t: TranslationRow) => tr(app, "translate.jobTitle", { name: (t.title_id && getTitle(app, t.title_id)?.name) || t.title_id || "video", target: t.target });
 	const enqueue = (id: string) => {
@@ -39,6 +40,14 @@ export function startTranslation({ app, host, jobs }: { app: Reelix; host: Agent
 		const turn = line.then(() => work(ctx.payload.translation_id, ctx.run.id));
 		line = turn.catch(() => undefined);
 		return turn;
+	});
+	jobs.register("translate_wish", async (ctx) => {
+		const titleId = ctx.payload.title_id as string;
+		const code = ctx.payload.code as string;
+		const wish = translationWishes(app, titleId).find((w) => w.code === code);
+		if (!wish) return { state: "succeeded", summary: "Wish removed." };
+		await startWish(app, titleId, wish);
+		return { state: "succeeded", summary: `Checked translation wish ${code}.` };
 	});
 
 	const tell = (t: TranslationRow, title: string, body: string, kind = "notice") => {
@@ -102,9 +111,15 @@ export function startTranslation({ app, host, jobs }: { app: Reelix; host: Agent
 	// Standing wishes: whatever is filed for the title is translated the same way, without a model deciding.
 	app.pluginEvents.on("download.filed", ({ titleId, via }) => {
 		if (!titleId || via !== "download") return;
+		const delayMs = Number(process.env.REELIX_WISH_DELAY_MS ?? 10 * 60_000);
+		const notBefore = new Date(Date.now() + delayMs).toISOString();
 		for (const wish of translationWishes(app, titleId)) {
 			// The ordinary subtitle search runs first; give it time to place a source.
-			setTimeout(() => void startWish(app, titleId, wish).catch(() => undefined), Number(process.env.REELIX_WISH_DELAY_MS ?? 10 * 60_000)).unref();
+			jobs.enqueue(
+				"translate_wish",
+				{ title_id: titleId, code: wish.code, title: tr(app, "translate.jobTitle", { name: getTitle(app, titleId)?.name || titleId, target: wish.target }) },
+				{ dedupe: `translate_wish:${titleId}:${wish.code}`, notBefore },
+			);
 		}
 	});
 }

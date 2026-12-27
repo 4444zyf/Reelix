@@ -6,8 +6,10 @@
  */
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import { CORE_OPERATIONS, Reelix, dataPaths, effectLabel, errorMessage, newId, operationInfo, runOperation, type OperationInfo } from "@reelix/core";
 import { acquireLock, serverAlive } from "@reelix/core/lock.ts";
 
@@ -43,7 +45,7 @@ function opHelp(op: OperationInfo): string {
 	return `reelix ${op.name.replace(/\./g, " ")}${(op.positional ?? []).map((p) => ` <${p}>`).join("")}\n${op.summary}${op.description ? `\n${op.description}` : ""}\n${lines.join("\n")}\n  --json  print the full result as JSON`;
 }
 
-function parseArgs(ops: OperationInfo[], argv: string[]): Parsed | undefined {
+export function parseArgs(ops: OperationInfo[], argv: string[]): Parsed | undefined {
 	const words: string[] = [];
 	let i = 0;
 	while (i < argv.length && !argv[i]!.startsWith("--")) words.push(argv[i++]!);
@@ -73,14 +75,32 @@ function parseArgs(ops: OperationInfo[], argv: string[]): Parsed | undefined {
 			json = true;
 			continue;
 		}
-		if (!a.startsWith("--")) continue;
-		let [k, v] = a.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
-		k = k.replace(/-/g, "_");
+		if (!a.startsWith("--")) throw new Error(`Unexpected argument "${a}".`);
+		const [rawKey, eqValue] = a.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
+		const k = rawKey.replace(/-/g, "_");
 		const schema = props[k];
-		if (v === undefined) {
-			if (schema?.type === "boolean") v = "true";
-			else v = argv[++i];
+		if (schema?.type === "boolean") {
+			const parseBool = (raw: string): boolean => {
+				if (/^(true|1)$/i.test(raw)) return true;
+				if (/^(false|0)$/i.test(raw)) return false;
+				throw new Error(`Invalid boolean value "${raw}" for --${rawKey}. Expected true, false, 1, or 0.`);
+			};
+			if (eqValue !== undefined) {
+				input[k] = parseBool(eqValue);
+			} else {
+				const next = argv[i + 1];
+				if (next !== undefined && /^(true|false|1|0)$/i.test(next)) {
+					input[k] = parseBool(next);
+					i++;
+				} else if (next === undefined || next.startsWith("--")) {
+					input[k] = true;
+				} else {
+					throw new Error(`Unexpected argument "${next}" after --${rawKey}. Expected true, false, 1, or 0, or another flag.`);
+				}
+			}
+			continue;
 		}
+		const v = eqValue !== undefined ? eqValue : argv[++i];
 		if (v === undefined) continue;
 		const isStructured = schema && (schema.type === "array" || schema.type === "object");
 		if (isStructured) {
@@ -138,13 +158,14 @@ async function confirm(question: string): Promise<boolean> {
 	return /^y(es)?$/i.test((await terminal.ask(`${question} [y/N] `)).trim());
 }
 
-function viaSocket(socket: string, method: string, path: string, body: unknown, headers: Record<string, string>): Promise<{ status: number; body: any }> {
+export function viaSocket(socket: string, method: string, path: string, body: unknown, headers: Record<string, string>): Promise<{ status: number; body: any }> {
 	return new Promise((resolve, reject) => {
 		const text = body === undefined ? undefined : JSON.stringify(body);
 		const req = request({ socketPath: socket, path, method, headers: { ...(text === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }), ...headers } }, (res) => {
-			let data = "";
-			res.on("data", (d) => (data += d));
+			const chunks: Buffer[] = [];
+			res.on("data", (d) => chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
 			res.on("end", () => {
+				const data = Buffer.concat(chunks).toString("utf8");
 				try {
 					resolve({ status: res.statusCode ?? 0, body: JSON.parse(data) });
 				} catch {
@@ -322,9 +343,11 @@ async function main() {
 	}
 }
 
-main()
-	.then(() => terminal?.close())
-	.catch((e) => {
-		console.error(`Error: ${errorMessage(e)}`);
-		process.exit(1);
-	});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	main()
+		.then(() => terminal?.close())
+		.catch((e) => {
+			console.error(`Error: ${errorMessage(e)}`);
+			process.exit(1);
+		});
+}

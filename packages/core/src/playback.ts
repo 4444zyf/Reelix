@@ -94,17 +94,34 @@ function libraryEpisodes(app: Reelix, titleId: string): { season: number; episod
 	return app.db.prepare("SELECT DISTINCT e.season, e.episode FROM files f JOIN file_episodes e ON e.file_id = f.id WHERE f.title_id = ? AND f.kind IN ('video','disc') ORDER BY e.season = 0, e.season, e.episode").all(titleId) as { season: number; episode: number }[];
 }
 
+/** First filed episode per TV show, batched in a single query; specials last. */
+function firstLibraryEpisodes(app: Reelix, titleIds: string[]): Map<string, { season: number; episode: number }> {
+	const out = new Map<string, { season: number; episode: number }>();
+	if (!titleIds.length) return out;
+	const rows = app.db.prepare(`
+		WITH ordered AS (
+			SELECT f.title_id, e.season, e.episode,
+				ROW_NUMBER() OVER (PARTITION BY f.title_id ORDER BY e.season = 0, e.season, e.episode) AS rn
+			FROM files f JOIN file_episodes e ON e.file_id = f.id
+			WHERE f.title_id IN (SELECT value FROM json_each(?)) AND f.kind IN ('video','disc')
+		)
+		SELECT title_id, season, episode FROM ordered WHERE rn = 1
+	`).all(JSON.stringify(titleIds)) as { title_id: string; season: number; episode: number }[];
+	for (const r of rows) out.set(r.title_id, { season: r.season, episode: r.episode });
+	return out;
+}
+
 function base(t: Title, inLibrary: boolean): PlayTarget {
 	return { title_id: t.id, name: t.name, year: t.year ?? undefined, kind: t.kind, poster_path: t.poster_path, in_library: inLibrary, links: [] };
 }
 
 /** A film, or where to continue a show: the server's next episode, else the first one in the library. */
-function quickTarget(app: Reelix, t: Title, ix: ServerIndex | undefined): { target: PlayTarget; request: PlayRequest } {
+function quickTarget(app: Reelix, t: Title, ix: ServerIndex | undefined, firstEps?: Map<string, { season: number; episode: number }>): { target: PlayTarget; request: PlayRequest } {
 	const out = base(t, true);
 	const item = ix?.items.get(t.id);
 	if (t.kind === "movie") return { target: out, request: request(t, ix, item) };
 	const next = item ? ix?.next.get(item) : undefined;
-	const ep = next ?? libraryEpisodes(app, t.id)[0];
+	const ep = next ?? (firstEps ? firstEps.get(t.id) : libraryEpisodes(app, t.id)[0]);
 	out.season = ep?.season;
 	out.episode = ep?.episode;
 	return { target: out, request: request(t, ix, next?.id ?? item, ep) };
@@ -113,7 +130,9 @@ function quickTarget(app: Reelix, t: Title, ix: ServerIndex | undefined): { targ
 /** Every library title's play links at once, so a poster can open the player in a single tap. */
 export async function libraryPlayLinks(app: Reelix): Promise<{ targets: Record<string, PlayTarget>; media_server_error?: string }> {
 	const { index, error } = await serverIndex(app);
-	const quick = libraryOverview(app).titles.map((t) => quickTarget(app, t as unknown as Title, index));
+	const overview = libraryOverview(app, { include_untracked: false });
+	const firstEps = firstLibraryEpisodes(app, overview.titles.filter((t) => t.kind === "tv").map((t) => t.id));
+	const quick = overview.titles.map((t) => quickTarget(app, t as unknown as Title, index, firstEps));
 	const links = await linksFor(app, quick.map((q) => q.request));
 	const targets: Record<string, PlayTarget> = {};
 	quick.forEach((q, i) => (targets[q.target.title_id] = { ...q.target, links: links[i]! }));
@@ -136,15 +155,27 @@ export async function playTarget(app: Reelix, id: string, want: { season?: numbe
 	const showItem = index?.items.get(t.id);
 	const aired = index && showItem ? await index.server.call("episodes", [{ userId: index.userId, showId: showItem }]).catch(() => []) : [];
 	const itemFor = (e: { season: number; episode: number }) => aired.find((x) => x.season === e.season && x.episode === e.episode)?.id;
-	const have = libraryEpisodes(app, t.id).slice(0, 500);
+	const all = libraryEpisodes(app, t.id);
 	let chosen: { season: number; episode: number } | undefined;
 	if (want.episode !== undefined) {
-		chosen = { season: want.season ?? out.season ?? have[0]?.season ?? 1, episode: want.episode };
-		if (!have.some((x) => x.season === chosen!.season && x.episode === chosen!.episode)) out.note = `Season ${chosen.season} episode ${chosen.episode} is not in the library.`;
+		chosen = { season: want.season ?? out.season ?? all[0]?.season ?? 1, episode: want.episode };
+		if (!all.some((x) => x.season === chosen!.season && x.episode === chosen!.episode)) out.note = `Season ${chosen.season} episode ${chosen.episode} is not in the library.`;
 	} else if (want.season !== undefined) {
-		chosen = have.find((x) => x.season === want.season);
+		chosen = all.find((x) => x.season === want.season);
 		if (!chosen) out.note = `Season ${want.season} is not in the library.`;
 	} else if (out.season !== undefined && out.episode !== undefined) chosen = { season: out.season, episode: out.episode };
+
+	const maxEpisodes = 500;
+	let have = all;
+	if (all.length > maxEpisodes) {
+		const idx = chosen ? all.findIndex((x) => x.season === chosen!.season && x.episode === chosen!.episode) : -1;
+		if (idx >= maxEpisodes) {
+			const start = Math.max(0, Math.min(all.length - maxEpisodes, idx - Math.floor(maxEpisodes / 2)));
+			have = all.slice(start, start + maxEpisodes);
+		} else {
+			have = all.slice(0, maxEpisodes);
+		}
+	}
 	const links = await linksFor(app, [chosen ? request(t, index, itemFor(chosen), chosen) : quick, ...have.map((e) => request(t, index, itemFor(e), e))]);
 	if (chosen) {
 		out.season = chosen.season;

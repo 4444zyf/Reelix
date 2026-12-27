@@ -21,15 +21,16 @@ export function downloadDescription(d: Download): string {
 	return d.title_name ? i18n.t("media:download.describeFor", { ...vars, title: d.title_name }) : i18n.t("media:download.describe", vars);
 }
 
-export function DownloadRow({ download, compact, onChanged, readOnly }: { readOnly?: boolean; download: Download; compact?: boolean; onChanged?: () => void }) {
+export function DownloadRow({ download, fetchedAt, compact, onChanged, readOnly }: { readOnly?: boolean; download: Download; fetchedAt?: number; compact?: boolean; onChanged?: () => void }) {
 	const { t } = useTranslation(["media", "common"]);
 	const qc = useQueryClient();
 	const live = useLiveDownload(download.hash);
-	const d = withLive(download, live);
+	const activeLive = live && (fetchedAt === undefined || live.at > fetchedAt) ? live : undefined;
+	const d = withLive(download, activeLive, fetchedAt);
 	const [busy, setBusy] = useState<string>();
 	const [confirm, setConfirm] = useState(false);
 	const [deleteData, setDeleteData] = useState(false);
-	const pct = percent(live?.progress ?? d.live?.progress ?? d.progress);
+	const pct = percent(activeLive?.progress ?? d.live?.progress ?? d.progress);
 	const paused = d.live?.state === "stopped";
 	const active = !["removed", "gone", "filed"].includes(d.state);
 

@@ -423,6 +423,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 				})
 				.catch(() => undefined);
 		},
+		onSnapshotRequired: () => {
+			const id = activeRef.current;
+			if (!id) return;
+			void endpoints
+				.thread(id)
+				.then((detail) => {
+					dispatch({ type: "loaded", id, detail, reset: true });
+				})
+				.catch((e) => {
+					dispatch({ type: "loadError", id, error: e instanceof Error ? e.message : String(e) });
+				});
+		},
 		onMessage: (ev: UiEvent) => {
 			const id = activeRef.current;
 			if (!id || (ev.threadId && ev.threadId !== id)) return;

@@ -22,7 +22,7 @@ export type OpCtx = {
 	request?: { origin?: string };
 };
 
-export type ReconcileResult = { status: "succeeded" | "failed"; output?: unknown; error?: string } | undefined;
+export type ReconcileResult = { status: "succeeded" | "failed" | "unknown"; output?: unknown; error?: string } | undefined;
 
 export type Operation<S extends TSchema = TSchema, O = unknown> = {
 	name: string; // "download.add"
@@ -339,7 +339,7 @@ export async function reconcileAction(app: Reelix, id: number): Promise<"succeed
 			app.db.prepare("UPDATE actions SET status = 'unknown' WHERE id = ?").run(id);
 			return "unknown";
 		}
-		app.db.prepare("UPDATE actions SET status = ?, output_json = COALESCE(?, output_json), error = ?, finished_at = COALESCE(finished_at, ?) WHERE id = ?").run(r.status, r.output === undefined ? null : app.redact(JSON.stringify(r.output)), r.error ?? null, nowIso(), id);
+		app.db.prepare("UPDATE actions SET status = ?, output_json = COALESCE(?, output_json), error = ?, finished_at = CASE WHEN ? = 'unknown' THEN finished_at ELSE COALESCE(finished_at, ?) END WHERE id = ?").run(r.status, r.output === undefined ? null : app.redact(JSON.stringify(r.output)), r.error ?? null, r.status, nowIso(), id);
 		return r.status;
 	} catch {
 		return "unknown";
@@ -348,6 +348,8 @@ export async function reconcileAction(app: Reelix, id: number): Promise<"succeed
 
 /** On start-up: anything still `pending` was interrupted. Reconcile it and every `unknown`. */
 export async function reconcileOnStartup(app: Reelix): Promise<{ settled: number; unknown: number }> {
+	const { reconcileLibraryMoves } = await import("./library.ts");
+	await reconcileLibraryMoves(app);
 	app.db.prepare("UPDATE actions SET status = 'unknown', error = COALESCE(error, 'interrupted by a restart') WHERE status = 'pending'").run();
 	const rows = app.db.prepare("SELECT id FROM actions WHERE status = 'unknown' AND started_at > datetime('now', '-7 days')").all() as { id: number }[];
 	let settled = 0;

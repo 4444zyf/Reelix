@@ -12,7 +12,7 @@ export default definePlugin({
 			name: "refresh",
 			async run() {
 				const r = await ctx.reelix.run<Refreshed>("title.refresh_metadata", {});
-				await ctx.kv.set("locale", r.language);
+				if (!r.failed.length) await ctx.kv.set("locale", r.language);
 				const summary = ctx.t("refreshed", { count: r.refreshed, locale: r.language });
 				return {
 					state: r.failed.length && !r.refreshed ? "failed" : "succeeded",
@@ -25,7 +25,8 @@ export default definePlugin({
 			const { metadataLocale, tmdbKey } = await ctx.reelix.read.services();
 			if ((await ctx.kv.get("locale")) === metadataLocale) return;
 			const { withTmdb } = await ctx.reelix.read.titles();
-			if (!withTmdb || !tmdbKey) return ctx.kv.set("locale", metadataLocale); // nothing to re-read yet
+			if (!tmdbKey) return; // keep locale uncommitted until TMDB is configured
+			if (!withTmdb) return ctx.kv.set("locale", metadataLocale); // nothing to re-read yet
 			await ctx.jobs.enqueue("refresh", { title: ctx.t("jobTitle") }, { dedupe: metadataLocale });
 			ctx.log(`titles will be re-read in ${metadataLocale}`);
 		};

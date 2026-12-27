@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Reelix, LOW_DOWNLOAD_SPACE, addInbox, cleanupEstimate, downloadFreeSpace, downloader, emptyExpiredTrash, errorMessage, forgetOldBallots, sameData, humanBytes, indexerHealth, markOutside, nowIso, reconcileExpiringTrash, shorten, standingSummaryLine, tr } from "@reelix/core";
 import type { JobRunner } from "./jobs.ts";
@@ -7,13 +7,33 @@ import type { JobRunner } from "./jobs.ts";
 export function backup(app: Reelix): string {
 	const day = nowIso().slice(0, 10);
 	const dir = app.paths.backups;
+	const stamp = `${process.pid}.${Date.now()}`;
 	const dbOut = join(dir, `reelix-${day}.db`);
-	if (existsSync(dbOut)) rmSync(dbOut);
-	app.db.exec(`VACUUM INTO '${dbOut.replace(/'/g, "''")}'`);
-	if (existsSync(app.paths.config)) copyFileSync(app.paths.config, join(dir, `config-${day}.yaml`));
+	const dbTmp = join(dir, `reelix-${day}.db.tmp.${stamp}`);
+	try {
+		app.db.exec(`VACUUM INTO '${dbTmp.replace(/'/g, "''")}'`);
+		if (!existsSync(dbTmp) || statSync(dbTmp).size === 0) throw new Error("backup file is empty or missing");
+		renameSync(dbTmp, dbOut);
+	} catch (e) {
+		if (existsSync(dbTmp)) rmSync(dbTmp, { force: true });
+		throw e;
+	}
+	if (existsSync(app.paths.config)) {
+		const cfgOut = join(dir, `config-${day}.yaml`);
+		const cfgTmp = join(dir, `config-${day}.yaml.tmp.${stamp}`);
+		try {
+			copyFileSync(app.paths.config, cfgTmp);
+			renameSync(cfgTmp, cfgOut);
+		} catch (e) {
+			if (existsSync(cfgTmp)) rmSync(cfgTmp, { force: true });
+			throw e;
+		}
+	}
+	const cutoff = Date.now() - 14 * 86400_000;
 	for (const n of readdirSync(dir)) {
-		const m = /(\d{4}-\d{2}-\d{2})/.exec(n);
-		if (m && Date.parse(m[1]!) < Date.now() - 14 * 86400_000) rmSync(join(dir, n));
+		const m = /^(?:reelix-(\d{4}-\d{2}-\d{2})\.db|config-(\d{4}-\d{2}-\d{2})\.yaml)$/.exec(n);
+		const date = m?.[1] ?? m?.[2];
+		if (date && Date.parse(date) < cutoff) rmSync(join(dir, n));
 	}
 	return dbOut;
 }
@@ -24,7 +44,7 @@ export function backup(app: Reelix): string {
  * wrong or waiting (`payload.urgent`). Returns the step that schedules it again.
  */
 export function registerNightly(app: Reelix, jobs: JobRunner): () => void {
-	const schedule = () => jobs.schedule("nightly", "nightly", `daily ${app.config.schedule.nightly_at}`);
+	const schedule = () => jobs.schedule("nightly", "nightly", `daily ${app.config.schedule.nightly_at}`, {}, app.config.schedule.timezone);
 	schedule();
 	jobs.register("nightly", async (ctx) => {
 		const lines: string[] = [];

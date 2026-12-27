@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Download, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Screen } from "../components/common/Screen";
@@ -10,8 +10,11 @@ import { FreeSpace } from "../components/media/FreeSpace";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { endpoints } from "../lib/api";
+import { pruneLive } from "../lib/events";
+import type { Download as DownloadItem } from "../lib/types";
 
 const ACTIVE = new Set(["added", "downloading", "stalled", "needs_agent", "complete"]);
+const DOWNLOADS_PAGE = 200;
 
 /** Live progress (download.status + the app event stream), pause, resume, remove. `?title=<id>` shows one title's downloads. */
 export function DownloadsScreen() {
@@ -19,16 +22,41 @@ export function DownloadsScreen() {
 	const [params, setParams] = useSearchParams();
 	const titleId = params.get("title");
 	const [filter, setFilter] = useState(titleId ? "history" : "active");
+	const activeOnly = filter === "active";
 	const all = filter === "history";
-	const { data, isLoading, error, refetch, isFetching } = useQuery({
-		queryKey: ["downloads", { all, titleId }],
-		// One title's downloads are asked of the server, so an old title is not cut off by the newest 200 rows of all titles.
-		queryFn: () => endpoints.downloads(all, titleId ?? undefined),
+	const { data, dataUpdatedAt, isLoading, error, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+		queryKey: ["downloads", { all, activeOnly, titleId }],
+		initialPageParam: 0,
+		// Active transfers are requested directly so they are never hidden behind 200 history rows;
+		// recent/history paginate in batches of 200.
+		queryFn: ({ pageParam }) =>
+			activeOnly
+				? endpoints.downloads(false, titleId ?? undefined, { active_only: true })
+				: endpoints.downloads(all, titleId ?? undefined, { limit: DOWNLOADS_PAGE, offset: pageParam }),
+		getNextPageParam: (lastPage, allPages) => {
+			if (activeOnly || lastPage.length < DOWNLOADS_PAGE) return undefined;
+			return allPages.reduce((sum, page) => sum + page.length, 0);
+		},
 		// Speeds and ETAs come only from the downloader: poll while something is moving.
-		refetchInterval: (q) => (q.state.data?.some((d) => d.state === "downloading") ? 5000 : 30_000),
+		refetchInterval: (q) => (q.state.data?.pages.some((p) => p.some((d) => d.state === "downloading")) ? 5000 : 30_000),
 	});
-	const list = (data ?? []).filter((d) => filter === "active" ? ACTIVE.has(d.state) : true);
-	const titleName = titleId ? data?.find((d) => d.title_id === titleId)?.title_name : undefined;
+	const rows = useMemo(() => {
+		const seen = new Set<string>();
+		const out: DownloadItem[] = [];
+		for (const page of data?.pages ?? []) {
+			for (const d of page) {
+				if (seen.has(d.hash)) continue;
+				seen.add(d.hash);
+				out.push(d);
+			}
+		}
+		return out;
+	}, [data]);
+	useEffect(() => {
+		if (rows.length && dataUpdatedAt) pruneLive(rows.map((d) => d.hash), dataUpdatedAt);
+	}, [rows, dataUpdatedAt]);
+	const list = activeOnly ? rows.filter((d) => ACTIVE.has(d.state)) : rows;
+	const titleName = titleId ? rows.find((d) => d.title_id === titleId)?.title_name : undefined;
 	return (
 		<Screen
 			title={t("downloads.title")}
@@ -73,11 +101,21 @@ export function DownloadsScreen() {
 					{t("downloads.emptyHint")}
 				</Empty>
 			) : (
-				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,30rem),1fr))] items-start gap-3">
-					{list.map((d) => (
-						<DownloadRow key={d.hash} download={d} />
-					))}
-				</div>
+				<>
+					<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,30rem),1fr))] items-start gap-3">
+						{list.map((d) => (
+							<DownloadRow key={d.hash} download={d} fetchedAt={dataUpdatedAt || undefined} />
+						))}
+					</div>
+					{hasNextPage && (
+						<div className="mt-4 flex justify-center">
+							<Button type="button" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+								{isFetchingNextPage && <Spinner />}
+								{t("downloads.loadMore")}
+							</Button>
+						</div>
+					)}
+				</>
 			)}
 		</Screen>
 	);

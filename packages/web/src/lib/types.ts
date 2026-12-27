@@ -68,6 +68,18 @@ export type TitleFind = { resolved?: Title; how?: string; candidates: Candidate[
 
 export type Episode = { season: number; episode: number };
 
+export type RemovePreview = {
+	files: { id: number; dest: string; kind: string; episodes: Episode[]; bytes: number | null }[];
+	affected_episodes: Episode[];
+	extra_episodes: Episode[];
+	downloads: { hash: string; name: string | null; size: number | null; shared_files: number; is_pack: boolean }[];
+	expanded_scope: boolean;
+	expanded_reasons: string[];
+	target_bytes: number;
+	download_bytes: number;
+	size_unknown: boolean;
+};
+
 export type TitleFile = { id: number; dest: string; kind: string; exists: boolean; episodes: Episode[]; download_hash?: string | null };
 
 export type TitleDownload = { hash: string; name: string; state: string; progress: number; reason?: string | null; added_at: string };

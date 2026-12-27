@@ -727,3 +727,198 @@ test("without a speech service, a voice message is answered with where to set on
 		await stop();
 	}
 });
+
+// ---------------------------------------------------------------- offset safety (M20)
+
+async function offsetHarness(
+	t: TestContext,
+	opts: {
+		onReceive?: (message: ChatIncoming, index: number) => Promise<void>;
+		onDownload?: (fileId: string) => Promise<void>;
+	} = {},
+) {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const controller = new AbortController();
+	const { signal } = controller;
+	let polling: Promise<void> | undefined;
+	let deliver: ((updates: TgUpdate[]) => void) | undefined;
+	const offsetsRequested: number[] = [];
+	const kvWrites: number[] = [];
+	let storedOffset: number | undefined;
+	const received: ChatIncoming[] = [];
+	const errors: string[] = [];
+	const settlePoll = async () => {
+		for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	};
+	const stop = async () => {
+		controller.abort();
+		deliver?.([]);
+		await polling;
+	};
+	t.after(stop);
+
+	const fetch: PluginContext["http"]["fetch"] = async (url, init) => {
+		const path = new URL(url).pathname;
+		const method = path.split("/").at(-1)!;
+		const response = (bytes: Uint8Array) => ({ bytes, ok: true, status: 200, url, headers: {}, cookies: [] });
+		const result = (value: unknown) => response(Buffer.from(JSON.stringify({ ok: true, result: value })));
+		if (path.startsWith("/file/")) {
+			await opts.onDownload?.(method);
+			return response(new Uint8Array([1, 2, 3]));
+		}
+		if (method === "getMe") return result({ username: "test_bot" });
+		if (method === "getUpdates") {
+			const body = JSON.parse(String(init?.body));
+			offsetsRequested.push(body.offset);
+			return result(await new Promise<TgUpdate[]>((resolve) => { deliver = resolve; }));
+		}
+		const body = JSON.parse(String(init?.body));
+		if (method === "getFile") return result({ file_path: body.file_id });
+		return result({ message_id: 100 });
+	};
+	const register = async () => {};
+	const unexpected = () => assert.fail("unexpected plugin call");
+	const ctx: Partial<PluginContext> = {
+		signal, provide: register, hook: register, operation: register, check: register,
+		secret: { get: async () => TOKEN, set: unexpected },
+		kv: {
+			get: async <T = unknown>(key: string) => (key === "offset" ? storedOffset : undefined) as T | undefined,
+			set: async (key, value) => {
+				if (key === "offset") {
+					storedOffset = value as number;
+					kvWrites.push(value as number);
+				}
+			},
+			delete: unexpected,
+		},
+		http: { fetch, home: unexpected },
+		owner: { of: async () => String(OWNER), pair: unexpected },
+		chat: {
+			async receive(message) {
+				received.push(message);
+				await opts.onReceive?.(message, received.length);
+				return { status: "sent" };
+			},
+		},
+		t: (key) => key,
+		log: (error) => { errors.push(error); },
+		async task(_name, run) { polling = run({ signal }); },
+	};
+	await telegram.activate(ctx as PluginContext, { api_url: "https://telegram.example" });
+	await settlePoll();
+	return {
+		received,
+		errors,
+		kvWrites,
+		offsetsRequested,
+		offset: () => storedOffset,
+		stop,
+		async sendBatch(updates: TgUpdate[]) {
+			const next = deliver;
+			assert.ok(next, "poll is waiting for updates");
+			deliver = undefined;
+			next(updates);
+			await settlePoll();
+		},
+		async advance(ms: number) {
+			t.mock.timers.tick(ms);
+			await settlePoll();
+		},
+	};
+}
+
+const msgUpdate = (updateId: number, text: string, extra: Partial<TgMessage> = {}): TgUpdate => ({
+	update_id: updateId,
+	message: { message_id: updateId + 100, from: { id: OWNER }, chat: { id: OWNER, type: "private" }, date: 0, text, ...extra },
+});
+
+const albumUpdate = (updateId: number, group = "album"): TgUpdate => ({
+	update_id: updateId,
+	message: {
+		message_id: updateId + 100, from: { id: OWNER }, chat: { id: OWNER, type: "private" }, date: 0,
+		media_group_id: group,
+		photo: [{ file_id: `p-${updateId}`, width: 2, height: 2 }],
+	},
+});
+
+test("offset is not persisted until handling succeeds, and retries skip already-handled updates", async (t) => {
+	let releaseFirst!: () => void;
+	const firstGate = new Promise<void>((r) => { releaseFirst = r; });
+	let failU1 = true;
+	const h = await offsetHarness(t, {
+		async onReceive(msg) {
+			if (msg.text === "first") {
+				assert.equal(h.offset(), undefined, "offset must not be saved before handle() finishes");
+				if (failU1) {
+					await firstGate;
+					throw new Error("transient failure");
+				}
+			}
+		},
+	});
+
+	const batchPromise = h.sendBatch([msgUpdate(1, "first"), msgUpdate(2, "second")]);
+	await new Promise<void>((r) => setImmediate(r));
+	assert.equal(h.offset(), undefined);
+	releaseFirst();
+	await batchPromise;
+	assert.equal(h.offset(), undefined, "offset stays uncommitted when update 1 failed");
+	assert.deepEqual(h.received.map((m) => m.text), ["first", "second"]);
+
+	// After retry backoff, poll restarts from offset 0.
+	await h.advance(500);
+	assert.equal(h.offsetsRequested.at(-1), 0);
+
+	// Update 1 fails once more while update 2 is skipped (already completed).
+	failU1 = true;
+	await h.sendBatch([msgUpdate(1, "first"), msgUpdate(2, "second")]);
+	assert.equal(h.offset(), undefined, "offset still held below failed update 1 even though update 2 succeeded");
+	assert.deepEqual(h.received.map((m) => m.text), ["first", "second", "first"]);
+
+	await h.advance(500);
+	failU1 = false;
+	await h.sendBatch([msgUpdate(1, "first"), msgUpdate(2, "second")]);
+	assert.equal(h.offset(), 3, "offset advances past both once update 1 succeeds");
+	assert.deepEqual(h.received.map((m) => m.text), ["first", "second", "first", "first"], "update 2 is not double-processed");
+});
+
+test("offset stays strictly below buffered album updates until flush completes, and retries failed albums", async (t) => {
+	let failDownload = true;
+	let releaseDownload!: () => void;
+	let startedDownload!: () => void;
+	const downloadStarted = new Promise<void>((r) => { startedDownload = r; });
+	const downloadGate = new Promise<void>((r) => { releaseDownload = r; });
+	const h = await offsetHarness(t, {
+		async onDownload() {
+			if (failDownload) {
+				startedDownload();
+				await downloadGate;
+				throw new Error("download glitch");
+			}
+		},
+	});
+
+	await h.sendBatch([albumUpdate(1), albumUpdate(2)]);
+	assert.equal(h.offset(), undefined, "offset must not advance while album is buffered");
+	await h.sendBatch([msgUpdate(3, "after-album")]);
+	assert.equal(h.offset(), undefined, "offset stays held below buffered album even after later message succeeds");
+	assert.deepEqual(h.received.map((m) => m.text), ["after-album"]);
+
+	// Flush starts downloading — offset must still be uncommitted while downloading.
+	const flushTick = h.advance(800);
+	await downloadStarted;
+	assert.equal(h.offset(), undefined);
+	releaseDownload();
+	await flushTick;
+	assert.equal(h.offset(), undefined, "failed album flush must not advance offset");
+	assert.equal(h.received.length, 1);
+
+	// Re-deliver album updates + already-handled update 3; retry succeeds and update 3 is skipped.
+	failDownload = false;
+	await h.sendBatch([albumUpdate(1), albumUpdate(2), msgUpdate(3, "after-album")]);
+	assert.equal(h.offset(), undefined, "still held while re-buffered");
+	await h.advance(800);
+	assert.equal(h.offset(), 4, "offset advances past album and update 3 only after flush succeeds");
+	assert.equal(h.received.length, 2);
+	assert.equal(h.received[1]!.images?.length, 2);
+});

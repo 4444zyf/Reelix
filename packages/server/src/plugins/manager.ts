@@ -219,9 +219,8 @@ export class PluginManager implements PluginControl {
 				}
 				try {
 					const now = new Date().toISOString();
-					const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
 					this.app.db.prepare("DELETE FROM lookups WHERE expires_at < ?").run(now);
-					this.app.db.prepare("DELETE FROM handles WHERE created_at < ?").run(weekAgo);
+					this.app.db.prepare("DELETE FROM handles WHERE datetime(COALESCE(last_used_at, created_at)) < datetime('now', '-7 days')").run();
 				} catch {
 					// Database may already be closed during teardown.
 				}

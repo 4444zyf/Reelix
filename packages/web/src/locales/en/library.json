@@ -49,7 +49,9 @@
 		"discoverSomething": "Discover something",
 		"registerFolders": "Register folders",
 		"newEpisodes_one": "+{{count}} episode",
-		"newEpisodes_other": "+{{count}} episodes"
+		"newEpisodes_other": "+{{count}} episodes",
+		"showMore_one": "Show {{count}} more",
+		"showMore_other": "Show {{count}} more"
 	},
 	"title": {
 		"fallbackTitle": "Title",
@@ -161,7 +163,18 @@
 		"removedTitle": "Removed {{title}}",
 		"partial": "Partially removed {{title}}",
 		"nothingRemoved": "Could not remove {{title}}",
-		"summary": "{{unlinked}} unlinked · {{trashed}} moved to the trash"
+		"summary": "{{unlinked}} unlinked · {{trashed}} moved to the trash",
+		"previewLoading": "Checking affected files…",
+		"previewFailed": "Could not preview affected files. The server will still check before removing.",
+		"previewFiles_one": "{{count}} file matched",
+		"previewFiles_other": "{{count}} files matched",
+		"previewDownloads_one": "{{count}} download affected",
+		"previewDownloads_other": "{{count}} downloads affected",
+		"expandedTitle": "This removal affects more than you selected",
+		"expandedExtraEpisodes": "Additional episodes in matched files: {{episodes}}.",
+		"expandedSharedPack_one": "{{count}} affected torrent is a pack or shared with other files.",
+		"expandedSharedPack_other": "{{count}} affected torrents are packs or shared with other files.",
+		"allowExpanded": "I understand and want to remove the expanded scope"
 	},
 	"review": {
 		"scan": "Scan",

@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { PluginEvents } from "@reelix/plugin";
-import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, statSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname } from "node:path";
 import { TmdbClient } from "./clients/tmdb.ts";
 import {
 	type Config,
@@ -49,6 +50,8 @@ export type AppEvent =
 export type PluginEventMap = { [E in keyof PluginEvents]: [PluginEvents[E]] };
 export const PLUGIN_EVENTS: readonly string[] = ["config.changed", "download.filed", "session.ended"] satisfies (keyof PluginEventMap)[];
 
+type ConfigSnapshot = { exists: boolean; mtimeMs: number; ino: number; size: number };
+
 /**
  * The core's shared state: settings, secrets, database, clients, event bus.
  * No pi, no HTTP server (§3.1).
@@ -82,7 +85,8 @@ export class Reelix {
 	pluginEvents = new EventEmitter<PluginEventMap>();
 	private clients = new Map<string, unknown>();
 	private watcher?: FSWatcher;
-	private configMtime = 0;
+	private configWatchTimer?: ReturnType<typeof setTimeout>;
+	private configSnapshot: ConfigSnapshot = { exists: false, mtimeMs: 0, ino: 0, size: 0 };
 
 	constructor(root?: string) {
 		this.paths = dataPaths(root);
@@ -115,20 +119,45 @@ export class Reelix {
 		this.events.emit("event", e);
 	}
 
+	private readConfigSnapshot(): ConfigSnapshot {
+		try {
+			const s = statSync(this.paths.config);
+			return { exists: true, mtimeMs: s.mtimeMs, ino: s.ino, size: s.size };
+		} catch {
+			return { exists: false, mtimeMs: 0, ino: 0, size: 0 };
+		}
+	}
+
+	private sameConfigSnapshot(a: ConfigSnapshot, b: ConfigSnapshot): boolean {
+		return a.exists === b.exists && a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.size === b.size;
+	}
+
 	/** Notice hand edits of config.yaml (§10): validate, keep the last good version if invalid. */
 	watchConfig(): void {
-		if (this.watcher || !existsSync(this.paths.config)) return;
-		this.configMtime = statSync(this.paths.config).mtimeMs;
-		this.watcher = watch(this.paths.config, () => {
-			try {
-				const m = statSync(this.paths.config).mtimeMs;
-				if (m === this.configMtime) return;
-				this.configMtime = m;
-				this.reload();
-				if (this.configWarning) this.emit({ type: "notice", level: "warn", text: this.configWarning });
-			} catch {
-				/* file mid-write */
+		if (this.watcher) return;
+		const configName = basename(this.paths.config);
+		const dir = dirname(this.paths.config);
+		mkdirSync(dir, { recursive: true });
+		this.configSnapshot = this.readConfigSnapshot();
+		this.watcher = watch(dir, (_event, filename) => {
+			if (filename !== null && filename !== undefined) {
+				const name = typeof filename === "string" ? filename : Buffer.from(filename).toString("utf8");
+				if (name && name !== configName) return;
 			}
+			if (this.configWatchTimer) clearTimeout(this.configWatchTimer);
+			this.configWatchTimer = setTimeout(() => {
+				this.configWatchTimer = undefined;
+				try {
+					const next = this.readConfigSnapshot();
+					if (this.sameConfigSnapshot(next, this.configSnapshot)) return;
+					this.configSnapshot = next;
+					this.reload();
+					if (this.configWarning) this.emit({ type: "notice", level: "warn", text: this.configWarning });
+				} catch {
+					/* file mid-write */
+				}
+			}, 150);
+			this.configWatchTimer.unref?.();
 		});
 	}
 
@@ -139,6 +168,7 @@ export class Reelix {
 		const { config, warning } = loadConfig(this.paths, this.keepOwner);
 		this.config = config;
 		this.configWarning = warning;
+		this.configSnapshot = this.readConfigSnapshot();
 		this.readSecrets();
 		this.configApplied(before);
 		const changed = changedPaths(secretsBefore, this.secrets);
@@ -192,9 +222,7 @@ export class Reelix {
 			if (existsSync(this.paths.settingsRecovery)) throw new ReelixError("outcome_unknown", tr(this, "plugins.settingsRecovery"));
 			throw error;
 		}
-		try {
-			this.configMtime = statSync(this.paths.config).mtimeMs;
-		} catch {}
+		this.configSnapshot = this.readConfigSnapshot();
 		const before = this.config;
 		this.config = parsed;
 		this.secrets = nextSecrets;
@@ -268,7 +296,12 @@ export class Reelix {
 	}
 
 	close(): void {
+		if (this.configWatchTimer) {
+			clearTimeout(this.configWatchTimer);
+			this.configWatchTimer = undefined;
+		}
 		this.watcher?.close();
+		this.watcher = undefined;
 		this.db.close();
 	}
 }

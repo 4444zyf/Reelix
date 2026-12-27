@@ -59,7 +59,11 @@
 		"newEpisodes_one": "+{{count}} серия",
 		"newEpisodes_few": "+{{count}} серии",
 		"newEpisodes_many": "+{{count}} серий",
-		"newEpisodes_other": "+{{count}} серии"
+		"newEpisodes_other": "+{{count}} серии",
+		"showMore_one": "Показать ещё {{count}}",
+		"showMore_few": "Показать ещё {{count}}",
+		"showMore_many": "Показать ещё {{count}}",
+		"showMore_other": "Показать ещё {{count}}"
 	},
 	"title": {
 		"fallbackTitle": "Тайтл",
@@ -185,7 +189,24 @@
 		"removedTitle": "{{title}} удалён",
 		"partial": "{{title}} удалён частично",
 		"nothingRemoved": "Не удалось удалить {{title}}",
-		"summary": "отвязано: {{unlinked}} · в корзину: {{trashed}}"
+		"summary": "отвязано: {{unlinked}} · в корзину: {{trashed}}",
+		"previewLoading": "Проверка затронутых файлов…",
+		"previewFailed": "Не удалось загрузить предпросмотр файлов. Сервер всё равно проверит перед удалением.",
+		"previewFiles_one": "Совпал {{count}} файл",
+		"previewFiles_few": "Совпало {{count}} файла",
+		"previewFiles_many": "Совпало {{count}} файлов",
+		"previewFiles_other": "Совпало {{count}} файла",
+		"previewDownloads_one": "Затронута {{count}} загрузка",
+		"previewDownloads_few": "Затронуто {{count}} загрузки",
+		"previewDownloads_many": "Затронуто {{count}} загрузок",
+		"previewDownloads_other": "Затронуто {{count}} загрузки",
+		"expandedTitle": "Удаление затронет больше, чем вы выбрали",
+		"expandedExtraEpisodes": "Дополнительные серии в совпавших файлах: {{episodes}}.",
+		"expandedSharedPack_one": "{{count}} затронутый торрент является сборником или используется другими файлами.",
+		"expandedSharedPack_few": "{{count}} затронутых торрента являются сборниками или используются другими файлами.",
+		"expandedSharedPack_many": "{{count}} затронутых торрентов являются сборниками или используются другими файлами.",
+		"expandedSharedPack_other": "{{count}} затронутых торрентов являются сборниками или используются другими файлами.",
+		"allowExpanded": "Я понимаю и хочу удалить расширенный набор"
 	},
 	"review": {
 		"scan": "Сканировать",

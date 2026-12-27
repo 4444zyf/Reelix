@@ -207,6 +207,7 @@
 		"clearFilters": "Effacer les filtres",
 		"noMatch": "Rien ne correspond à ces filtres",
 		"listLabel": "Éléments de la boîte",
+		"loadMore": "Charger plus",
 		"back": "Retour à la boîte",
 		"kinds": {
 			"question": "Questions",

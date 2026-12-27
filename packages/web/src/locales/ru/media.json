@@ -190,6 +190,10 @@
 		"noMatch": "Ни одна подписка не подходит под поиск",
 		"checked": "Проверено",
 		"checkedDetail": "Начато: {{grabbed}}. Оставлено агенту: {{agent}}. Пока не найдено: {{nothing}}.",
+		"checkedErrors_one": "{{count}} проверка завершилась ошибкой.",
+		"checkedErrors_few": "{{count}} проверки завершились ошибкой.",
+		"checkedErrors_many": "{{count}} проверок завершились ошибкой.",
+		"checkedErrors_other": "{{count}} проверки завершились ошибкой.",
 		"nothingDue": "Серий к проверке не было.",
 		"notChecked": "Не проверено",
 		"refreshFailed_one": "{{count}} список серий не удалось обновить из TMDB; известные серии проверены.",
@@ -253,7 +257,8 @@
 		"titleOnly": "Только {{title}}",
 		"showAll": "Показать все загрузки",
 		"free": "{{size}} свободно в загрузках",
-		"freeDownloader": "{{size}} свободно у загрузчика"
+		"freeDownloader": "{{size}} свободно у загрузчика",
+		"loadMore": "Загрузить ещё"
 	},
 	"search": {
 		"sortBest": "Лучшее совпадение",

@@ -293,6 +293,7 @@ function world(script: (prompt: string, threadId: string) => Promise<{ state: st
 	const { app } = tempApp();
 	const host = stubHost(app, script);
 	const jobs = new JobRunner(app, host as never);
+	jobs.start();
 	const asks = new McpAsks(app, jobs);
 	// A stopped runner touches the database no more: closing stops it first.
 	const close = app.close.bind(app);
@@ -341,6 +342,7 @@ test("the real restricted session stops at the cap before a second model call", 
 	host.runtime = await ModelRuntime.create({ authPath: join(app.paths.pi, "auth.json"), refreshOnCreate: false });
 	host.runtime.registerProvider(model.provider, { api: model.api, apiKey: "test-key", baseUrl: "http://127.0.0.1:1", models: [model], streamSimple: fake.streamSimple });
 	const jobs = new JobRunner(app, host);
+	jobs.start();
 	const asks = new McpAsks(app, jobs);
 	try {
 		const { id } = await addClient(app, { may_ask: true });
@@ -644,6 +646,7 @@ test("a download an ask started never starts an agent job: stalled or not filed 
 	const plugins = await startPlugins([join(import.meta.dirname, "../../../plugins/qbittorrent")], { app });
 	const host = stubHost(app, async () => ({ state: "done", text: "The agent, with its shell, dealt with it." }));
 	const jobs = new JobRunner(app, host as never);
+	jobs.start();
 	const watcher = new Watcher(app, jobs);
 	try {
 		const { id } = await addClient(app, { may_ask: true, may_download: true });

@@ -4,13 +4,13 @@ import { consumeApproval, hasApproval } from "../approvals.ts";
 import { requireCull } from "../curator.ts";
 import { checksToText, doctor, folderChecks, folderChecksToText, pluginChecks } from "../doctor.ts";
 import { DOWNLOADER, MARK, downloaderOf, ourPath } from "../downloader.ts";
-import { addDownload, downloadLine, fileDownload, getDownload, listDownloads, markFiled, reconcileAdd, setDownloadState } from "../downloads.ts";
+import { addDownload, downloadLine, fileDownload, getDownload, listDownloads, markFiled, planDownload, reconcileAdd, setDownloadState } from "../downloads.ts";
 import { MEDIA_SERVER, activeMediaServer, tellMediaServer } from "../media-server.ts";
 import { type EnrichResult, enrichTitle } from "../metadata.ts";
 import { type Survey, decidedText, folderLabel, foldersOf, libraryFolderFor, setLibraryChoice, surveyLibraryFolders, whenText } from "../library-folders.ts";
 import { mediaClassOf } from "../naming.ts";
 import { haveInLibrary, libraryOverview, listRemoved, mediaFolders, removeFromLibrary, restoreRemoved, titleFiles } from "../library.ts";
-import { libraryRemovalApproval } from "../library-removal-approval.ts";
+import { libraryRemovalApproval, libraryRemovalPreview } from "../library-removal-approval.ts";
 import { libraryStorage } from "../library-storage.ts";
 import { applyPlan, checkWrittenItems, plannedByReelix, planToText, recordTitleFolder, titleFolderOf, type Plan } from "../organiser.ts";
 import { grabFrame, probe, probeToText } from "../probe.ts";
@@ -334,7 +334,10 @@ defineOperation({
 	positional: ["title_id"],
 	async run(ctx, i) {
 		const title = i.title_id ? requireTitle(ctx.app, i.title_id) : undefined;
-		return searchReleases(ctx.app, { title, query: i.query, season: i.season, episode: i.episode, sort: i.sort, limit: i.limit, offset: i.offset });
+		const r = await searchReleases(ctx.app, { title, query: i.query, season: i.season, episode: i.episode, sort: i.sort, limit: i.limit, offset: i.offset });
+		const cap = i.limit ?? 30;
+		const hidden = r.hidden.slice(0, cap);
+		return { ...r, hidden, all: [...r.releases, ...hidden] };
 	},
 	toText: searchToText,
 });
@@ -396,12 +399,15 @@ defineOperation({
 		title_id: Type.Optional(Type.String({ description: "only this title's downloads" })),
 		all_titles: Type.Optional(Type.Boolean({ description: "every title's downloads, also in a conversation about one title" })),
 		all: Type.Optional(Type.Boolean({ description: "include removed and gone downloads older than three days" })),
+		active_only: Type.Optional(Type.Boolean({ description: "only active (non-terminal) downloads" })),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+		offset: Type.Optional(Type.Integer({ minimum: 0 })),
 	}),
 	positional: ["hash"],
 	async run(ctx, i) {
 		let hash = i.hash;
 		if (hash && hash.length < 40) hash = (ctx.app.db.prepare("SELECT hash FROM downloads WHERE hash LIKE ?").get(hash.toLowerCase() + "%") as { hash: string } | undefined)?.hash ?? hash;
-		return listDownloads(ctx.app, { hash, all: i.all, title_id: hash || i.all_titles ? undefined : i.title_id?.trim() || undefined });
+		return listDownloads(ctx.app, { hash, all: i.all, active_only: i.active_only, limit: i.limit, offset: i.offset, title_id: hash || i.all_titles ? undefined : i.title_id?.trim() || undefined });
 	},
 	toText: (o: any[]) => (o.length ? `hash | state | progress | title | name\n${o.map(downloadLine).join("\n")}` : "No downloads."),
 });
@@ -561,12 +567,13 @@ defineOperation({
 		let plan: Plan;
 		let problems: string[] = [];
 		if (i.path) assertNotStrategy(app, { path: i.path });
+		const autoPlanned = !i.items?.length;
 		if (i.items?.length) {
 			for (const it of i.items) assertNotStrategy(app, { path: it.source });
 			checkWrittenItems(app, titleId ? requireTitle(app, titleId) : undefined, i.items);
 			plan = { title_id: titleId, download_hash: hash, items: i.items };
-		} else if (hash && i.mode === "plan" && !i.path) {
-			const r = await fileDownload(app, hash, { apply: false });
+		} else if (hash && !i.path) {
+			const r = await planDownload(app, hash, { version: i.version, seasonHint: i.season });
 			plan = r.plan;
 			problems = r.problems;
 		} else {
@@ -579,6 +586,9 @@ defineOperation({
 			problems = r.problems;
 		}
 		if (i.mode === "plan") return { mode: "plan", plan, problems };
+		if (autoPlanned && problems.length > 0) {
+			throw new ReelixError("plan_problems", `Cannot auto-apply plan with unresolved problems: ${problems.join("; ")}. Pass explicit items to override.`);
+		}
 		if (!plan.items.length) throw new ReelixError("empty_plan", `Nothing to apply.${problems.length ? ` Problems: ${problems.join("; ")}` : ""}`);
 		const results = applyPlan(app, plan);
 		const ok = results.every((r) => r.status === "linked" || r.status === "already");
@@ -593,7 +603,24 @@ defineOperation({
 		}
 		return { mode: "apply", plan, results, ok, folder_conflict: folderConflict };
 	},
-	reconcile: async () => ({ status: "succeeded" }), // apply is idempotent: re-running yields "already"
+	reconcile: async (ctx, i) => {
+		if (i.mode === "plan") return { status: "succeeded" };
+		if (i.items?.length) {
+			const hasFile = ctx.app.db.prepare("SELECT 1 FROM files WHERE dest = ?");
+			const present = i.items.filter((item) => existsSync(item.dest) && !!hasFile.get(item.dest)).length;
+			if (present === i.items.length) return { status: "succeeded" };
+			if (present === 0) return { status: "failed" };
+			return { status: "unknown" };
+		}
+		if (i.hash) {
+			try {
+				return getDownload(ctx.app, resolveHash(ctx, i.hash))?.state === "filed" ? { status: "succeeded" } : { status: "unknown" };
+			} catch {
+				return { status: "unknown" };
+			}
+		}
+		return { status: "unknown" };
+	},
 	toText: (o: any) => (o.mode === "plan" ? `Plan (${o.plan.items.length} items):\n${planToText(o.plan)}${o.problems.length ? `\nProblems:\n- ${o.problems.join("\n- ")}` : "\nNo problems: safe to apply."}` : `${o.ok ? "Applied" : "Applied with failures"}:\n${planToText(o.plan, o.results)}${o.folder_conflict ? `\nFolder not recorded: ${o.folder_conflict} Tell the owner; they decide which folder stays.` : ""}`),
 	titleOf: (i) => i.title_id,
 });
@@ -666,6 +693,28 @@ defineOperation({
 });
 
 defineOperation({
+	name: "library.remove.preview",
+	summary: "Preview which files, episodes, and downloads a library removal would affect without removing anything",
+	effect: "read",
+	input: Type.Object({
+		title_id: Type.String(),
+		level: Type.Union([Type.Literal("entry"), Type.Literal("torrent"), Type.Literal("data")]),
+		season: Type.Optional(Type.Integer({ minimum: 0 })),
+		episodes: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 1 })),
+		paths: Type.Optional(Type.Array(Type.String())),
+	}),
+	positional: ["title_id", "level"],
+	async run(ctx, i) {
+		return libraryRemovalPreview(ctx.app, i);
+	},
+	toText: (o) => [
+		`${o.files.length} file(s), ${o.affected_episodes.length} episode(s)${o.downloads.length ? `, ${o.downloads.length} download(s)` : ""}`,
+		...(o.expanded_scope ? [`Expanded scope: ${o.expanded_reasons.join(" ")}`] : []),
+	].join("\n"),
+	titleOf: (i) => i.title_id,
+});
+
+defineOperation({
 	name: "library.remove",
 	summary: "Remove a title (or season/episodes) at one of three levels: entry | torrent | data",
 	description: "entry: library link only (restorable while the download exists). torrent: also remove the torrent, data stays. data: also delete the downloaded data. A last remaining library copy goes to trash. Agent and job requests require single-use owner approval.",
@@ -675,26 +724,35 @@ defineOperation({
 		title_id: Type.String(),
 		level: Type.Union([Type.Literal("entry"), Type.Literal("torrent"), Type.Literal("data")]),
 		season: Type.Optional(Type.Integer({ minimum: 0 })),
-		episodes: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
+		episodes: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 1 })),
 		paths: Type.Optional(Type.Array(Type.String())),
+		allow_expanded_scope: Type.Optional(Type.Boolean()),
 		cull: Type.Optional(Type.String({ description: "The finding key when acting on a cleanup suggestion. Reelix checks it at execution." })),
 	}),
 	positional: ["title_id", "level"],
 	async run(ctx, request) {
 		if (ctx.actor.startsWith("mcp:")) throw new ReelixError("not_allowed", "library.remove is not available to other agents.");
-		const { cull, ...i } = request;
+		const { cull, allow_expanded_scope, ...i } = request;
+		if (i.episodes !== undefined && i.episodes.length === 0) throw new ReelixError("invalid_input", "Episode list cannot be empty.");
 		if (i.episodes?.length && i.season === undefined) throw new ReelixError("invalid_input", "Specify a season when removing individual episodes.");
+		if (i.season !== undefined && i.episodes?.length && !allow_expanded_scope) {
+			const preview = libraryRemovalPreview(ctx.app, i);
+			if (preview.expanded_scope) {
+				throw new ReelixError("expanded_scope", `${preview.expanded_reasons.join(" ")} Pass allow_expanded_scope=true to confirm removing the expanded scope.`);
+			}
+		}
+		const approvalInput = { ...i, cull };
 		const needsApproval = ctx.actor.startsWith("agent:") || ctx.actor.startsWith("job:");
 		const refusal = () => new ReelixError("approval_required", "library.remove needs the owner's approval for the current title, level, files and size. Use the library_remove tool to request approval.");
 		if (needsApproval && cull) {
-			const { input, target } = libraryRemovalApproval(ctx.app, request);
+			const { input, target } = libraryRemovalApproval(ctx.app, approvalInput);
 			if (!hasApproval(ctx.app, "library.remove", input, ctx.actor, target)) throw refusal();
 		}
 		if (cull) await requireCull(ctx.app, cull, i.title_id);
 		ctx.signal?.throwIfAborted();
 		let approvedDownloads: ReturnType<typeof libraryRemovalApproval>["approvedDownloads"] | undefined;
 		if (needsApproval) {
-			const snapshot = libraryRemovalApproval(ctx.app, request);
+			const snapshot = libraryRemovalApproval(ctx.app, approvalInput);
 			if (!consumeApproval(ctx.app, "library.remove", snapshot.input, ctx.actor, snapshot.target)) throw refusal();
 			approvedDownloads = snapshot.approvedDownloads;
 		}
@@ -721,6 +779,8 @@ defineOperation({
 		ids: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 200, description: "Look up specific removed entry IDs" })),
 		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
 		offset: Type.Optional(Type.Integer({ minimum: 0 })),
+		before_removed_at: Type.Optional(Type.String({ description: "Cursor: only entries removed before this timestamp (paired with before_id)" })),
+		before_id: Type.Optional(Type.Integer({ minimum: 1, description: "Cursor: only entries with id below this value at before_removed_at" })),
 	}),
 	async run(ctx, i) {
 		return listRemoved(ctx.app, i);

@@ -45,6 +45,7 @@ function setup() {
 	addTestOperations(app);
 	const pluginsDir = mkdtempSync(join(tmpdir(), "reelix-plugins-"));
 	const jobs = new JobRunner(app, {} as never);
+	jobs.start();
 	const manager = (dirs = [pluginsDir]) => {
 		const m = new PluginManager({ app, jobs, host: { globalListeners: new Set() } as never, dirs, stopGraceMs: 50 });
 		app.plugins = m;
@@ -54,6 +55,7 @@ function setup() {
 	const finished = (id: string) => until(`job ${id} to finish`, () => !["queued", "running"].includes(runState(id).state));
 	const done = async () => {
 		await new Promise((r) => setTimeout(r, 20)); // the runner's last turn
+		await jobs.stop();
 		app.close();
 		rmSync(root, { recursive: true, force: true });
 		rmSync(pluginsDir, { recursive: true, force: true });
@@ -360,16 +362,17 @@ test("metadata-refresh: a language change re-reads titles through the operation 
 	}
 });
 
-test("metadata-refresh: with nothing to re-read it only remembers the language", async () => {
+test("metadata-refresh: without TMDB key it does not mark the language complete", async () => {
 	const s = setup();
 	try {
 		const jobCount = () => (s.app.db.prepare("SELECT COUNT(*) n FROM job_runs").get() as { n: number }).n;
 		const m = s.manager([join(REPO, "plugins")]);
 		await m.start();
-		assert.equal(kvGet(s.app.db, "plugin:metadata-refresh:locale"), '"en-US"', "no titles");
+		assert.equal(kvGet(s.app.db, "plugin:metadata-refresh:locale"), undefined, "no TMDB key");
 		insertTitle(s.app, { id: "movie:1", kind: "movie", tmdb_id: 1, name: "One" });
 		s.app.setConfig("language", "ru");
-		await until("the language to be remembered", () => kvGet(s.app.db, "plugin:metadata-refresh:locale") === '"ru-RU"');
+		await new Promise((r) => setTimeout(r, 30));
+		assert.equal(kvGet(s.app.db, "plugin:metadata-refresh:locale"), undefined, "still unset without TMDB key");
 		assert.equal(jobCount(), 0, "titles but no TMDB key");
 		await m.disable("metadata-refresh");
 		s.app.setConfig("tmdb.base_url", "http://127.0.0.1:9");

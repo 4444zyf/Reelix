@@ -152,7 +152,7 @@ export class McpAsks {
 		if (!now.may_ask) return stopped(tr(this.app, "mcp.askDisabled"));
 		const reached = mcpCapReached(this.app, now);
 		if (reached) return stopped(reached);
-		if (out.parkedOn) return { state: "parked", summary: out.text };
+		if (out.parkedOn) return { state: "parked", summary: out.text, parkedOn: out.parkedOn };
 		if (out.state === "interrupted") return stopped(tr(this.app, "mcp.interrupted"));
 		return { state: out.state === "done" ? "succeeded" : "failed", summary: out.text };
 	}

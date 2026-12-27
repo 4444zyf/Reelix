@@ -1295,7 +1295,7 @@ export function SettingsScreen() {
 		let tries = 0;
 		const timer = setInterval(() => (open(id) || ++tries > 30) && clearInterval(timer), 100);
 		return () => clearInterval(timer);
-	}, [!!config.data]);
+	}, [!!config.data, location.hash]);
 
 	const pick = (g: GroupId) => {
 		if (filtering) document.querySelector(`[data-group="${g}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });

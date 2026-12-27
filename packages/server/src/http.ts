@@ -50,8 +50,11 @@ import {
 	dismissInbox,
 	errorMessage,
 	getInbox,
+	libraryOverview,
+	listDownloads,
 	listInbox,
 	newId,
+	openInboxIds,
 	operationInfo,
 	originAllowed,
 	ownerLanguage,
@@ -103,6 +106,12 @@ function opError(c: Context, e: unknown) {
 						? 409
 						: 500;
 	return c.json({ error: errorMessage(e), code }, status);
+}
+
+function parseNumberParam(raw: string | undefined): number | undefined {
+	if (raw === undefined || raw === "") return undefined;
+	const n = Number(raw);
+	return Number.isFinite(n) ? n : undefined;
 }
 
 /** A request's body, or undefined once it passes `limit` bytes. */
@@ -398,14 +407,20 @@ export function webApp(d: ServerDeps): Hono {
 	/** Numbered events after `after`; a returning page catches up (§4.5). */
 	api.get("/api/threads/:id/events", (c) => {
 		const id = c.req.param("id");
-		const after = Number(c.req.query("after") ?? c.req.header("last-event-id") ?? 0);
+		const rawAfter = Number(c.req.query("after") ?? c.req.header("last-event-id") ?? 0);
+		const after = Number.isFinite(rawAfter) && rawAfter >= 0 ? rawAfter : 0;
 		return streamSSE(c, async (stream) => {
 			await host.load(id).catch(() => undefined);
 			const queue: string[] = [];
 			let queuedBytes = 0;
 			let overflowed = false;
+			let flushingBacklog = true;
+			let lastBacklogSeq = after;
+			let latestSeq = after;
 			let wake: (() => void) | undefined;
 			const enqueue = (e: any) => {
+				if (typeof e?.seq === "number" && e.seq > latestSeq) latestSeq = e.seq;
+				if (flushingBacklog && typeof e?.seq === "number" && e.seq <= lastBacklogSeq) return;
 				if (overflowed || stream.aborted) return;
 				const data = JSON.stringify(e);
 				const payloadBytes = Buffer.byteLength(data);
@@ -420,13 +435,25 @@ export function webApp(d: ServerDeps): Hono {
 				queuedBytes += payloadBytes;
 				wake?.();
 			};
-			const { backlog, unsubscribe } = host.subscribe(id, after, enqueue);
-			for (const e of backlog) enqueue(e);
+			const { backlog, unsubscribe, gap, currentSeq } = host.subscribe(id, after, enqueue);
+			if (currentSeq > latestSeq) latestSeq = currentSeq;
+			if (gap) {
+				unsubscribe();
+				await stream.writeSSE({ event: "snapshot_required", data: JSON.stringify({ seq: currentSeq, reason: "gap" }) });
+				return;
+			}
+			lastBacklogSeq = backlog.length ? backlog[backlog.length - 1]!.seq : after;
 			stream.onAbort(() => {
 				unsubscribe();
 				wake?.();
 			});
 			try {
+				for (const e of backlog) {
+					if (stream.aborted || overflowed) break;
+					if (e.seq > latestSeq) latestSeq = e.seq;
+					await stream.writeSSE({ id: String(e.seq), event: "ui", data: JSON.stringify(e) });
+				}
+				flushingBacklog = false;
 				while (!stream.aborted && !overflowed) {
 					while (queue.length && !stream.aborted && !overflowed) {
 						const entry = queue.shift()!;
@@ -448,6 +475,9 @@ export function webApp(d: ServerDeps): Hono {
 						};
 					});
 					if (!queue.length && !stream.aborted && !overflowed) await stream.writeSSE({ event: "ping", data: "" });
+				}
+				if (overflowed && !stream.aborted) {
+					await stream.writeSSE({ event: "snapshot_required", data: JSON.stringify({ seq: latestSeq, reason: "overflow" }) });
 				}
 			} finally {
 				unsubscribe();
@@ -545,7 +575,22 @@ export function webApp(d: ServerDeps): Hono {
 	});
 
 	// ---------------------------------------------------------------- inbox
-	api.get("/api/inbox", (c) => c.json(listInbox(app, { status: c.req.query("status") ?? "open" })));
+	api.get("/api/inbox", (c) => {
+		try {
+			return c.json(listInbox(app, {
+				status: c.req.query("status") ?? "open",
+				before: c.req.query("before") || undefined,
+				limit: parseNumberParam(c.req.query("limit")),
+			}));
+		} catch (e) {
+			return opError(c, e);
+		}
+	});
+	api.get("/api/inbox/open-ids", (c) => c.json({ ids: openInboxIds(app) }));
+	api.get("/api/inbox/:id", (c) => {
+		const it = getInbox(app, c.req.param("id"));
+		return it ? c.json(it) : c.json({ error: "no such inbox item", code: "not_found" }, 404);
+	});
 	api.post("/api/inbox/:id/answer", async (c) => {
 		const { answer } = await c.req.json();
 		try {
@@ -572,6 +617,33 @@ export function webApp(d: ServerDeps): Hono {
 		if (!it?.job_run_id) return c.json({ error: "this item has no job conversation" }, 400);
 		if (it.source?.startsWith("mcp:")) return c.json({ error: "another agent's request is never continued in chat" }, 400);
 		return continued(c, it.job_run_id);
+	});
+
+	// ---------------------------------------------------------------- downloads & library
+	api.get("/api/downloads", async (c) => {
+		const activeOnly = c.req.query("active_only");
+		const all = c.req.query("all");
+		try {
+			return c.json(await listDownloads(app, {
+				all: all === "1" || all === "true",
+				active_only: activeOnly === "1" || activeOnly === "true",
+				hash: c.req.query("hash") || undefined,
+				title_id: c.req.query("title_id") || undefined,
+				limit: parseNumberParam(c.req.query("limit")),
+				offset: parseNumberParam(c.req.query("offset")),
+			}));
+		} catch (e) {
+			return opError(c, e);
+		}
+	});
+	api.get("/api/library", (c) => {
+		const rawSort = c.req.query("sort");
+		const sort = rawSort === "recent" || rawSort === "name" || rawSort === "year" ? rawSort : undefined;
+		return c.json(libraryOverview(app, {
+			sort,
+			recent_days: parseNumberParam(c.req.query("recent_days")),
+			include_untracked: c.req.query("untracked") !== "0",
+		}));
 	});
 
 	// ---------------------------------------------------------------- for you (docs/trends.md)

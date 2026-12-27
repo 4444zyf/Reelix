@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { Type } from "typebox";
 import type { Reelix } from "./app.ts";
@@ -13,7 +13,7 @@ import { activeMediaServer, chooseWatchUsers, ourServerPath, serverError } from 
 import { inExtrasFolder, isSample, listFilesRecursive } from "./organiser.ts";
 import { parseReleaseName } from "./parser.ts";
 import { defineOperation } from "./registry.ts";
-import { type Title, fetchTitle, findTitle, requireTitle } from "./titles.ts";
+import { type Title, fetchTitle, findTitle, getTitle, requireTitle } from "./titles.ts";
 import { VIDEO_EXT, isDiscStructure } from "./torrent.ts";
 import { ReelixError, errorMessage, newId, nowIso, sleep } from "./util.ts";
 
@@ -313,6 +313,32 @@ export function registerApply(app: Reelix, scanId: string | undefined, ns: numbe
 			out.push(row);
 			continue;
 		}
+		// Verify the folder and its playable files still match the scan before recording anything.
+		const title = getTitle(app, row.title_id);
+		const staleError = (() => {
+			if (!title) return `Title ${row.title_id} no longer exists.`;
+			if (!existsSync(row.folder)) return `Folder no longer exists: ${row.folder}. Re-run library.register.scan.`;
+			for (const f of row.files) {
+				if (!within(f.path, row.folder) || !existsSync(f.path)) {
+					return `Scan is stale: ${f.path} is missing. Re-run library.register.scan.`;
+				}
+			}
+			const live = playableFiles(row.folder, title.kind);
+			if (live.problems.length) return `Scan is stale: ${live.problems.join("; ")}. Re-run library.register.scan.`;
+			const fileKey = (f: RegisterFile) => `${f.kind}\0${f.path}`;
+			const expected = row.files.map(fileKey).sort();
+			const actual = live.files.map(fileKey).sort();
+			if (expected.length !== actual.length || expected.some((key, idx) => key !== actual[idx])) {
+				return "Scan is stale: playable files in the folder changed since the scan. Re-run library.register.scan.";
+			}
+			return undefined;
+		})();
+		if (staleError) {
+			row.status = "failed";
+			row.error = staleError;
+			out.push(row);
+			continue;
+		}
 		try {
 			registerFolder(app, row.title_id, row.folder, row.files);
 			row.status = "applied";
@@ -386,6 +412,22 @@ defineOperation({
 		if (!ns.length) throw new ReelixError("invalid_input", "No rows given (rows=[…] or all_confident=true).");
 		return registerApply(ctx.app, i.id, ns);
 	},
-	reconcile: async () => ({ status: "succeeded" }), // registering is idempotent
+	reconcile: async (ctx, i) => {
+		let scan: RegisterScan;
+		try {
+			scan = getRegisterScan(ctx.app, i.id);
+		} catch {
+			return { status: "unknown" };
+		}
+		const targets = i.all_confident
+			? scan.rows.filter((r) => r.confident)
+			: (i.rows ?? []).map((n) => scan.rows.find((r) => r.n === n));
+		if (!targets.length || targets.some((r) => !r)) return { status: "unknown" };
+		const hasFile = ctx.app.db.prepare("SELECT 1 FROM files WHERE dest = ?");
+		const allVerified = targets.every((row) =>
+			row!.status === "applied" && row!.files.length > 0 && row!.files.every((f) => !!hasFile.get(f.path)),
+		);
+		return { status: allVerified ? "succeeded" : "unknown" };
+	},
 	toText: (o: RegisterRow[]) => o.map((r) => `${r.n} ${r.folder}: ${r.status}${r.error ? ` — ${r.error}` : ""}`).join("\n") || "Nothing to do.",
 });

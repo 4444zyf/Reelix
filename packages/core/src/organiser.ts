@@ -1,4 +1,4 @@
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { Reelix } from "./app.ts";
 import { type MediaClass, type TitleLike, episodeRelPath, folderName, libraryPathProblem, mediaClassOf, movieRelPath, subtitlePathFor } from "./naming.ts";
@@ -111,9 +111,7 @@ export function applyPlan(app: Reelix, plan: Plan): ApplyItemResult[] {
 		}
 		if (st.isDirectory()) {
 			// Disc folders (BDMV / VIDEO_TS) are linked whole, file by file.
-			const sub = linkTree(src, dest);
-			const bad = sub.find((r) => r.status === "failed" || r.status === "conflict");
-			results.push({ source: item.source, dest: item.dest, status: bad ? bad.status : sub.every((r) => r.status === "already") ? "already" : "linked", error: bad?.error });
+			results.push({ source: item.source, dest: item.dest, ...linkTree(src, dest) });
 		} else {
 			results.push({ source: item.source, dest: item.dest, ...linkOne(src, dest) });
 		}
@@ -147,25 +145,95 @@ function linkOne(src: string, dest: string): { status: ApplyItemResult["status"]
 	}
 }
 
-function linkTree(srcDir: string, destDir: string): { status: ApplyItemResult["status"]; error?: string }[] {
-	const out: { status: ApplyItemResult["status"]; error?: string }[] = [];
+function collectTreeFiles(srcDir: string, rootDir = srcDir): { src: string; rel: string }[] {
+	const out: { src: string; rel: string }[] = [];
 	for (const ent of readdirSync(srcDir, { withFileTypes: true })) {
 		if (ignoredName(ent.name)) continue;
 		const s = join(srcDir, ent.name);
-		const d = join(destDir, ent.name);
-		if (ent.isDirectory()) out.push(...linkTree(s, d));
-		else if (ent.isFile()) out.push(linkOne(s, d));
+		if (ent.isDirectory()) out.push(...collectTreeFiles(s, rootDir));
+		else if (ent.isFile()) out.push({ src: s, rel: relative(rootDir, s) });
 	}
 	return out;
+}
+
+function linkTree(srcDir: string, destDir: string): { status: ApplyItemResult["status"]; error?: string } {
+	let entries: { src: string; rel: string }[];
+	try {
+		entries = collectTreeFiles(srcDir);
+	} catch (e) {
+		return { status: "failed", error: explainLinkError(e as NodeJS.ErrnoException, srcDir, destDir) };
+	}
+	if (!entries.length) return { status: "failed", error: "Disc folder contains no files." };
+
+	// Preflight every target path before creating any links so conflicts leave zero partial output.
+	const targets: { src: string; dest: string; already: boolean }[] = [];
+	for (const entry of entries) {
+		const dest = join(destDir, entry.rel);
+		try {
+			const existing = lstatSync(dest, { throwIfNoEntry: false });
+			if (existing) {
+				const a = statSync(entry.src);
+				if (existing.dev === a.dev && existing.ino === a.ino) {
+					targets.push({ src: entry.src, dest, already: true });
+					continue;
+				}
+				return { status: "conflict", error: `A different file already exists at "${dest}".` };
+			}
+		} catch (e) {
+			const err = e as NodeJS.ErrnoException;
+			if (err.code === "ENOTDIR") return { status: "conflict", error: `A different file already exists along "${dest}".` };
+			return { status: "failed", error: explainLinkError(err, entry.src, dest) };
+		}
+		targets.push({ src: entry.src, dest, already: false });
+	}
+
+	const created: string[] = [];
+	const createdDirs = new Set<string>();
+	const stopParent = dirname(destDir);
+	let allAlready = true;
+	for (const t of targets) {
+		if (t.already) continue;
+		allAlready = false;
+		let d = dirname(t.dest);
+		while (d !== stopParent && (d === destDir || d.startsWith(destDir + sep)) && !existsSync(d)) {
+			createdDirs.add(d);
+			d = dirname(d);
+		}
+		const res = linkOne(t.src, t.dest);
+		if (res.status === "linked") {
+			created.push(t.dest);
+		} else if (res.status === "already") {
+			continue;
+		} else {
+			for (const p of created) {
+				try {
+					unlinkSync(p);
+				} catch {}
+			}
+			for (const dir of [...createdDirs].sort((a, b) => b.length - a.length)) {
+				try {
+					rmdirSync(dir);
+				} catch {}
+			}
+			return { status: res.status, error: res.error };
+		}
+	}
+	return { status: allAlready ? "already" : "linked" };
 }
 
 function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): void {
 	const ins = app.db.prepare(
 		`INSERT INTO files (title_id, download_hash, source, dest, kind, version_label, linked, created_at, filed_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-		 ON CONFLICT(dest) DO UPDATE SET source = excluded.source, title_id = COALESCE(excluded.title_id, files.title_id), download_hash = COALESCE(excluded.download_hash, files.download_hash)`,
+		 ON CONFLICT(dest) DO UPDATE SET
+		   source = excluded.source,
+		   title_id = COALESCE(excluded.title_id, files.title_id),
+		   download_hash = COALESCE(excluded.download_hash, files.download_hash),
+		   kind = excluded.kind,
+		   version_label = COALESCE(excluded.version_label, files.version_label)`,
 	);
 	const fid = app.db.prepare("SELECT id FROM files WHERE dest = ?");
 	const existingTitle = app.db.prepare("SELECT title_id FROM files WHERE dest = ?");
+	const delEps = app.db.prepare("DELETE FROM file_episodes WHERE file_id = ?");
 	const ep = app.db.prepare("INSERT OR IGNORE INTO file_episodes (file_id, season, episode) VALUES (?, ?, ?)");
 	const affected = new Set<string>();
 	if (plan.title_id) affected.add(plan.title_id);
@@ -189,7 +257,10 @@ function recordApplied(app: Reelix, plan: Plan, results: ApplyItemResult[]): voi
 			const now = nowIso();
 			ins.run(plan.title_id ?? null, plan.download_hash ?? null, item.source, item.dest, item.kind, item.version ?? null, now, now);
 			const id = (fid.get(item.dest) as { id: number }).id;
-			for (const e of item.episodes ?? []) ep.run(id, e.season, e.episode);
+			if (item.episodes !== undefined) {
+				delEps.run(id);
+				for (const e of item.episodes) ep.run(id, e.season, e.episode);
+			}
 		});
 		for (const [tid, before] of beforePlayable) {
 			if (recordPlayableArrivalTx(app, tid, before)) newlyArrived.push(tid);

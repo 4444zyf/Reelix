@@ -305,6 +305,7 @@ function parseOrigin(raw: string): string | undefined {
 export class BrowserHandoffManager {
 	private handoffs = new Map<string, HandoffRecord>();
 	private callbacks = new Map<string, CallbackRecord>();
+	private startingBuiltin = new Map<string, Promise<{ tabId: string; view: HandoffDetail; grantCookie?: string }>>();
 	private app: Reelix;
 	private browser: BrowserService;
 	private streamHub: BrowserStreamHub;
@@ -707,6 +708,19 @@ export class BrowserHandoffManager {
 	}
 
 	async startBuiltin(actor: OwnerActor, id: string, secure: boolean): Promise<{ tabId: string; view: HandoffDetail; grantCookie?: string }> {
+		while (this.startingBuiltin.has(id)) {
+			await this.startingBuiltin.get(id)!.catch(() => undefined);
+		}
+		const work = this.startBuiltinAttempt(actor, id, secure);
+		this.startingBuiltin.set(id, work);
+		try {
+			return await work;
+		} finally {
+			if (this.startingBuiltin.get(id) === work) this.startingBuiltin.delete(id);
+		}
+	}
+
+	private async startBuiltinAttempt(actor: OwnerActor, id: string, secure: boolean): Promise<{ tabId: string; view: HandoffDetail; grantCookie?: string }> {
 		const h = this.require(id);
 		if (!h.builtin) throw new ReelixError("invalid_input", "This handoff does not support the built-in browser.");
 		if (isTerminal(h.state) || h.state === "completing") {
@@ -764,6 +778,7 @@ export class BrowserHandoffManager {
 		const isCurrent = () => h.attemptGen === myGen && !isTerminal(h.state) && h.state === "starting_builtin";
 
 		let openedTab: BrowserTab | undefined;
+		let openedToken: symbol | number | undefined;
 		let ownsOpenedTab = false;
 		let openedEphemeral = false;
 		const existingTab = h.tab && !h.tab.page.isClosed() && !h.tab.slot.closing && h.tab.owner.kind !== "ephemeral" ? h.tab : undefined;
@@ -782,9 +797,10 @@ export class BrowserHandoffManager {
 					{ kind: "ephemeral", handoffId: h.id, attemptGen: myGen },
 					{ proxy: proxy ?? null },
 				);
+				openedToken = openedTab.slot.ephemeralToken;
 				ownsOpenedTab = true;
 				if (!isCurrent()) {
-					await this.browser.closeEphemeral(h.id).catch(() => undefined);
+					await this.browser.closeEphemeral(h.id, openedToken).catch(() => undefined);
 					throw new ReelixError("conflict", "This browser handoff moved to another attempt.");
 				}
 				await this.browser.withTab(openedTab, async (page, signal) => {
@@ -801,7 +817,7 @@ export class BrowserHandoffManager {
 
 			if (!isCurrent()) {
 				if (ownsOpenedTab) {
-					if (openedEphemeral) await this.browser.closeEphemeral(h.id).catch(() => undefined);
+					if (openedEphemeral) await this.browser.closeEphemeral(h.id, openedToken).catch(() => undefined);
 					else if (openedTab) await this.browser.closeTab(openedTab).catch(() => undefined);
 				}
 				throw new ReelixError("conflict", "This browser handoff moved to another attempt.");
@@ -832,7 +848,7 @@ export class BrowserHandoffManager {
 		} catch (error) {
 			if (error instanceof ReelixError && error.code === "conflict") throw error;
 			if (openedEphemeral && ownsOpenedTab) {
-				await this.browser.closeEphemeral(h.id).catch(() => undefined);
+				await this.browser.closeEphemeral(h.id, openedToken).catch(() => undefined);
 			}
 			const clean = sanitizeShortError(errorMessage(error)) || "Could not start the built-in browser.";
 			if (!isCurrent()) throw error;
@@ -861,7 +877,8 @@ export class BrowserHandoffManager {
 		this.browser.authorization.revokeHandoff(h.id);
 		this.streamHub.revokeHandoff(h.id);
 		if (h.tab?.owner.kind === "ephemeral") {
-			await this.browser.closeEphemeral(h.id).catch(() => undefined);
+			const token = h.tab.slot.ephemeralToken;
+			await this.browser.closeEphemeral(h.id, token).catch(() => undefined);
 			h.tab = undefined;
 			h.releaseHold?.();
 			h.releaseHold = undefined;
@@ -1211,7 +1228,7 @@ export class BrowserHandoffManager {
 		if (tab) {
 			this.browser.detachHandoff(tab, h.id);
 			if (tab.owner.kind === "ephemeral") {
-				await this.browser.closeEphemeral(h.id).catch(() => undefined);
+				await this.browser.closeEphemeral(h.id, tab.slot.ephemeralToken).catch(() => undefined);
 			} else if (owns) {
 				await this.browser.closeTab(tab).catch(() => undefined);
 			}

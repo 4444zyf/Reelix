@@ -86,6 +86,29 @@ export type Weekday = (typeof WEEKDAYS)[number];
 /** The owner's language as TMDB asks for it: titles, overviews and posters follow the owner. */
 export const TMDB_LOCALES: Record<Language, string> = { en: "en-US", zh: "zh-CN", fr: "fr-FR", ru: "ru-RU" };
 
+const SCHEDULE_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+/** Validate a 24-hour HH:MM schedule time string. */
+export function validateScheduleTime(value: string): string {
+	if (typeof value !== "string" || !SCHEDULE_TIME_RE.test(value)) {
+		throw new ReelixError("invalid_input", `Invalid schedule time "${String(value)}": expected HH:MM (00:00-23:59).`);
+	}
+	return value;
+}
+
+/** Validate an IANA time zone identifier. */
+export function validateTimeZone(value: string): string {
+	if (typeof value !== "string" || !value.trim()) {
+		throw new ReelixError("invalid_input", `Invalid timezone "${String(value)}": must be a non-empty IANA time zone name.`);
+	}
+	try {
+		new Intl.DateTimeFormat("en-US", { timeZone: value });
+	} catch {
+		throw new ReelixError("invalid_input", `Invalid timezone "${value}": unknown IANA time zone.`);
+	}
+	return value;
+}
+
 export const ConfigSchema = Type.Object({
 	/** The owner's language: web UI, the agent's own messages, inbox notices, chat apps. Unset: the browser's. */
 	language: Type.Optional(Type.Union(LANGUAGES.map((l) => Type.Literal(l)), { description: "en, zh, fr or ru" })),
@@ -249,7 +272,7 @@ export const ConfigSchema = Type.Object({
 	plugins: Type.Record(Type.String(), Type.Unknown(), { default: {} }),
 	schedule: Type.Object(
 		{
-			nightly_at: Type.String({ default: "03:30" }),
+			nightly_at: Type.String({ default: "03:30", pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" }),
 			timezone: Type.Optional(Type.String()),
 		},
 		{ default: {} },
@@ -428,6 +451,18 @@ export function parseConfig(raw: unknown): Config {
 		}
 		const folder = strategyFolderProblem(v as Config);
 		if (folder) errors.push({ instancePath: "/strategy/folder", message: folder });
+		try {
+			validateScheduleTime(config.schedule.nightly_at);
+		} catch (e) {
+			errors.push({ instancePath: "/schedule/nightly_at", message: (e as Error).message });
+		}
+		if (config.schedule.timezone !== undefined) {
+			try {
+				validateTimeZone(config.schedule.timezone);
+			} catch (e) {
+				errors.push({ instancePath: "/schedule/timezone", message: (e as Error).message });
+			}
+		}
 	}
 	if (errors.length) {
 		throw new ReelixError(
@@ -639,6 +674,13 @@ export function configChange(c: ConfigAndSecrets & { plugins?: { list(): { secre
 	if (i.path === "proxy.models" || i.path.startsWith("proxy.models.")) {
 		const entries = i.path === "proxy.models" ? Object.entries((value ?? {}) as Record<string, unknown>) : value === undefined ? [] : [[i.path.slice(13), value] as const];
 		for (const [provider, v] of entries) if (v !== "default" && v !== "none" && !isProxyAddress(v)) throw new ReelixError("bad_value", `The proxy for model provider "${provider}" must be "default", "none", or an address such as http://192.168.1.2:7890.`);
+	}
+	if (i.path === "schedule.nightly_at" && value !== undefined) validateScheduleTime(value as string);
+	if (i.path === "schedule.timezone" && value !== undefined) validateTimeZone(value as string);
+	if (i.path === "schedule" && value !== undefined && typeof value === "object" && !Array.isArray(value)) {
+		const schedule = value as Record<string, unknown>;
+		if (schedule.nightly_at !== undefined) validateScheduleTime(schedule.nightly_at as string);
+		if (schedule.timezone !== undefined) validateTimeZone(schedule.timezone as string);
 	}
 	return { value, needsOwner: settingNeedsOwner(c, i.path, value) };
 }

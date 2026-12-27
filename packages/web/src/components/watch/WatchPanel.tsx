@@ -95,7 +95,7 @@ function PlayingWatch({ onClose }: { onClose: () => void }) {
 	const at = sessions[index] ? index : 0;
 	const s = sessions[at];
 	if (now.isLoading) return <Spinner />;
-	if (now.error) return <p className="text-sm text-destructive">{now.error instanceof Error ? now.error.message : String(now.error)}</p>;
+	if (now.error) return <p className="text-sm text-destructive-foreground">{now.error instanceof Error ? now.error.message : String(now.error)}</p>;
 	if (!s) return <p className="text-sm text-muted-foreground">{now.data?.note ?? t("watch.nothing")}</p>;
 	return (
 		<div className="space-y-4">
@@ -249,7 +249,7 @@ function Questions({ disabled, kind, ask, cast, onChanged, onClose }: { disabled
 			</form>
 			<div aria-live="polite">
 				{m.isPending && <Spinner />}
-				{m.error && <p className="text-sm text-destructive">{m.error instanceof Error ? m.error.message : String(m.error)}</p>}
+				{m.error && <p className="text-sm text-destructive-foreground">{m.error instanceof Error ? m.error.message : String(m.error)}</p>}
 				{m.data && <WatchAnswerView answer={m.data} film={kind === "movie"} onFindSubtitle={onClose} />}
 			</div>
 			<FullCast {...cast} />
@@ -332,7 +332,7 @@ function Earlier({ earlier: e, titleId, season, episode, readOnly }: { earlier: 
 					)}
 				</div>
 			)}
-			{run.error && <p className="text-destructive">{run.error instanceof Error ? run.error.message : String(run.error)}</p>}
+			{run.error && <p className="text-destructive-foreground">{run.error instanceof Error ? run.error.message : String(run.error)}</p>}
 		</div>
 	);
 }
@@ -349,7 +349,7 @@ function Recap({ titleId, season, episode }: { titleId: string; season: number; 
 			</Button>
 			<p className="text-xs text-muted-foreground">{t("watch.recapHint")}</p>
 			{m.isPending && <Spinner />}
-			{m.error && <p className="text-sm text-destructive">{m.error instanceof Error ? m.error.message : String(m.error)}</p>}
+			{m.error && <p className="text-sm text-destructive-foreground">{m.error instanceof Error ? m.error.message : String(m.error)}</p>}
 			{r && (
 				<div className="space-y-2">
 					<p className="whitespace-pre-wrap text-sm leading-relaxed">{r.text ?? t("watch.noSummaries")}</p>
@@ -371,7 +371,7 @@ function FullCast({ title_id, season, episode }: { title_id: string; season?: nu
 			<Button variant="link" size="sm" className={cn("h-auto px-0 text-xs")} onClick={() => setShown((v) => !v)}>
 				<Users /> {shown ? t("watch.hideCast") : t("watch.fullCast")}
 			</Button>
-			{shown && (q.isLoading ? <Spinner /> : q.error ? <p className="text-sm text-destructive">{q.error instanceof Error ? q.error.message : String(q.error)}</p> : q.data?.length ? <Faces people={q.data} /> : <p className="text-xs text-muted-foreground">{t("watch.noCast")}</p>)}
+			{shown && (q.isLoading ? <Spinner /> : q.error ? <p className="text-sm text-destructive-foreground">{q.error instanceof Error ? q.error.message : String(q.error)}</p> : q.data?.length ? <Faces people={q.data} /> : <p className="text-xs text-muted-foreground">{t("watch.noCast")}</p>)}
 		</div>
 	);
 }

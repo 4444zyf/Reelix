@@ -105,9 +105,17 @@ const visitSettings = {
 	inactive_days: Type.Optional(inactiveDays()),
 };
 const changeSettings = { ...visitSettings, search: Type.Optional(Type.Boolean()) };
-const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => {
-	const t = setTimeout(r, ms);
-	signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
+export const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => {
+	if (signal.aborted) return r();
+	const onAbort = () => {
+		clearTimeout(t);
+		r();
+	};
+	const t = setTimeout(() => {
+		signal.removeEventListener("abort", onAbort);
+		r();
+	}, ms);
+	signal.addEventListener("abort", onAbort, { once: true });
 });
 /** 20 to 28 hours from now: one visit a day, never at the same minute (docs/sites.md, "Visits"). */
 const nextVisit = (now: number) => new Date(now + 20 * HOUR + Math.random() * 8 * HOUR).toISOString();

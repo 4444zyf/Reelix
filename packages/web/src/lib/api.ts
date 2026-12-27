@@ -150,7 +150,13 @@ export const endpoints = {
 	answer: (id: string, questionId: string, value: string) => api<{ ok: true }>(`/api/threads/${encodeURIComponent(id)}/answer`, { body: { questionId, value } }),
 	abort: (id: string) => api<{ ok: true }>(`/api/threads/${encodeURIComponent(id)}/abort`, { method: "POST" }),
 
-	inbox: (status = "open") => api<InboxItem[]>(`/api/inbox?status=${encodeURIComponent(status)}`),
+	inbox: (status = "open", opts?: { before?: string; limit?: number }) => {
+		const q = new URLSearchParams({ status });
+		if (opts?.before) q.set("before", opts.before);
+		if (opts?.limit !== undefined) q.set("limit", String(opts.limit));
+		return api<InboxItem[]>(`/api/inbox?${q.toString()}`);
+	},
+	inboxOpenIds: () => api<{ ids: string[] }>("/api/inbox/open-ids"),
 	answerInbox: (id: string, answer: string) => api<InboxItem>(`/api/inbox/${encodeURIComponent(id)}/answer`, { body: { answer } }),
 	dismissInbox: (id: string) => api<{ ok: true }>(`/api/inbox/${encodeURIComponent(id)}/dismiss`, { method: "POST" }),
 	continueThread: (id: string) => api<Thread>(`/api/threads/${encodeURIComponent(id)}/continue`, { method: "POST" }),
@@ -178,7 +184,15 @@ export const endpoints = {
 	},
 
 	// operations used by the screens
-	libraryList: () => op<LibraryList>("library.list"),
+	libraryList: (opts?: { sort?: "recent" | "name" | "year"; untracked?: boolean }) => {
+		if (opts && (opts.untracked !== undefined || opts.sort !== undefined)) {
+			const q = new URLSearchParams();
+			if (opts.sort) q.set("sort", opts.sort);
+			if (opts.untracked === false) q.set("untracked", "0");
+			return api<LibraryList>(`/api/library?${q.toString()}`);
+		}
+		return op<LibraryList>("library.list");
+	},
 	trending: (kind: "all" | "movie" | "tv", window: "day" | "week") => op<{ items: TrendItem[] }>("title.trending", { kind, window }),
 	suggestions: () => api<Suggestions>("/api/suggestions"),
 	refreshSuggestions: () => api<Suggestions>("/api/suggestions/refresh", { method: "POST" }),
@@ -188,7 +202,14 @@ export const endpoints = {
 	titleSeason: (id: string, season: number) => op<SeasonInfo>("title.season", { id, season }),
 	titleFind: (input: { query?: string; id?: string; kind?: string; year?: number }) => op<TitleFind>("title.find", input),
 	releaseSearch: (input: { title_id?: string; query?: string; season?: number; episode?: number; sort?: string; limit?: number }) => op<ReleaseSearch>("release.search", input),
-	downloads: (all = false, title_id?: string) => op<Download[]>("download.status", { ...(all ? { all: true } : {}), ...(title_id ? { title_id } : {}) }),
+	downloads: (all = false, title_id?: string, opts?: { active_only?: boolean; limit?: number; offset?: number }) =>
+		op<Download[]>("download.status", {
+			...(all ? { all: true } : {}),
+			...(title_id ? { title_id } : {}),
+			...(opts?.active_only ? { active_only: true } : {}),
+			...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+			...(opts?.offset !== undefined ? { offset: opts.offset } : {}),
+		}),
 	download: (hash: string) => op<Download[]>("download.status", { hash }),
 	activity: (input: { limit?: number; title_id?: string; status?: string; standing?: string; action_id?: number } = {}) => op<LedgerRow[]>("activity", input),
 	standing: () => op<StandingRule[]>("standing.list"),
@@ -225,7 +246,7 @@ export const endpoints = {
 	organizeCollections: () => op<OrganizeSummary>("collections.organize"),
 	/** At most 50 ids per call; `outcomes` says per id what happened (docs/ui-rearchitecture.md §5.2). */
 	restoreRemoved: (ids: number[]) => op<RestoreResult>("library.restore", { ids }),
-	removed: (input: { title_id?: string; only_expiring?: boolean; only_restorable?: boolean; ids?: number[]; limit?: number; offset?: number } = {}) => op<RemovedEntry[]>("library.removed", input),
+	removed: (input: { title_id?: string; only_expiring?: boolean; only_restorable?: boolean; ids?: number[]; limit?: number; offset?: number; before_removed_at?: string; before_id?: number } = {}) => op<RemovedEntry[]>("library.removed", input),
 	/** `freeOnly`: only the free space (no trash walk), for Downloads' subtitle. */
 	libraryStorage: (freeOnly?: boolean) => op<LibraryStorage>("library.storage", freeOnly ? { free_only: true } : {}),
 	doctor: (quick = false) => op<DoctorCheck[]>("doctor", { quick }),
@@ -285,7 +306,7 @@ export const endpoints = {
  * Follow an SSE stream. Reconnects with backoff; `url` is re-read on every (re)connect so a
  * caller can resume after the last event it saw (`?after=<seq>`).
  */
-export function useEventStream(opts: { url: () => string | null; event: string; onMessage: (data: any, id: string) => void; onOpen?: () => void; enabled?: boolean; key?: unknown }) {
+export function useEventStream(opts: { url: () => string | null; event: string; onMessage: (data: any, id: string) => void; onSnapshotRequired?: (data: any, id: string) => void; onOpen?: () => void; enabled?: boolean; key?: unknown }) {
 	const ref = useRef(opts);
 	ref.current = opts;
 	const enabled = opts.enabled ?? true;
@@ -313,6 +334,18 @@ export function useEventStream(opts: { url: () => string | null; event: string; 
 					return;
 				}
 				ref.current.onMessage(data, me.lastEventId);
+			});
+			es.addEventListener("snapshot_required", (e) => {
+				const me = e as MessageEvent<string>;
+				let data: unknown;
+				if (me.data) {
+					try {
+						data = JSON.parse(me.data);
+					} catch {
+						data = me.data;
+					}
+				}
+				ref.current.onSnapshotRequired?.(data, me.lastEventId);
 			});
 			es.addEventListener("error", () => {
 				// The browser would retry on its own with a stale `after`; reconnect ourselves instead.

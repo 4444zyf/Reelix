@@ -284,6 +284,8 @@ test("M4: a parked run resumes even when its kind has no handler any more", asyn
 	try {
 		parkedRun(t.app, "p1", "old.kind");
 		await t.jobs.resume("p1", "yes", "Go on?");
+		await t.jobs.tick();
+		for (let i = 0; i < 100 && runOf(t.app, "p1").state !== "succeeded"; i++) await new Promise((r) => setTimeout(r, 10));
 		assert.equal(runOf(t.app, "p1").state, "succeeded");
 		assert.match(prompts[0]!, /Go on\?/);
 	} finally {

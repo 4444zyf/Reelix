@@ -222,7 +222,7 @@ function ForYou({ onOpen }: { onOpen: (id: string) => void }) {
 		staleTime: 60_000,
 	});
 	// What the owner has now: a list kept while refreshing must never spotlight a title already on the shelf.
-	const library = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList, staleTime: 60_000 });
+	const library = useQuery({ queryKey: ["library", "titles"], queryFn: () => endpoints.libraryList({ untracked: false }), staleTime: 60_000 });
 	const owned = useMemo(() => new Set((library.data?.titles ?? []).map((x) => x.id)), [library.data]);
 	const [hidden, setHidden] = useState(readHidden);
 	const [refreshing, setRefreshing] = useState(false);

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Compass, FolderCheck, FolderInput, FolderSearch, Library, Search, SlidersHorizontal, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { FilterPills } from "../components/common/FilterPills";
@@ -26,6 +26,7 @@ type Type = "all" | "movie" | "show" | "anime";
 type Sort = "recent" | "name" | "year";
 const TYPES: Type[] = ["all", "movie", "show", "anime"];
 const SORTS: Sort[] = ["recent", "name", "year"];
+const SHELF_BATCH = 120;
 const pick = <T extends string>(v: string | null, all: readonly T[], fallback: T): T => (v && (all as readonly string[]).includes(v) ? (v as T) : fallback);
 
 /** Newest arrivals first (`last_filed_at`, never registered or restored files), then the server's own order. */
@@ -46,7 +47,7 @@ function sorted(list: LibraryTitle[], sort: Sort): LibraryTitle[] {
  */
 export function LibraryScreen() {
 	const { t: tr } = useTranslation(["library", "common"]);
-	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["library"], queryFn: endpoints.libraryList });
+	const { data, isLoading, error, refetch } = useQuery({ queryKey: ["library"], queryFn: () => endpoints.libraryList() });
 	const [params, setParams] = useSearchParams();
 	const view = pick<View>(params.get("view"), ["shelf", "collections"], "shelf");
 	const type = pick<Type>(params.get("type"), TYPES, "all");
@@ -66,6 +67,10 @@ export function LibraryScreen() {
 	const [showUntracked, setShowUntracked] = useState(false);
 	const [searchOpen, setSearchOpen] = useState(!!q);
 	const [moreOpen, setMoreOpen] = useState(false);
+	const [visibleCount, setVisibleCount] = useState(SHELF_BATCH);
+	useEffect(() => {
+		setVisibleCount(SHELF_BATCH);
+	}, [view, type, sort, q]);
 	const follows = useFollows();
 	const short = useShortPath();
 	// Fetched ahead so a poster's button opens the player within the tap itself.
@@ -191,11 +196,20 @@ export function LibraryScreen() {
 							</Empty>
 						)
 					) : (
-						<div className={MEDIA_GRID}>
-							{titles.map((t) => (
-								<MediaCard key={t.id} t={t} followed={followed.has(t.id)} play={play.data?.targets[t.id]} showNew hideKind={type === "show" || type === "anime"} />
-							))}
-						</div>
+						<>
+							<div className={MEDIA_GRID}>
+								{titles.slice(0, visibleCount).map((t) => (
+									<MediaCard key={t.id} t={t} followed={followed.has(t.id)} play={play.data?.targets[t.id]} showNew hideKind={type === "show" || type === "anime"} />
+								))}
+							</div>
+							{titles.length > visibleCount && (
+								<div className="mt-6 flex justify-center">
+									<Button type="button" variant="outline" onClick={() => setVisibleCount((n) => n + SHELF_BATCH)}>
+										{tr("wall.showMore", { count: titles.length - visibleCount })}
+									</Button>
+								</div>
+							)}
+						</>
 					)}
 				</>
 			)}

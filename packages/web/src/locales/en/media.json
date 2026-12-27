@@ -174,6 +174,8 @@
 		"noMatch": "No followed show matches your search",
 		"checked": "Checked",
 		"checkedDetail": "Started: {{grabbed}}. Left to the agent: {{agent}}. Nothing found yet: {{nothing}}.",
+		"checkedErrors_one": "{{count}} check failed.",
+		"checkedErrors_other": "{{count}} checks failed.",
 		"nothingDue": "No episode was due.",
 		"notChecked": "Not checked",
 		"refreshFailed_one": "{{count}} episode list could not be refreshed from TMDB; its known episodes were checked.",
@@ -227,7 +229,8 @@
 		"titleOnly": "Only {{title}}",
 		"showAll": "Show all downloads",
 		"free": "{{size}} free on downloads",
-		"freeDownloader": "{{size}} free on the downloader"
+		"freeDownloader": "{{size}} free on the downloader",
+		"loadMore": "Load more"
 	},
 	"search": {
 		"sortBest": "Best match",

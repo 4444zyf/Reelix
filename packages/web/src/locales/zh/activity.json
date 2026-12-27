@@ -203,6 +203,7 @@
 		"clearFilters": "清除筛选",
 		"noMatch": "没有符合筛选的条目",
 		"listLabel": "收件箱条目",
+		"loadMore": "加载更多",
 		"back": "返回收件箱",
 		"kinds": {
 			"question": "问题",

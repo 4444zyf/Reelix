@@ -239,7 +239,7 @@ ${LANGS.filter((l) => l !== lang).map((l) => `<link rel="alternate" hreflang="${
 			["npm install"],
 			["npm run web:build", t.start.comments.build],
 			["export REELIX_DATA=$PWD/.dev-data"],
-			["bin/reelix config set models.roles.chat provider/model-id"],
+			["bin/reelix config set models.roles.chat '[\"provider/model-id\"]'"],
 			["bin/reelix serve", t.start.comments.serve],
 		],
 		t,

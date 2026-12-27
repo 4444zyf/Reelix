@@ -74,18 +74,21 @@ const shortError = (app: Reelix, text: string) => outsideLine(scrubbed(app, text
 
 /** Reuse handles for the same download and keep plugin marks until the next hook decision. */
 function saveHandle(app: Reelix, payload: IndexedHandlePayload): string {
-	const existing = app.db.prepare(`
-		SELECT id, payload_json FROM handles
-		WHERE json_extract(payload_json, '$.provider') = ? AND json_extract(payload_json, '$.ref') = ?
-		LIMIT 1
-	`).get(payload.provider, payload.ref) as { id: string; payload_json: string } | undefined;
+	const existing = app.db
+		.prepare("SELECT id, payload_json FROM handles WHERE provider = ? AND ref = ? LIMIT 1")
+		.get(payload.provider, payload.ref) as { id: string; payload_json: string } | undefined;
+	const now = nowIso();
 	if (existing) {
 		const old = json(existing.payload_json, {} as HandlePayload);
-		app.db.prepare("UPDATE handles SET payload_json = ? WHERE id = ?").run(JSON.stringify({ ...payload, hidden: old.hidden, notes: old.notes }), existing.id);
+		app.db
+			.prepare("UPDATE handles SET payload_json = ?, last_used_at = ? WHERE id = ?")
+			.run(JSON.stringify({ ...payload, hidden: old.hidden, notes: old.notes }), now, existing.id);
 		return existing.id;
 	}
 	const id = "r" + newId().slice(0, 5);
-	app.db.prepare("INSERT INTO handles (id, payload_json, created_at) VALUES (?, ?, ?)").run(id, JSON.stringify(payload), nowIso());
+	app.db
+		.prepare("INSERT INTO handles (id, payload_json, provider, ref, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?)")
+		.run(id, JSON.stringify(payload), payload.provider, payload.ref, now, now);
 	return id;
 }
 

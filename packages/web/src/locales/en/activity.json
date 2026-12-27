@@ -205,6 +205,7 @@
 		"clearFilters": "Clear filters",
 		"noMatch": "Nothing matches these filters",
 		"listLabel": "Inbox items",
+		"loadMore": "Load more",
 		"back": "Back to the inbox",
 		"kinds": {
 			"question": "Questions",

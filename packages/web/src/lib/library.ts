@@ -50,14 +50,26 @@ export async function restoreByIds(ids: number[]): Promise<RestoreOutcome[]> {
 	return out;
 }
 
-/** Read all restorable removed entries across pages (availability filtered server-side before pagination), capped at 2,000 rows. */
+/** Read all restorable removed entries across pages using cursor pagination (availability filtered server-side), capped at 2,000 rows. */
 export async function fetchAllRestorableRemoved(input: { title_id?: string } = {}): Promise<RemovedEntry[]> {
 	const out: RemovedEntry[] = [];
+	const seen = new Set<number>();
 	const PAGE = 200;
-	for (let offset = 0; offset < 2000; offset += PAGE) {
-		const page = await endpoints.removed({ ...input, only_restorable: true, limit: PAGE, offset });
-		out.push(...page);
-		if (page.length < PAGE) break;
+	let cursor: { before_removed_at: string; before_id: number } | undefined;
+	while (out.length < 2000) {
+		const page = await endpoints.removed({ ...input, only_restorable: true, limit: PAGE, ...(cursor ?? {}) });
+		let added = 0;
+		for (const row of page) {
+			if (seen.has(row.id)) continue;
+			seen.add(row.id);
+			out.push(row);
+			added++;
+			if (out.length >= 2000) break;
+		}
+		if (page.length < PAGE || added === 0) break;
+		const last = page.at(-1);
+		if (!last) break;
+		cursor = { before_removed_at: last.removed_at, before_id: last.id };
 	}
 	return out;
 }

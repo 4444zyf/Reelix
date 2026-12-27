@@ -1,5 +1,5 @@
 import { outsideLine } from "@reelix/plugin";
-import { type DueOutcome, FOLLOWS_TO_AGENT, type Follow, type Reelix, adoptApply, errorMessage, followTick, getRegisterScan, getScan, getTitle, nowIso, refreshFollow, registerApply, tr } from "@reelix/core";
+import { type DueOutcome, FOLLOWS_TO_AGENT, type Follow, type Reelix, adoptApply, approvedReviewAnswer, errorMessage, followTick, getRegisterScan, getScan, getTitle, nowIso, refreshFollow, registerApply, tr } from "@reelix/core";
 import type { AgentHost } from "./agent/host.ts";
 import type { JobRunner } from "./jobs.ts";
 
@@ -9,12 +9,18 @@ export function startFollows({ app, host, jobs }: { app: Reelix; host: AgentHost
 	jobs.schedule("follows-refresh", "follow_refresh", "daily 05:00");
 	jobs.register("follow_refresh", async () => {
 		let added = 0;
+		const failures: { follow: string; error: string }[] = [];
 		for (const f of app.db.prepare("SELECT * FROM follows WHERE active = 1").all() as Follow[]) {
 			try {
 				added += await refreshFollow(app, f);
-			} catch {}
+			} catch (e) {
+				const error = errorMessage(e);
+				failures.push({ follow: f.id, error });
+				console.warn(`follow_refresh failed for ${f.id}: ${app.redact(error)}`);
+			}
 		}
-		return { state: "succeeded", summary: `Episode lists refreshed; ${added} new episodes.` };
+		const failureText = failures.length ? ` ${failures.length} failed: ${failures.map((x) => `${x.follow} (${x.error})`).join("; ")}.` : "";
+		return { state: "succeeded", summary: `Episode lists refreshed; ${added} new episodes.${failureText}` };
 	});
 	// Due episodes the code could not take go to the agent, from the schedule and from "Check now" alike.
 	app.events.on("event", (e: { type: string; outcomes?: DueOutcome[] }) => {
@@ -47,8 +53,8 @@ export function startFollows({ app, host, jobs }: { app: Reelix; host: AgentHost
 		const payload = e.item?.payload ?? {};
 		const flow = payload.adoptScan ? { key: "adopt", scan: payload.adoptScan as string } : payload.registerScan ? { key: "register", scan: payload.registerScan as string } : undefined;
 		if (!flow) return;
-		// Options are in the owner's language: with two, the first is "approve all confident"; with nothing confident only "review" is offered.
-		if ((e.item.options?.length > 1 && e.item.answer === e.item.options[0]) || /approve/i.test(e.item.answer ?? "")) {
+		// Only an explicit structured approval applies confident rows; everything else opens review in chat.
+		if (approvedReviewAnswer(e.item)) {
 			const confident = (rows: { n: number; confident: boolean; status: string }[]) => rows.filter((r) => r.confident && r.status === "pending").map((r) => r.n);
 			if (flow.key === "adopt") void adoptApply(app, flow.scan, confident(getScan(app, flow.scan).rows)).catch((err) => console.error("adopt", errorMessage(err)));
 			else {

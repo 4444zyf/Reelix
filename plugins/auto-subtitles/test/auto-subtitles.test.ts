@@ -81,3 +81,105 @@ test("it waits for a subtitle source, and starts when one appears", async () => 
 		w.app.close();
 	}
 });
+
+test("a new episode filed while a scan is running marks the key dirty and triggers a rescan", async () => {
+	const w = tempApp();
+	const prompts: string[] = [];
+	let calls = 0;
+	let releaseFirst!: () => void;
+	const firstStarted = new Promise<void>((r) => {
+		releaseFirst = r;
+	});
+	let unblockFirst!: () => void;
+	const firstBlocked = new Promise<void>((r) => {
+		unblockFirst = r;
+	});
+	insertTitle(w.app, { id: "tv:1", kind: "tv", tmdb_id: 1, name: "Show", folder_name: "Show", year: 2024 });
+	w.app.db.prepare("INSERT INTO downloads (hash, title_id, name, episodes_json, state, added_at) VALUES ('h1', 'tv:1', 'Show.S01E01', '[{\"season\":1,\"episode\":1}]', 'filed', 'now')").run();
+	w.app.db.prepare("INSERT INTO downloads (hash, title_id, name, episodes_json, state, added_at) VALUES ('h2', 'tv:1', 'Show.S01E02', '[{\"season\":1,\"episode\":2}]', 'filed', 'now')").run();
+	touch(join(w.downloads, "Show", "Show.S01E01.mkv"), 1000);
+	applyPlan(w.app, autoPlan(w.app, getTitle(w.app, "tv:1")!, join(w.downloads, "Show")).plan);
+
+	const t = await startPlugins(FOLDERS, {
+		app: w.app,
+		agent: async (p) => {
+			calls++;
+			prompts.push(p);
+			if (calls === 1) {
+				releaseFirst();
+				await firstBlocked;
+			}
+			return { state: "done", text: `pass ${calls}` };
+		},
+	});
+	const runs = () => w.app.db.prepare("SELECT id, state, summary FROM job_runs WHERE kind = 'auto-subtitles.find'").all() as { id: string; state: string; summary: string }[];
+	try {
+		w.app.pluginEvents.emit("download.filed", { hash: "h1", titleId: "tv:1", paths: [], via: "download" });
+		await until("the job", () => runs().length === 1);
+		void t.jobs.tick();
+		await firstStarted;
+		assert.equal(calls, 1);
+
+		// File episode 2 while episode 1's agent scan is still running.
+		touch(join(w.downloads, "Show", "Show.S01E02.mkv"), 1000);
+		applyPlan(w.app, autoPlan(w.app, getTitle(w.app, "tv:1")!, join(w.downloads, "Show")).plan);
+		w.app.pluginEvents.emit("download.filed", { hash: "h2", titleId: "tv:1", paths: [], via: "download" });
+		await new Promise((r) => setTimeout(r, 30));
+		assert.equal(runs().length, 1, "dedupes onto the active job");
+
+		unblockFirst();
+		await until("the job to finish both passes", () => runs()[0]!.state === "succeeded");
+		assert.equal(calls, 2, "rescans after the dirty key was set");
+		assert.match(prompts[0]!, /1 video\(s\) lack/);
+		assert.match(prompts[1]!, /2 video\(s\) lack/);
+		assert.equal(runs()[0]!.summary, "pass 2");
+	} finally {
+		await t.close();
+		w.app.close();
+	}
+});
+
+test("the rescan loop is capped and clears dirty state on failure", async () => {
+	const w = tempApp();
+	let calls = 0;
+	let failNext = false;
+	insertTitle(w.app, { id: "movie:2", kind: "movie", tmdb_id: 2, name: "Loop", folder_name: "Loop", year: 2024 });
+	w.app.db.prepare("INSERT INTO downloads (hash, title_id, name, state, added_at) VALUES ('hl', 'movie:2', 'Loop.2024', 'filed', 'now')").run();
+	touch(join(w.downloads, "Loop.2024", "Loop.2024.mkv"), 1000);
+	applyPlan(w.app, autoPlan(w.app, getTitle(w.app, "movie:2")!, join(w.downloads, "Loop.2024")).plan);
+
+	const t = await startPlugins(FOLDERS, {
+		app: w.app,
+		agent: async () => {
+			calls++;
+			if (failNext) {
+				w.app.pluginEvents.emit("download.filed", { hash: "hl", titleId: "movie:2", paths: [], via: "download" });
+				await new Promise((r) => setTimeout(r, 20));
+				return { state: "failed", text: "boom" };
+			}
+			// Re-fire on every pass to verify the cap stops an infinite loop.
+			w.app.pluginEvents.emit("download.filed", { hash: "hl", titleId: "movie:2", paths: [], via: "download" });
+			await new Promise((r) => setTimeout(r, 20));
+			return { state: "done", text: `ok ${calls}` };
+		},
+	});
+	const runs = () => w.app.db.prepare("SELECT id, state, summary FROM job_runs WHERE kind = 'auto-subtitles.find' ORDER BY rowid").all() as { id: string; state: string; summary: string }[];
+	try {
+		w.app.pluginEvents.emit("download.filed", { hash: "hl", titleId: "movie:2", paths: [], via: "download" });
+		await until("the capped job", () => runs().length === 1);
+		await t.jobs.tick();
+		await until("the capped job to stop", () => runs()[0]!.state === "succeeded");
+		assert.equal(calls, 5, "capped at 5 passes");
+
+		calls = 0;
+		failNext = true;
+		w.app.pluginEvents.emit("download.filed", { hash: "hl", titleId: "movie:2", paths: [], via: "download" });
+		await until("the failed job", () => runs().length === 2);
+		await t.jobs.tick();
+		await until("the failed job to exit", () => runs()[1]!.state === "failed");
+		assert.equal(calls, 1, "does not rescan when the agent fails and clears dirty state");
+	} finally {
+		await t.close();
+		w.app.close();
+	}
+});

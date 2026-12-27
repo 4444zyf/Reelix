@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { startPlugins } from "@reelix/plugin-testing";
 import { buildTools } from "@reelix/server/agent/tools.ts";
 import { findChromium } from "../../browser/src/chromium.ts";
 import { parseSize, parseStats } from "../src/stats.ts";
+import { sleep } from "../src/plugin.ts";
 import { totp } from "../src/totp.ts";
 import { FAKE_TORRENT, NEXUS_TITLE, fakeMTeam, fakeNexusPHP } from "./fake-sites.ts";
 
@@ -914,4 +916,19 @@ test("removal succeeds after settings commit and retries failed profile and figu
 	} finally {
 		await t.close();
 	}
+});
+
+test("sleep removes its abort listener when the timer completes normally and resolves immediately on abort", async () => {
+	const ac = new AbortController();
+	for (let i = 0; i < 5; i++) {
+		await sleep(1, ac.signal);
+	}
+	assert.equal(getEventListeners(ac.signal, "abort").length, 0);
+
+	const abortNow = new AbortController();
+	const pending = sleep(60_000, abortNow.signal);
+	assert.equal(getEventListeners(abortNow.signal, "abort").length, 1);
+	abortNow.abort();
+	await pending;
+	assert.equal(getEventListeners(abortNow.signal, "abort").length, 0);
 });

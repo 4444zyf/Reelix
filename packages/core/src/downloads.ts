@@ -115,11 +115,34 @@ function recordDownload(app: Reelix, d: Downloader, hash: string, r: { title?: T
 			 VALUES (?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?)
 			 ON CONFLICT(hash) DO UPDATE SET title_id = COALESCE(excluded.title_id, downloads.title_id), episodes_json = excluded.episodes_json,
 			   reason = COALESCE(excluded.reason, downloads.reason), downloader = excluded.downloader,
+			   progress = CASE WHEN downloads.state IN ('gone','removed') THEN 0 ELSE downloads.progress END,
+			   last_progress_at = CASE WHEN downloads.state IN ('gone','removed') THEN excluded.last_progress_at ELSE downloads.last_progress_at END,
+			   added_at = CASE WHEN downloads.state IN ('gone','removed') THEN excluded.added_at ELSE downloads.added_at END,
+			   completed_at = CASE WHEN downloads.state IN ('gone','removed') THEN NULL ELSE downloads.completed_at END,
+			   filed_at = CASE WHEN downloads.state IN ('gone','removed') THEN NULL ELSE downloads.filed_at END,
+			   content_path = CASE WHEN downloads.state IN ('gone','removed') THEN NULL ELSE downloads.content_path END,
+			   save_path = CASE WHEN downloads.state IN ('gone','removed') THEN NULL ELSE downloads.save_path END,
+			   note = CASE WHEN downloads.state IN ('gone','removed') THEN NULL ELSE downloads.note END,
 			   state = CASE WHEN downloads.state IN ('gone','removed') THEN 'downloading' ELSE downloads.state END`,
 		)
 		.run(hash, r.title?.id ?? null, r.name, JSON.stringify(r.episodes), JSON.stringify({ ...r.payload, ref: undefined, magnet: undefined, key: undefined, adopted: r.adopted }) /* the handle key may be the Jackett link, which carries the API key */, r.reason ?? null, r.size ?? null, nowIso(), nowIso(), d.id);
 	app.emit({ type: "download", hash, state: "downloading" });
 }
+
+type AddIntent = {
+	hash: string;
+	phase: "prepared" | "added" | "selected" | "started" | "recorded";
+	downloader: string;
+	title_id: string | null;
+	name: string;
+	episodes: { season: number; episode: number }[];
+	handle: string | null;
+	reason: string | null;
+	size: number | null;
+	skip_files: number[];
+	only_files: number[];
+	adopted: boolean;
+};
 
 /**
  * Add a chosen release to the active downloader (§5.3, docs/plugins.md §7.5). Fetches the .torrent itself
@@ -148,12 +171,27 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	const hash = fetched.hash.toLowerCase();
 	// A torrent the tracker strategy holds is never media (docs/tracker-strategy.md §3).
 	assertNotStrategy(app, { hash });
-	kvSet(app.db, `req:${requestId}`, hash); // lets reconcile find it after a crash
+	const size = payload.size ?? fetched.files?.reduce((a, f) => a + f.size, 0);
+	const intent: AddIntent = {
+		hash,
+		phase: "prepared",
+		downloader: d.id,
+		title_id: title?.id ?? null,
+		name: fetched.name ?? payload.title,
+		episodes: input.episodes ?? [],
+		handle: input.handle ?? null,
+		reason: input.reason ?? null,
+		size: size ?? null,
+		skip_files: input.skip_files ?? [],
+		only_files: input.only_files ?? [],
+		adopted: false,
+	};
+	const saveIntent = () => kvSet(app.db, `req:${requestId}`, JSON.stringify(intent));
+	saveIntent(); // lets reconcile find and finish it after a crash
 
 	if (fetched.files && looksRarPacked(fetched.files) && !input.allow_rar) {
 		throw new ReelixError("rar_packed", "This release is RAR-packed: it cannot be hard-linked and unpacking doubles the space. Choose another release, or pass allow_rar if the owner agreed.");
 	}
-	const size = payload.size ?? fetched.files?.reduce((a, f) => a + f.size, 0);
 	const free = freeSpace(app) ?? (await d.call("freeSpace", []).catch(() => undefined));
 	if (size && free !== undefined && size > free * 0.98) throw new ReelixError("no_space", `Not enough free space: the release is ${humanBytes(size)} and ${humanBytes(free)} is free.`);
 	if (size && free !== undefined && size > free * 0.8) warnings.push(`After this download only ${humanBytes(free - size)} will be free.`);
@@ -179,6 +217,9 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	signal?.throwIfAborted();
 	await inTime();
 	const added = await addTransfer(d, fetched.torrent ? { torrent: fetched.torrent } : { magnet: fetched.magnet! }, { paused: true, mark: MARK, folder }, signal);
+	intent.phase = "added";
+	intent.adopted = !!added.duplicate;
+	saveIntent();
 	if (added.duplicate) {
 		// The downloader already had it and ignored the options: adopt it instead of adding a duplicate. Where it is stays
 		// as it is; moving it is the owner's call, so the warning names both places. One the strategy marked or saved is not adopted.
@@ -188,7 +229,11 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 		await d.call("addMark", [[hash], MARK]);
 		const existing = await d.call("get", [hash]);
 		const name = existing?.name ?? fetched.name ?? payload.title;
+		intent.name = name;
+		intent.adopted = true;
 		record(name, true);
+		intent.phase = "recorded";
+		saveIntent();
 		const where = existing && outsideDownloads(app, d, ourPath(app, d.id, existing.folder));
 		return { hash, name, adopted: true, started: !!existing && existing.state !== "stopped", files: fetched.files?.length ?? 0, size: existing?.size, skipped_files: 0, warnings: [...warnings, `${d.label} already had this torrent; adopted it.`, ...(where ? [tr(app, "folder.adopted", { where, downloader: d.label })] : [])] };
 	}
@@ -243,11 +288,18 @@ export async function addDownload(app: Reelix, input: AddInput, call: { actor: s
 	// A magnet ran for its file list and may have data; a .torrent added paused has none, and files already in its folder are not its own.
 	await inTime({ deleteFiles: !fetched.torrent });
 	if (skipped.length) await d.call("setWanted", [hash, skipped, false]);
+	intent.phase = "selected";
+	saveIntent();
 	signal?.throwIfAborted();
 	await d.call("start", [[hash]]);
+	intent.phase = "started";
+	saveIntent();
 	const t = await d.call("get", [hash]);
 	const name = t?.name ?? fetched.name ?? payload.title;
+	intent.name = name;
 	record(name, false);
+	intent.phase = "recorded";
+	saveIntent();
 	return { hash, name, adopted: false, started: true, files: files?.length ?? 0, size, skipped_files: skipped.length, warnings };
 }
 
@@ -277,13 +329,80 @@ export async function resumeAdd(app: Reelix, d: Downloader, t: Transfer, input: 
 	return true;
 }
 
+export function requestIntentHash(raw: string | undefined): string | undefined {
+	if (!raw) return undefined;
+	if (!raw.trimStart().startsWith("{")) return raw;
+	const parsed = json<Partial<AddIntent> | undefined>(raw, undefined);
+	return typeof parsed?.hash === "string" && parsed.hash ? parsed.hash : undefined;
+}
+
 export async function reconcileAdd(app: Reelix, requestId: string): Promise<{ status: "succeeded" | "failed"; output?: unknown } | undefined> {
-	const hash = kvGet(app.db, `req:${requestId}`);
-	if (!hash) return undefined;
-	const d = downloader(app);
+	const raw = kvGet(app.db, `req:${requestId}`);
+	if (!raw) return undefined;
+	let intent: AddIntent | undefined;
+	let hash: string;
+	if (raw.trimStart().startsWith("{")) {
+		const parsed = json<Partial<AddIntent> | undefined>(raw, undefined);
+		if (!parsed?.hash) return undefined;
+		intent = {
+			hash: parsed.hash,
+			phase: parsed.phase ?? "prepared",
+			downloader: parsed.downloader ?? "",
+			title_id: parsed.title_id ?? null,
+			name: parsed.name ?? parsed.hash,
+			episodes: parsed.episodes ?? [],
+			handle: parsed.handle ?? null,
+			reason: parsed.reason ?? null,
+			size: parsed.size ?? null,
+			skip_files: parsed.skip_files ?? [],
+			only_files: parsed.only_files ?? [],
+			adopted: !!parsed.adopted,
+		};
+		hash = intent.hash;
+	} else {
+		hash = raw;
+	}
+	const d = intent?.downloader ? downloaderOf(app, { hash, downloader: intent.downloader }) : downloader(app);
 	const t = await d.call("get", [hash]);
 	// An add cut off before its placement check: a transfer outside the download folder is not a success (#24).
 	if (!t || outsideDownloads(app, d, ourPath(app, d.id, t.folder))) return { status: "failed" };
+	if (intent && (!getDownload(app, hash) || intent.phase !== "recorded")) {
+		if (!intent.adopted && intent.phase !== "selected" && intent.phase !== "started" && t.hasMetadata && (intent.skip_files.length || intent.only_files.length)) {
+			const files = await d.call("files", [hash]);
+			const skipped = intent.only_files.length
+				? [...Array(files.length).keys()].filter((i) => !intent!.only_files.includes(i))
+				: intent.skip_files;
+			if (skipped.length) await d.call("setWanted", [hash, skipped, false]);
+			intent.phase = "selected";
+			kvSet(app.db, `req:${requestId}`, JSON.stringify(intent));
+		}
+		if (!intent.adopted && t.state === "stopped" && t.marks.includes(MARK)) {
+			await d.call("start", [[hash]]);
+			intent.phase = "started";
+			kvSet(app.db, `req:${requestId}`, JSON.stringify(intent));
+		}
+		let payload: HandlePayload = { title: t.name || intent.name, parsed: { confident: false } };
+		if (intent.handle) {
+			try {
+				payload = getHandle(app, intent.handle);
+			} catch {
+				/* handle may be gone; keep minimal payload */
+			}
+		}
+		const title = intent.title_id ? getTitle(app, intent.title_id) : undefined;
+		recordDownload(app, d, hash, {
+			title,
+			name: t.name || intent.name,
+			episodes: intent.episodes,
+			payload,
+			reason: intent.reason ?? undefined,
+			size: intent.size ?? t.size ?? undefined,
+			adopted: intent.adopted,
+		});
+		intent.name = t.name || intent.name;
+		intent.phase = "recorded";
+		kvSet(app.db, `req:${requestId}`, JSON.stringify(intent));
+	}
 	return { status: "succeeded", output: { hash, name: t.name, reconciled: true } };
 }
 
@@ -291,13 +410,29 @@ export async function reconcileAdd(app: Reelix, requestId: string): Promise<{ st
 
 export type DownloadView = DownloadRow & { live?: Transfer; title_name?: string };
 
-export async function listDownloads(app: Reelix, opts: { all?: boolean; hash?: string; title_id?: string } = {}): Promise<DownloadView[]> {
-	const recent = opts.all ? "1" : "(state NOT IN ('removed','gone') OR added_at > datetime('now','-3 days'))";
-	const rows = (opts.hash
-		? app.db.prepare("SELECT * FROM downloads WHERE hash = ?").all(opts.hash.toLowerCase())
-		: opts.title_id
-			? app.db.prepare(`SELECT * FROM downloads WHERE title_id = ? AND ${recent} ORDER BY added_at DESC LIMIT 200`).all(opts.title_id)
-			: app.db.prepare(`SELECT * FROM downloads WHERE ${recent} ORDER BY added_at DESC LIMIT 200`).all()) as DownloadRow[];
+const ACTIVE_STATES = "state IN ('added','downloading','stalled','needs_agent','complete')";
+
+export async function listDownloads(
+	app: Reelix,
+	opts: { all?: boolean; active_only?: boolean; hash?: string; title_id?: string; limit?: number; offset?: number } = {},
+): Promise<DownloadView[]> {
+	const offset = Math.max(0, opts.offset ?? 0);
+	let rows: DownloadRow[];
+	if (opts.hash) {
+		rows = app.db.prepare("SELECT * FROM downloads WHERE hash = ?").all(opts.hash.toLowerCase()) as DownloadRow[];
+	} else if (opts.active_only) {
+		const limit = Math.min(500, Math.max(1, opts.limit ?? 500));
+		rows = (opts.title_id
+			? app.db.prepare(`SELECT * FROM downloads WHERE title_id = ? AND ${ACTIVE_STATES} ORDER BY added_at DESC LIMIT ? OFFSET ?`).all(opts.title_id, limit, offset)
+			: app.db.prepare(`SELECT * FROM downloads WHERE ${ACTIVE_STATES} ORDER BY added_at DESC LIMIT ? OFFSET ?`).all(limit, offset)) as DownloadRow[];
+	} else {
+		const limit = Math.min(500, Math.max(1, opts.limit ?? 200));
+		const recent = opts.all ? "1" : "(state NOT IN ('removed','gone') OR added_at > datetime('now','-3 days'))";
+		const order = `ORDER BY CASE WHEN ${ACTIVE_STATES} THEN 0 ELSE 1 END, added_at DESC LIMIT ? OFFSET ?`;
+		rows = (opts.title_id
+			? app.db.prepare(`SELECT * FROM downloads WHERE title_id = ? AND ${recent} ${order}`).all(opts.title_id, limit, offset)
+			: app.db.prepare(`SELECT * FROM downloads WHERE ${recent} ${order}`).all(limit, offset)) as DownloadRow[];
+	}
 	let live: Transfer[] = [];
 	const d = activeDownloader(app);
 	try {
@@ -365,37 +500,81 @@ export async function watchTick(app: Reelix, state: WatchState): Promise<WatchEv
 	}
 	const events: WatchEvent[] = [];
 	const stalledAfterMs = app.config.limits.stalled_after_h * 3600_000;
+	const setStateIf = app.db.prepare("UPDATE downloads SET state = ?, note = COALESCE(?, note) WHERE hash = ? AND state = ?");
+	const progressIf = app.db.prepare(
+		"UPDATE downloads SET progress = ?, last_progress_at = ?, state = CASE WHEN state = 'stalled' THEN 'downloading' ELSE state END WHERE hash = ? AND state = ?",
+	);
+	const completeIf = app.db.prepare(
+		"UPDATE downloads SET state = 'complete', progress = 1, content_path = ?, save_path = ?, completed_at = ? WHERE hash = ? AND state = ?",
+	);
+	const resetGrabbed = app.db.prepare(
+		"UPDATE follow_episodes SET state = 'wanted', download_hash = NULL, next_check_at = ? WHERE state = 'grabbed' AND download_hash = ?",
+	);
 	for (const r of ours) {
 		const t = state.known.get(r.hash);
+		let expectedState = r.state;
 		if (!t) {
 			if (gone.has(r.hash)) {
-				setDownloadState(app, r.hash, "gone", `removed from ${d.label} outside Reelix`);
-				events.push({ kind: "removed_outside", hash: r.hash, filed: !!r.filed_at });
+				const res = setStateIf.run("gone", `removed from ${d.label} outside Reelix`, r.hash, expectedState);
+				if (Number(res.changes) === 1) {
+					const reset = resetGrabbed.run(nowIso(), r.hash);
+					if (Number(reset.changes) > 0) app.emit({ type: "follows" });
+					app.emit({ type: "download", hash: r.hash, state: "gone" });
+					events.push({ kind: "removed_outside", hash: r.hash, filed: !!r.filed_at });
+				}
 			}
 			continue;
 		}
+		let effectiveState = r.state;
+		let progressed = false;
 		if (t.progress > r.progress + 0.0001) {
-			app.db.prepare("UPDATE downloads SET progress = ?, last_progress_at = ? WHERE hash = ?").run(t.progress, nowIso(), r.hash);
-			if (r.state === "stalled") setDownloadState(app, r.hash, "downloading");
-			app.emit({ type: "download", hash: r.hash, state: r.state, progress: t.progress });
+			const res = progressIf.run(t.progress, nowIso(), r.hash, expectedState);
+			if (Number(res.changes) !== 1) continue;
+			progressed = true;
+			if (r.state === "stalled") {
+				effectiveState = "downloading";
+				expectedState = "downloading";
+			}
+			app.emit({ type: "download", hash: r.hash, state: effectiveState, progress: t.progress });
 		}
-		if (r.state !== "complete" && t.done) {
+		if (effectiveState !== "complete" && t.done) {
 			const contentPath = t.contentPath ? ourPath(app, d.id, t.contentPath) : null;
 			const savePath = t.folder ? ourPath(app, d.id, t.folder) : null;
-			app.db.prepare("UPDATE downloads SET state = 'complete', progress = 1, content_path = ?, save_path = ?, completed_at = ? WHERE hash = ?").run(contentPath, savePath, nowIso(), r.hash);
-			app.emit({ type: "download", hash: r.hash, state: "complete", progress: 1 });
-			events.push({ kind: "completed", hash: r.hash });
+			const res = completeIf.run(contentPath, savePath, nowIso(), r.hash, expectedState);
+			if (Number(res.changes) === 1) {
+				app.emit({ type: "download", hash: r.hash, state: "complete", progress: 1 });
+				events.push({ kind: "completed", hash: r.hash });
+			}
 			continue;
 		}
-		if (r.state === "downloading" && !t.done && t.state !== "stopped") {
+		if (!progressed && effectiveState === "downloading" && !t.done && t.state !== "stopped") {
 			const last = Date.parse(r.last_progress_at ?? r.added_at);
 			if (Date.now() - last > stalledAfterMs) {
-				setDownloadState(app, r.hash, "stalled", `no progress for ${app.config.limits.stalled_after_h}h`);
-				events.push({ kind: "stalled", hash: r.hash, hours: Math.round((Date.now() - last) / 3600_000) });
+				const res = setStateIf.run("stalled", `no progress for ${app.config.limits.stalled_after_h}h`, r.hash, expectedState);
+				if (Number(res.changes) === 1) {
+					app.emit({ type: "download", hash: r.hash, state: "stalled" });
+					events.push({ kind: "stalled", hash: r.hash, hours: Math.round((Date.now() - last) / 3600_000) });
+				}
 			}
 		}
 	}
 	return events;
+}
+
+export function unfiledCompleteDownloads(app: Reelix): string[] {
+	const rows = app.db
+		.prepare(
+			`SELECT d.hash FROM downloads d
+			 WHERE d.state = 'complete'
+			   AND NOT EXISTS (
+			     SELECT 1 FROM job_runs j
+			     WHERE j.kind = 'file_download'
+			       AND j.state IN ('queued','running','parked')
+			       AND json_extract(j.payload_json, '$.dedupe') = 'file:' || d.hash
+			   )`,
+		)
+		.all() as { hash: string }[];
+	return rows.map((r) => r.hash);
 }
 
 // ------------------------------------------------------------------ filing a finished download
@@ -411,27 +590,32 @@ export async function currentContentPath(app: Reelix, row: DownloadRow): Promise
 }
 
 /**
- * File a completed download by code when it is routine; otherwise mark it for the agent (§5.4).
+ * Build a filing plan for a download without mutating the database or filesystem.
  */
-export async function fileDownload(app: Reelix, hash: string, opts: { apply?: boolean } = {}): Promise<FileOutcome> {
+export async function planDownload(
+	app: Reelix,
+	hash: string,
+	opts: { version?: string; seasonHint?: number } = {},
+): Promise<{ hash: string; title?: Title; contentPath?: string; plan: Plan; problems: string[] }> {
 	const d = getDownload(app, hash);
 	if (!d) throw new ReelixError("unknown_download", `Reelix does not track download ${hash}.`);
-	if (!d.title_id) return { hash, filed: false, plan: { items: [] }, problems: ["The download has no title recorded; identify it first."] };
+	if (!d.title_id) return { hash, plan: { items: [] }, problems: ["The download has no title recorded; identify it first."] };
 	const title = requireTitle(app, d.title_id);
 	const contentPath = (await currentContentPath(app, d).catch(() => undefined)) ?? d.content_path ?? undefined;
-	if (!contentPath) return { hash, filed: false, plan: { items: [] }, problems: ["The downloader does not report where the files are."] };
-	if (contentPath !== d.content_path) app.db.prepare("UPDATE downloads SET content_path = ? WHERE hash = ?").run(contentPath, hash);
+	if (!contentPath) return { hash, title, plan: { items: [] }, problems: ["The downloader does not report where the files are."] };
 	// Files outside the download folder are never filed (§5.4): say so once, with both places, before planning (#24).
 	const active = activeDownloader(app);
 	const outside = outsideDownloads(app, active && (!d.downloader || d.downloader === active.id) ? active : undefined, contentPath);
-	if (outside) {
-		const problems = [tr(app, "folder.filing", { where: outside })];
-		setDownloadState(app, hash, "needs_agent", problems[0]!);
-		return { hash, filed: false, plan: { items: [] }, problems };
-	}
+	if (outside) return { hash, title, contentPath, plan: { items: [] }, problems: [tr(app, "folder.filing", { where: outside })] };
 	const wanted = json<{ season: number; episode: number }[]>(d.episodes_json, []);
 	const release = json<HandlePayload>(d.release_json, { title: d.name, parsed: { confident: false } });
-	const { plan, problems } = await plannedByReelix(app, title, contentPath, { wanted, hash, seasonHint: release.parsed?.season ?? (wanted[0]?.season), version: title.kind === "movie" ? release.parsed?.resolution : undefined, resolveAbsolute: title.media_class === "anime" ? (n, hint) => resolveAbsolute(app, title, n, hint) : undefined });
+	const { plan, problems } = await plannedByReelix(app, title, contentPath, {
+		wanted,
+		hash,
+		seasonHint: opts.seasonHint ?? release.parsed?.season ?? wanted[0]?.season,
+		version: opts.version ?? (title.kind === "movie" ? release.parsed?.resolution : undefined),
+		resolveAbsolute: title.media_class === "anime" ? (n, hint) => resolveAbsolute(app, title, n, hint) : undefined,
+	});
 
 	// Cheap content check: running time against TMDB's.
 	for (const item of plan.items.filter((i) => i.kind === "video")) {
@@ -443,20 +627,39 @@ export async function fileDownload(app: Reelix, hash: string, opts: { apply?: bo
 			/* no ffprobe: skip the check */
 		}
 	}
-	if (problems.length || opts.apply === false) {
-		if (problems.length) setDownloadState(app, hash, "needs_agent", problems.join("; "));
-		return { hash, filed: false, plan, problems };
+	return { hash, title, contentPath, plan, problems };
+}
+
+/**
+ * File a completed download by code when it is routine; otherwise mark it for the agent (§5.4).
+ */
+export async function fileDownload(app: Reelix, hash: string, opts: { apply?: boolean } = {}): Promise<FileOutcome> {
+	const planned = await planDownload(app, hash);
+	if (opts.apply === false) return { hash, filed: false, plan: planned.plan, problems: planned.problems };
+	const d = getDownload(app, hash);
+	if (!d || d.state === "removed" || d.state === "filed") {
+		return { hash, filed: d?.state === "filed", plan: { items: [] }, problems: d ? [] : ["Download not found."] };
 	}
-	const results = applyPlan(app, plan);
+	if (planned.contentPath && planned.contentPath !== d.content_path) {
+		app.db.prepare("UPDATE downloads SET content_path = ? WHERE hash = ? AND state NOT IN ('removed','filed')").run(planned.contentPath, d.hash);
+	}
+	if (!planned.title || !planned.contentPath) {
+		return { hash, filed: false, plan: planned.plan, problems: planned.problems };
+	}
+	if (planned.problems.length) {
+		setDownloadState(app, d.hash, "needs_agent", planned.problems.join("; "));
+		return { hash, filed: false, plan: planned.plan, problems: planned.problems };
+	}
+	const results = applyPlan(app, planned.plan);
 	const bad = results.filter((r) => r.status === "failed" || r.status === "conflict");
 	if (bad.length) {
 		// One line per distinct reason: twelve files refused for the same reason are one problem.
 		const problems = [...new Set(bad.map((b) => b.error ?? b.status))];
-		setDownloadState(app, hash, "needs_agent", problems.join("; "));
-		return { hash, filed: false, plan, results, problems };
+		setDownloadState(app, d.hash, "needs_agent", problems.join("; "));
+		return { hash, filed: false, plan: planned.plan, results, problems };
 	}
-	await markFiled(app, hash, title.id, plan, "download");
-	return { hash, filed: true, plan, results, problems: [] };
+	await markFiled(app, d.hash, planned.title.id, planned.plan, "download");
+	return { hash, filed: true, plan: planned.plan, results, problems: [] };
 }
 
 export async function markFiled(app: Reelix, hash: string, titleId: string | undefined, plan: Plan, via: "download" | "adopt"): Promise<void> {

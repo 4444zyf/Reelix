@@ -186,8 +186,15 @@ export function FollowingScreen() {
 		try {
 			const { due, refresh_errors } = (await runOp<CheckResult>("follow.check", { refresh: true })).output;
 			const n = (r: Outcome["result"]) => due.filter((o) => o.result === r).length;
-			const said = due.length ? t("following.checkedDetail", { grabbed: n("grabbed"), agent: n("needs_agent"), nothing: n("nothing") + n("error") }) : t("following.nothingDue");
-			toast({ title: t("following.checked"), description: refresh_errors.length ? `${said} ${t("following.refreshFailed", { count: refresh_errors.length })}` : said, variant: refresh_errors.length ? "destructive" : undefined });
+			const errors = n("error");
+			const said = due.length
+				? t("following.checkedDetail", { grabbed: n("grabbed"), agent: n("needs_agent"), nothing: n("nothing") }) + (errors ? ` ${t("following.checkedErrors", { count: errors })}` : "")
+				: t("following.nothingDue");
+			toast({
+				title: t("following.checked"),
+				description: refresh_errors.length ? `${said} ${t("following.refreshFailed", { count: refresh_errors.length })}` : said,
+				variant: errors || refresh_errors.length ? "destructive" : undefined,
+			});
 			await qc.invalidateQueries({ queryKey: ["follows"] });
 		} catch (e) {
 			toast({ title: t("following.notChecked"), description: e instanceof Error ? e.message : String(e), variant: "destructive" });

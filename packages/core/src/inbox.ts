@@ -121,9 +121,70 @@ function sourceName(app: Reelix, source: string | null): string | null {
 	return kind === "plugin" ? id : source;
 }
 
-export function listInbox(app: Reelix, opts: { status?: string; limit?: number } = {}): (InboxItem & { source_name: string | null })[] {
-	const rows = opts.status === "all" ? app.db.prepare("SELECT * FROM inbox ORDER BY created_at DESC LIMIT ?").all(opts.limit ?? 100) : app.db.prepare("SELECT * FROM inbox WHERE status = ? ORDER BY created_at DESC LIMIT ?").all(opts.status ?? "open", opts.limit ?? 100);
-	return rows.map((r: any) => ({ ...rowToItem(r), source_name: sourceName(app, r.source) }));
+function clampInboxLimit(limit: number | undefined): number {
+	if (limit === undefined || !Number.isFinite(limit)) return 100;
+	return Math.max(1, Math.min(200, Math.floor(limit)));
+}
+
+function parseInboxCursor(before: string): { createdAt: string; id: string } {
+	const sep = before.indexOf("|");
+	if (sep <= 0 || sep === before.length - 1) {
+		throw new ReelixError("invalid_input", `Invalid inbox cursor "${before}".`);
+	}
+	const createdAt = before.slice(0, sep);
+	const id = before.slice(sep + 1);
+	if (!createdAt || !id || id.includes("|")) {
+		throw new ReelixError("invalid_input", `Invalid inbox cursor "${before}".`);
+	}
+	return { createdAt, id };
+}
+
+function queryInboxRows(app: Reelix, status: string, before: string | undefined, limit: number): any[] {
+	const where: string[] = [];
+	const args: (string | number)[] = [];
+	if (status !== "all") {
+		where.push("status = ?");
+		args.push(status);
+	}
+	if (before !== undefined) {
+		const cursor = parseInboxCursor(before);
+		where.push("(created_at < ? OR (created_at = ? AND id < ?))");
+		args.push(cursor.createdAt, cursor.createdAt, cursor.id);
+	}
+	const sql = `SELECT * FROM inbox${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, id DESC LIMIT ?`;
+	args.push(limit);
+	return app.db.prepare(sql).all(...args);
+}
+
+export function listInbox(app: Reelix, opts: { status?: string; before?: string; limit?: number } = {}): (InboxItem & { source_name: string | null })[] {
+	const status = opts.status ?? "open";
+	const limit = clampInboxLimit(opts.limit);
+	return queryInboxRows(app, status, opts.before, limit).map((r: any) => ({ ...rowToItem(r), source_name: sourceName(app, r.source) }));
+}
+
+export function listInboxPage(app: Reelix, opts: { status?: string; before?: string; limit?: number } = {}): { items: (InboxItem & { source_name: string | null })[]; next_before: string | null } {
+	const status = opts.status ?? "open";
+	const limit = clampInboxLimit(opts.limit);
+	const rows = queryInboxRows(app, status, opts.before, limit + 1);
+	const hasMore = rows.length > limit;
+	const page = hasMore ? rows.slice(0, limit) : rows;
+	const items = page.map((r: any) => ({ ...rowToItem(r), source_name: sourceName(app, r.source) }));
+	const last = hasMore ? items[items.length - 1] : undefined;
+	return { items, next_before: last ? `${last.created_at}|${last.id}` : null };
+}
+
+export function openInboxIds(app: Reelix): string[] {
+	return (app.db.prepare("SELECT id FROM inbox WHERE status = 'open' ORDER BY created_at DESC, id DESC").all() as { id: string }[]).map((r) => r.id);
+}
+
+/** Whether an answered review Inbox item carries an explicit structured approval. */
+export function approvedReviewAnswer(item: InboxItem): boolean {
+	if (typeof item.answer !== "string" || !item.answer) return false;
+	const optionActions = item.payload?.optionActions;
+	if (optionActions && typeof optionActions === "object" && !Array.isArray(optionActions) && Object.hasOwn(optionActions, item.answer)) {
+		return (optionActions as Record<string, unknown>)[item.answer] === "approve";
+	}
+	return Array.isArray(item.options) && item.options.length > 1 && item.answer === item.options[0];
 }
 
 /** The owner, directly or on their paired chat channel. */
@@ -246,9 +307,13 @@ defineOperation({
 	name: "inbox.list",
 	summary: "Things waiting for the owner (questions, plans, verification, notices)",
 	effect: "read",
-	input: Type.Object({ status: Type.Optional(Type.String({ description: "open (default) | answered | dismissed | all" })) }),
+	input: Type.Object({
+		status: Type.Optional(Type.String({ description: "open (default) | answered | dismissed | all" })),
+		before: Type.Optional(Type.String({ description: "Pagination cursor from a previous page (<created_at>|<id>)" })),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Max items to return (default 100, max 200)" })),
+	}),
 	async run(ctx, i) {
-		return listInbox(ctx.app, { status: i.status });
+		return listInbox(ctx.app, { status: i.status, before: i.before, limit: i.limit });
 	},
 	toText: (o: InboxItem[]) => o.map((x) => `${x.id} | ${x.created_at.slice(0, 16)} | ${x.kind} | ${x.status} | ${x.title}${x.options.length ? ` [${x.options.join(" / ")}]` : ""}${x.answer ? ` → ${x.answer}` : ""}`).join("\n") || "Inbox is empty.",
 });

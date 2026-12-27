@@ -242,7 +242,8 @@ test("get me Sintel: find, search, look inside, add, complete, file", async () =
 		assert.equal(t.library_folder, folder);
 		// filing again changes nothing
 		const again = await fileDownload(w.app, hash);
-		assert.ok(again.results?.every((r) => r.status === "already"));
+		assert.equal(again.filed, true);
+		assert.equal(again.plan.items.length, 0);
 	} finally {
 		await w.close();
 	}

@@ -8,7 +8,7 @@ import { fetchTitle, requireTitle } from "./titles.ts";
 import { ReelixError, errorMessage, newId, nowIso } from "./util.ts";
 
 export type Follow = { id: string; title_id: string; instruction: string; quick_accept: string | null; season: number | null; active: number; created_at: string };
-export type FollowEpisode = { follow_id: string; season: number; episode: number; air_date: string | null; state: string; next_check_at: string | null; misses: number; download_hash: string | null };
+export type FollowEpisode = { follow_id: string; season: number; episode: number; air_date: string | null; state: string; next_check_at: string | null; misses: number; attempt_gen?: number; download_hash: string | null };
 
 const DAY = 86400_000;
 
@@ -52,6 +52,15 @@ export type DueOutcome = { follow: string; season: number; episode: number; resu
  */
 export async function followTick(app: Reelix, actor = "job:follow"): Promise<DueOutcome[]> {
 	const now = nowIso();
+	const reconciled = app.db
+		.prepare(
+			`UPDATE follow_episodes
+			 SET state = 'wanted', download_hash = NULL, next_check_at = ?
+			 WHERE state = 'grabbed'
+			   AND download_hash IN (SELECT hash FROM downloads WHERE state = 'gone')`,
+		)
+		.run(now);
+	if (Number(reconciled.changes) > 0) app.emit({ type: "follows" });
 	const due = app.db.prepare("SELECT fe.*, f.title_id, f.quick_accept, f.instruction FROM follow_episodes fe JOIN follows f ON f.id = fe.follow_id WHERE f.active = 1 AND fe.state = 'wanted' AND fe.next_check_at IS NOT NULL AND fe.next_check_at <= ? ORDER BY fe.next_check_at LIMIT 20").all(now) as (FollowEpisode & { title_id: string; quick_accept: string | null; instruction: string })[];
 	const out: DueOutcome[] = [];
 	for (const e of due) {
@@ -59,16 +68,30 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 		const claimed = app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ? AND next_check_at = ?").run(new Date(Date.now() + 15 * 60_000).toISOString(), e.follow_id, e.season, e.episode, e.next_check_at);
 		if (!Number(claimed.changes)) continue;
 		const title = requireTitle(app, e.title_id);
+		let attemptedAdd = false;
 		try {
 			const s = await searchReleases(app, { title, season: e.season, episode: e.episode, limit: 30 });
+			const liveFollow = app.db.prepare("SELECT * FROM follows WHERE id = ? AND active = 1").get(e.follow_id) as Follow | undefined;
+			const liveEp = app.db.prepare("SELECT * FROM follow_episodes WHERE follow_id = ? AND season = ? AND episode = ?").get(e.follow_id, e.season, e.episode) as FollowEpisode | undefined;
+			if (!liveFollow || !liveEp || liveEp.state !== "wanted") continue;
+			if (liveFollow.quick_accept !== e.quick_accept) {
+				app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ? AND state = 'wanted'").run(nowIso(), e.follow_id, e.season, e.episode);
+				continue;
+			}
 			const fits = (r: Release) => r.parsed.episodes?.includes(e.episode) || (!r.parsed.episodes && r.parsed.season === e.season && r.parsed.complete);
 			const hits = s.all.filter((r) => !r.hidden?.length && fits(r));
 			// The first match in the order Reelix presents, which a ranking plugin may have set.
-			const quick = e.quick_accept ? hits.find((r) => r.parsed.episodes?.includes(e.episode) && matchesQuickAccept(e.quick_accept!, r)) : undefined;
+			const quick = liveFollow.quick_accept ? hits.find((r) => r.parsed.episodes?.includes(e.episode) && matchesQuickAccept(liveFollow.quick_accept!, r)) : undefined;
 			if (quick) {
-				const r = await runOperation(app, "download.add", { handle: quick.handle, title_id: title.id, episodes: [{ season: e.season, episode: e.episode }], reason: `follow quick-accept "${e.quick_accept}"` }, { actor, requestId: `follow:${e.follow_id}:${e.season}:${e.episode}:${e.misses}` });
+				attemptedAdd = true;
+				const r = await runOperation(
+					app,
+					"download.add",
+					{ handle: quick.handle, title_id: title.id, episodes: [{ season: e.season, episode: e.episode }], reason: `follow quick-accept "${liveFollow.quick_accept}"` },
+					{ actor, requestId: `follow:${e.follow_id}:${e.season}:${e.episode}:${e.misses}:${liveEp.attempt_gen ?? 0}` },
+				);
 				const hash = (r.output as { hash: string }).hash;
-				app.db.prepare("UPDATE follow_episodes SET state = 'grabbed', download_hash = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(hash, e.follow_id, e.season, e.episode);
+				app.db.prepare("UPDATE follow_episodes SET state = 'grabbed', download_hash = ? WHERE follow_id = ? AND season = ? AND episode = ? AND state = 'wanted'").run(hash, e.follow_id, e.season, e.episode);
 				out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "grabbed", detail: quick.title });
 			} else if (hits.length) {
 				// Hold off re-checking while the agent decides. It counts as a miss, so a refresh of the air dates keeps the hold.
@@ -87,7 +110,15 @@ export async function followTick(app: Reelix, actor = "job:follow"): Promise<Due
 				out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "nothing", detail: `miss ${misses}; next check in ${Math.round(wait / 3600_000)}h` });
 			}
 		} catch (err) {
-			app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(new Date(Date.now() + 3 * 3600_000).toISOString(), e.follow_id, e.season, e.episode);
+			const code = err instanceof ReelixError ? err.code : undefined;
+			const unknownOutcome =
+				(err instanceof Error && err.name === "AbortError") ||
+				(code !== undefined && ["outcome_unknown", "network_timeout", "provider_timeout", "in_progress"].includes(code));
+			if (attemptedAdd && !unknownOutcome) {
+				app.db.prepare("UPDATE follow_episodes SET attempt_gen = attempt_gen + 1, next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(new Date(Date.now() + 3 * 3600_000).toISOString(), e.follow_id, e.season, e.episode);
+			} else {
+				app.db.prepare("UPDATE follow_episodes SET next_check_at = ? WHERE follow_id = ? AND season = ? AND episode = ?").run(new Date(Date.now() + 3 * 3600_000).toISOString(), e.follow_id, e.season, e.episode);
+			}
 			out.push({ follow: e.follow_id, season: e.season, episode: e.episode, result: "error", detail: errorMessage(err) });
 		}
 	}
@@ -136,9 +167,12 @@ defineOperation({
 		const f = ctx.app.db.prepare("SELECT * FROM follows WHERE id = ?").get(id) as Follow;
 		try {
 			await refreshFollow(ctx.app, f);
-		} finally {
-			ctx.app.emit({ type: "follows" });
+		} catch (err) {
+			ctx.app.db.prepare("DELETE FROM follow_episodes WHERE follow_id = ?").run(id);
+			ctx.app.db.prepare("DELETE FROM follows WHERE id = ?").run(id);
+			throw err;
 		}
+		ctx.app.emit({ type: "follows" });
 		// Episodes that aired long ago and are not filed are wanted now.
 		return { id, summary: followSummary(ctx.app, f) };
 	},

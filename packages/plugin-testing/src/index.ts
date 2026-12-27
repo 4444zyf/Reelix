@@ -191,6 +191,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 	await browser.start();
 	handoffs.start();
 	await manager.start();
+	jobs.start();
 
 	const info = (id: string): PluginInfo => {
 		const p = manager.list().find((x) => x.id === id);
@@ -259,7 +260,7 @@ export async function startPlugins(folders: string[], o: StartOptions = {}) {
 			return raw === undefined ? undefined : JSON.parse(raw);
 		},
 		async close() {
-			jobs.stop();
+			await jobs.stop();
 			await handoffs.shutdown();
 			await streamHub.shutdown();
 			await manager.stop();

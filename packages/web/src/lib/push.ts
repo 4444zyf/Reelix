@@ -92,8 +92,8 @@ export async function testPush(): Promise<void> {
 export function AppSync() {
 	const navigate = useNavigate();
 	const qc = useQueryClient();
-	const open = useQuery({ queryKey: ["inbox", "open"], queryFn: () => endpoints.inbox("open") });
-	const ids = open.data?.map((i) => i.id).join(",");
+	const open = useQuery({ queryKey: ["inbox", "open-ids"], queryFn: () => endpoints.inboxOpenIds() });
+	const ids = open.data?.ids.join(",");
 
 	useEffect(() => {
 		if (!window.isSecureContext || !("serviceWorker" in navigator)) return;

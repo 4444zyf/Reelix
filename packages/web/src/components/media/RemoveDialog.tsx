@@ -1,12 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { toast } from "../hooks/use-toast";
 import { Input } from "../ui/input";
 import { ApiError, runOp } from "../../lib/api";
 import { countOutcomes, restoreByIds } from "../../lib/library";
-import type { CullRefusal, Title } from "../../lib/types";
+import type { CullRefusal, Episode, RemovePreview, Title } from "../../lib/types";
 import { cn, titleLabel } from "../../lib/utils";
 
 export type RemoveLevel = "entry" | "torrent" | "data";
@@ -17,16 +18,19 @@ const CULL_REFUSALS: (CullRefusal | "not_shown")[] = ["unproven", "not_listed", 
 const LEVELS: { level: RemoveLevel }[] = [{ level: "entry" }, { level: "torrent" }, { level: "data" }];
 
 function parseEpisodes(s: string): number[] | undefined {
-	const out: number[] = [];
+	const out = new Set<number>();
 	for (const part of s.split(/[,\s]+/).filter(Boolean)) {
 		const m = /^(\d+)(?:-(\d+))?$/.exec(part);
 		if (!m) return undefined;
 		const a = Number(m[1]);
 		const b = m[2] ? Number(m[2]) : a;
-		for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.push(i);
+		for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.add(i);
 	}
-	return out;
+	if (s.trim() && out.size === 0) return undefined;
+	return [...out].sort((a, b) => a - b);
 }
+
+const formatEpisode = (ep: Episode) => `S${String(ep.season).padStart(2, "0")}E${String(ep.episode).padStart(2, "0")}`;
 
 /**
  * Remove a title from the library at one of three levels (design §5.8), run as the owner: the title page's dialog,
@@ -40,10 +44,45 @@ export function RemoveDialog({ title: t, open, onOpenChange, onRemoved, cull }: 
 	const [level, setLevel] = useState<RemoveLevel>("entry");
 	const [season, setSeason] = useState("");
 	const [episodes, setEpisodes] = useState("");
+	const [allowExpanded, setAllowExpanded] = useState(false);
 	const field = useId();
 	const isShow = t.kind === "tv" || t.media_class === "show" || t.media_class === "anime";
 	const eps = episodes.trim() ? parseEpisodes(episodes) : [];
 	const valid = eps !== undefined && (!episodes.trim() || season.trim() !== "");
+	const seasonNum = season ? Number(season) : undefined;
+	const epsKey = eps?.length ? eps.join(",") : "";
+
+	useEffect(() => {
+		setAllowExpanded(false);
+	}, [open, level, season, episodes]);
+
+	const previewQuery = useQuery({
+		queryKey: ["remove-preview", t.id, level, seasonNum ?? null, epsKey],
+		queryFn: async () =>
+			(
+				await runOp<RemovePreview>("library.remove.preview", {
+					title_id: t.id,
+					level,
+					season: seasonNum,
+					episodes: eps?.length ? eps : undefined,
+				})
+			).output,
+		enabled: open && valid,
+		staleTime: 0,
+		retry: false,
+	});
+	const preview = previewQuery.data;
+	const previewLoading = open && valid && (previewQuery.isPending || previewQuery.isFetching);
+	const sharedDownloads = preview?.downloads.filter((d) => d.is_pack || d.shared_files > 0) ?? [];
+	const expandedReasons = preview?.expanded_scope
+		? preview.expanded_reasons.length > 0
+			? preview.expanded_reasons
+			: [
+					...(preview.extra_episodes.length > 0 ? [tr("remove.expandedExtraEpisodes", { episodes: preview.extra_episodes.map(formatEpisode).join(", ") })] : []),
+					...(sharedDownloads.length > 0 ? [tr("remove.expandedSharedPack", { count: sharedDownloads.length })] : []),
+				]
+		: [];
+
 	return (
 		<ConfirmDialog
 			open={open}
@@ -53,18 +92,32 @@ export function RemoveDialog({ title: t, open, onOpenChange, onRemoved, cull }: 
 					setLevel("entry");
 					setSeason("");
 					setEpisodes("");
+					setAllowExpanded(false);
 				}
 			}}
 			title={tr("remove.title", { title: titleLabel(t) })}
-			description={season ? (episodes.trim() ? tr("remove.descEpisodes", { season, episodes: episodes.trim() }) : tr("remove.descSeason", { season })) : tr("remove.descWhole")}
+			description={season ? (eps && eps.length > 0 ? tr("remove.descEpisodes", { season, episodes: eps.join(", ") }) : tr("remove.descSeason", { season })) : tr("remove.descWhole")}
 			destructive
-			disabled={!valid}
+			disabled={!valid || previewLoading || Boolean(preview?.expanded_scope && !allowExpanded)}
 			confirmLabel={level === "data" ? tr("remove.confirmData") : level === "torrent" ? tr("remove.confirmTorrent") : tr("remove.confirmEntry")}
 			onConfirm={async () => {
 				let r: Awaited<ReturnType<typeof runOp>>;
 				try {
-					r = await runOp("library.remove", { title_id: t.id, level, season: season ? Number(season) : undefined, episodes: eps?.length ? eps : undefined, cull });
+					r = await runOp("library.remove", {
+						title_id: t.id,
+						level,
+						season: seasonNum,
+						episodes: eps?.length ? eps : undefined,
+						cull,
+						...(allowExpanded ? { allow_expanded_scope: true } : {}),
+					});
 				} catch (e) {
+					if (e instanceof ApiError && e.code === "expanded_scope") {
+						setAllowExpanded(false);
+						void previewQuery.refetch();
+						toast({ title: tr("remove.expandedTitle"), description: e.message, variant: "destructive" });
+						throw e;
+					}
 					const reason = e instanceof ApiError && CULL_REFUSALS.find((r) => e.code === `cull_${r}`);
 					if (!reason) throw e;
 					toast({ title: tr("collection.closed"), description: tr(`collection.refused.${reason}`) });
@@ -146,6 +199,33 @@ export function RemoveDialog({ title: t, open, onOpenChange, onRemoved, cull }: 
 					</div>
 				)}
 				{eps === undefined && <p className="text-xs text-destructive-foreground">{tr("remove.episodesInvalid")}</p>}
+				{valid && preview && (
+					<p className="text-xs text-muted-foreground tabular-nums">
+						{tr("remove.previewFiles", { count: preview.files.length })}
+						{preview.downloads.length > 0 ? ` · ${tr("remove.previewDownloads", { count: preview.downloads.length })}` : ""}
+					</p>
+				)}
+				{valid && previewLoading && <p className="text-xs text-muted-foreground">{tr("remove.previewLoading")}</p>}
+				{valid && previewQuery.isError && <p className="text-xs text-warning">{tr("remove.previewFailed")}</p>}
+				{valid && preview?.expanded_scope && (
+					<div role="alert" className="space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-xs">
+						<p className="flex items-center gap-1.5 font-semibold text-foreground">
+							<TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />
+							{tr("remove.expandedTitle")}
+						</p>
+						{expandedReasons.length > 0 && (
+							<ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+								{expandedReasons.map((reason, i) => (
+									<li key={i}>{reason}</li>
+								))}
+							</ul>
+						)}
+						<label htmlFor={`${field}-allow-expanded`} className="flex cursor-pointer items-start gap-2 pt-1 font-medium text-foreground">
+							<input id={`${field}-allow-expanded`} type="checkbox" className="mt-0.5 accent-[var(--color-primary)]" checked={allowExpanded} onChange={(e) => setAllowExpanded(e.target.checked)} />
+							<span>{tr("remove.allowExpanded")}</span>
+						</label>
+					</div>
+				)}
 			</div>
 		</ConfirmDialog>
 	);

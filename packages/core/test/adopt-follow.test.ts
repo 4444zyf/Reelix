@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
+import { followTick } from "../src/follows.ts";
 import { runOperation } from "../src/registry.ts";
 import { makeTorrent } from "./fakes/bencode.ts";
 import { startFakeJackett } from "../../../plugins/jackett/test/fake-jackett.ts";
@@ -118,4 +119,132 @@ test("follow: due episodes are searched by code; quick-accept takes a match, oth
 	assert.ok(!again.some((o) => o.episode === 1 || o.episode === 3), "grabbed and missed episodes not due again");
 	await w.run("follow.remove", { id: f.id });
 	await w.close();
+});
+
+test("H12: pausing, deleting, or changing quick_accept during search prevents grabbing", async () => {
+	const modes: ("pause" | "delete" | "change_quick_accept")[] = ["pause", "delete", "change_quick_accept"];
+	for (const mode of modes) {
+		const w = await world();
+		try {
+			await w.run("title.find", { id: "tv:95396" });
+			const f = (await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "Weekly 1080p WEB-DL", quick_accept: "1080p, WEB-DL" })).output as any;
+			// Only E01 due.
+			w.app.db.prepare("UPDATE follow_episodes SET next_check_at = '2099-01-01T00:00:00.000Z' WHERE follow_id = ? AND episode != 1").run(f.id);
+
+			const provider = w.app.seams.providers("reelix:indexer@1")[0]!;
+			const origCall = provider.call.bind(provider);
+			let mutated = false;
+			provider.call = (async (method: string, args: unknown[], opts?: unknown) => {
+				const res = await origCall(method as any, args as any, opts as any);
+				if (method === "search" && !mutated) {
+					mutated = true;
+					if (mode === "pause") await w.run("follow.set", { id: f.id, active: false });
+					if (mode === "delete") await w.run("follow.remove", { id: f.id });
+					if (mode === "change_quick_accept") await w.run("follow.set", { id: f.id, quick_accept: "720p, HDTV" });
+				}
+				return res;
+			}) as typeof provider.call;
+
+			const due = await followTick(w.app);
+			assert.equal(due.length, 0, `${mode}: should not grab or emit outcome`);
+			const downloads = w.app.db.prepare("SELECT * FROM downloads").all();
+			assert.equal(downloads.length, 0, `${mode}: should not add download`);
+			if (mode === "change_quick_accept") {
+				const ep = w.app.db.prepare("SELECT state, next_check_at FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 1").get(f.id) as { state: string; next_check_at: string };
+				assert.equal(ep.state, "wanted");
+				assert.ok(Date.parse(ep.next_check_at) <= Date.now() + 5000, "re-queued promptly for the new quick_accept");
+			}
+		} finally {
+			await w.close();
+		}
+	}
+});
+
+test("M6: definitive download.add failure increments attempt_gen so retry gets a fresh requestId", async () => {
+	const w = await world();
+	try {
+		await w.run("title.find", { id: "tv:95396" });
+		const f = (await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "Weekly 1080p WEB-DL", quick_accept: "1080p, WEB-DL" })).output as any;
+		w.app.db.prepare("UPDATE follow_episodes SET next_check_at = '2099-01-01T00:00:00.000Z' WHERE follow_id = ? AND episode != 1").run(f.id);
+
+		// First: search failure must NOT increment attempt_gen.
+		const indexer = w.app.seams.providers("reelix:indexer@1")[0]!;
+		const origIndexerCall = indexer.call.bind(indexer);
+		let failSearch = true;
+		indexer.call = (async (method: string, args: unknown[], opts?: unknown) => {
+			if (failSearch && method === "search") throw new Error("indexer down");
+			return origIndexerCall(method as any, args as any, opts as any);
+		}) as typeof indexer.call;
+		const searchErr = await followTick(w.app);
+		assert.equal(searchErr[0]?.result, "error");
+		const afterSearchFail = w.app.db.prepare("SELECT attempt_gen FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 1").get(f.id) as { attempt_gen: number };
+		assert.equal(afterSearchFail.attempt_gen, 0, "search failure must not increment attempt_gen");
+
+		// Second: definitive download.add failure (no_space) MUST increment attempt_gen.
+		failSearch = false;
+		w.app.db.prepare("UPDATE follow_episodes SET next_check_at = '2000-01-01T00:00:00.000Z' WHERE follow_id = ? AND season = 1 AND episode = 1").run(f.id);
+		const dl = w.app.seams.providers("reelix:downloader@1")[0]!;
+		const origDlCall = dl.call.bind(dl);
+		let failAdd = true;
+		dl.call = (async (method: string, args: unknown[], opts?: unknown) => {
+			if (failAdd && method === "add") {
+				return { outcome: "unavailable", message: "disk full" };
+			}
+			return origDlCall(method as any, args as any, opts as any);
+		}) as typeof dl.call;
+
+		const addErr = await followTick(w.app);
+		assert.equal(addErr[0]?.result, "error");
+		const afterAddFail = w.app.db.prepare("SELECT attempt_gen, state FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 1").get(f.id) as { attempt_gen: number; state: string };
+		assert.equal(afterAddFail.state, "wanted");
+		assert.equal(afterAddFail.attempt_gen, 1, "definitive add failure increments attempt_gen");
+
+		// Third: retry succeeds with the new requestId (not stuck on repeated_failure).
+		failAdd = false;
+		w.app.db.prepare("UPDATE follow_episodes SET next_check_at = '2000-01-01T00:00:00.000Z' WHERE follow_id = ? AND season = 1 AND episode = 1").run(f.id);
+		const retry = await followTick(w.app);
+		assert.equal(retry[0]?.result, "grabbed");
+		const grabbed = w.app.db.prepare("SELECT state, download_hash FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 1").get(f.id) as { state: string; download_hash: string | null };
+		assert.equal(grabbed.state, "grabbed");
+		assert.ok(grabbed.download_hash);
+	} finally {
+		await w.close();
+	}
+});
+
+test("M7: follow.add cleans up follows and follow_episodes when refreshFollow fails", async () => {
+	const w = await world();
+	try {
+		await w.run("title.find", { id: "tv:95396" });
+		w.app.setConfig("tmdb.base_url", "http://127.0.0.1:1");
+		await assert.rejects(() => w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "Weekly" }));
+		assert.equal((w.app.db.prepare("SELECT COUNT(*) n FROM follows").get() as { n: number }).n, 0);
+		assert.equal((w.app.db.prepare("SELECT COUNT(*) n FROM follow_episodes").get() as { n: number }).n, 0);
+	} finally {
+		await w.close();
+	}
+});
+
+test("M8: followTick resets grabbed episodes whose download is gone, not removed", async () => {
+	const w = await world();
+	try {
+		await w.run("title.find", { id: "tv:95396" });
+		const f = (await w.run("follow.add", { title_id: "tv:95396", season: 1, instruction: "Weekly" })).output as any;
+		w.app.db.prepare("UPDATE follow_episodes SET next_check_at = '2099-01-01T00:00:00.000Z' WHERE follow_id = ?").run(f.id);
+		w.app.db.prepare("INSERT INTO downloads (hash, title_id, name, state, added_at, downloader) VALUES ('gonehash', 'tv:95396', 'E1', 'gone', datetime('now'), 'qbittorrent')").run();
+		w.app.db.prepare("INSERT INTO downloads (hash, title_id, name, state, added_at, downloader) VALUES ('rmhash', 'tv:95396', 'E2', 'removed', datetime('now'), 'qbittorrent')").run();
+		w.app.db.prepare("UPDATE follow_episodes SET state = 'grabbed', download_hash = 'gonehash' WHERE follow_id = ? AND season = 1 AND episode = 1").run(f.id);
+		w.app.db.prepare("UPDATE follow_episodes SET state = 'grabbed', download_hash = 'rmhash' WHERE follow_id = ? AND season = 1 AND episode = 2").run(f.id);
+
+		const due = await followTick(w.app);
+		const e1 = w.app.db.prepare("SELECT state, download_hash FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 1").get(f.id) as { state: string; download_hash: string | null };
+		const e2 = w.app.db.prepare("SELECT state, download_hash FROM follow_episodes WHERE follow_id = ? AND season = 1 AND episode = 2").get(f.id) as { state: string; download_hash: string | null };
+		assert.equal(e1.state, "wanted");
+		assert.equal(e1.download_hash, null);
+		assert.ok(due.some((o) => o.follow === f.id && o.season === 1 && o.episode === 1), "reset episode is picked up in the same followTick");
+		assert.equal(e2.state, "grabbed");
+		assert.equal(e2.download_hash, "rmhash");
+	} finally {
+		await w.close();
+	}
 });

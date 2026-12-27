@@ -185,8 +185,15 @@ export const getTranslation = (app: Reelix, id: string) => app.db.prepare("SELEC
 export const translationItems = (app: Reelix, id: string) => app.db.prepare("SELECT * FROM translation_items WHERE translation_id = ? ORDER BY COALESCE(episode, 0), id").all(id) as TranslationItem[];
 
 function setState(app: Reelix, id: string, state: string, note?: string | null): void {
-	app.db.prepare("UPDATE translations SET state = ?, note = ?, updated_at = ? WHERE id = ?").run(state, note ?? null, nowIso(), id);
+	const res = app.db
+		.prepare("UPDATE translations SET state = ?, note = ?, updated_at = ? WHERE id = ? AND state != 'cancelled'")
+		.run(state, note ?? null, nowIso(), id);
+	if (!Number(res.changes)) return;
 	app.emit({ type: "translation", id, state, note: note ?? undefined });
+}
+
+function isCancelled(app: Reelix, id: string, signal?: AbortSignal): boolean {
+	return !!signal?.aborted || getTranslation(app, id)?.state === "cancelled";
 }
 
 export type TranslationStatus = { id: string; title_id?: string; season?: number; target: string; code: string; state: string; note?: string; style: string; lines: { done: number; total: number }; items: { video: string; episode?: number; state: string; lines_done: number; lines_total: number; placed?: string; error?: string }[]; report?: TranslationReport };
@@ -504,7 +511,7 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 	const o = json<TranslationOptions>(t.options_json, undefined as never);
 	const titleName = t.title_id ? requireTitle(app, t.title_id).name : undefined;
 	setState(app, id, "running");
-	const cancelled = () => getTranslation(app, id)?.state === "cancelled" || hooks.signal?.aborted;
+	const cancelled = () => isCancelled(app, id, hooks.signal);
 	const items = translationItems(app, id);
 	const reports: ItemReport[] = [];
 	const models: Work["models"] = {};
@@ -528,10 +535,12 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 			try {
 				parsed = await loadSource(app, it.video_path, src);
 			} catch (e) {
+				if (cancelled()) break;
 				save("failed", { error: errorMessage(e) });
 				reports.push({ video: it.video_path, episode: it.episode ?? undefined, lines: 0, reviewed: 0, fixes: 0, unsure: 0, tooLong: 0, default: false, error: errorMessage(e) });
 				continue;
 			}
+			if (cancelled()) break;
 			const cues = parsed.cues;
 			const todo = cues.map((c, i) => (c.kind !== "keep" ? i : -1)).filter((i) => i >= 0);
 			save("running");
@@ -541,6 +550,10 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 			let g = getGlossary(app, key, t.target);
 			if (!g) {
 				const made = await buildGlossary(call, t.target, o, cues, titleName, hooks.signal);
+				if (cancelled()) {
+					save("queued");
+					break;
+				}
 				note(models, "glossary", made.model);
 				note(work.models, "glossary", made.model);
 				g = { title_id: key, target: t.target, tone: made.tone, entries: made.entries };
@@ -562,6 +575,7 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 					if (e instanceof TranslationPaused) throw e;
 					// The translator failed this chunk: the lines stay missing and are asked for again below.
 				}
+				if (cancelled()) break;
 				const done = got ? idx.filter((i) => got!.lines.has(i)) : [];
 				if (got) {
 					for (const i of done) work.lines[i] = got.lines.get(i)!;
@@ -593,6 +607,10 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 				const sample = [...new Set([...flagged, ...(step ? todo.filter((_, k) => k % step === 0).slice(0, sampleN) : [])])].filter((i) => work.lines[i] !== undefined).sort((a, b) => a - b);
 				if (sample.length) {
 					const r = await reviewLines(call, t.target, o, g, cues, work, sample, tooLong, hooks.signal);
+					if (cancelled()) {
+						save("queued");
+						break;
+					}
 					for (const [i, text] of r.fixes) work.lines[i] = text;
 					work.fixes += r.fixes.size;
 					reviewed = sample.length;
@@ -607,12 +625,20 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 			// 4. Write the file next to the video.
 			try {
 				const tracks = await probe(it.video_path).then((p) => p.subtitles, () => []);
+				if (cancelled()) {
+					save("queued");
+					break;
+				}
 				const placed = placeTranslation(app, t, o, it.video_path, parsed, work, tracks, titleName);
 				save("done", { placed: placed.path });
 				const rep: ItemReport = { video: it.video_path, episode: it.episode ?? undefined, placed: placed.path, lines: todo.length, reviewed, fixes: work.fixes, unsure: work.unsure.length, tooLong: stillLong, borrowedShare: o.novelty && todo.length ? Math.round((work.borrowed.length / todo.length) * 100) / 100 : undefined, default: placed.isDefault };
 				reports.push(rep);
 				hooks.itemDone?.(rep, n, items.length);
 			} catch (e) {
+				if (cancelled()) {
+					save("queued");
+					break;
+				}
 				save("failed", { error: errorMessage(e) });
 				reports.push({ video: it.video_path, episode: it.episode ?? undefined, lines: todo.length, reviewed, fixes: work.fixes, unsure: work.unsure.length, tooLong: stillLong, default: false, error: errorMessage(e) });
 			}
@@ -626,7 +652,7 @@ export async function runTranslation(app: Reelix, id: string, call: ModelCall, t
 		throw e;
 	}
 	const report: TranslationReport = { target: t.target, code: t.code, novelty: o.novelty, style: o.style, items: reports, models, reviewedBySameModel: !models.review?.length || (models.review ?? []).every((m) => (models.translate ?? []).includes(m)), glossaryEntries: getGlossary(app, glossKey(t.title_id, items[0]?.video_path ?? ""), t.target)?.entries.length ?? 0 };
-	app.db.prepare("UPDATE translations SET report_json = ? WHERE id = ?").run(JSON.stringify(report), id);
+	app.db.prepare("UPDATE translations SET report_json = ? WHERE id = ? AND state != 'cancelled'").run(JSON.stringify(report), id);
 	if (getTranslation(app, id)?.state === "cancelled") return report;
 	if (hooks.signal?.aborted) return setState(app, id, "queued"), report;
 	const ok = reports.filter((r) => r.placed).length;

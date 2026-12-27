@@ -11,8 +11,8 @@ const LIVE_UP_TO = 5;
 
 /** One download as it is now: what the agent saw first, then read again every 15 seconds (docs/2026-11-17-reelix-design.md §7.2). */
 function LiveRow({ download, readOnly }: { download: Download; readOnly?: boolean }) {
-	const { data } = useQuery({ queryKey: ["download", download.hash], queryFn: () => endpoints.download(download.hash), initialData: [download], initialDataUpdatedAt: 0, refetchInterval: 15_000 });
-	return <DownloadRow download={data?.[0] ?? download} compact readOnly={readOnly} />;
+	const { data, dataUpdatedAt } = useQuery({ queryKey: ["download", download.hash], queryFn: () => endpoints.download(download.hash), initialData: [download], initialDataUpdatedAt: 0, refetchInterval: 15_000 });
+	return <DownloadRow download={data?.[0] ?? download} fetchedAt={dataUpdatedAt || undefined} compact readOnly={readOnly} />;
 }
 
 /** Downloads the agent looked up: one title's in a conversation about that title, else all of them (#21). */
