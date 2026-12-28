@@ -618,6 +618,7 @@
 		"title_find": "Recherche de « {{name}} »",
 		"title_trending": "Consultation des tendances",
 		"title_play": "Récupération des liens de lecture de {{name}}",
+		"title_play_on": "Lancement de la lecture de {{name}}",
 		"title_note": "Ajout d'une note sur {{name}}",
 		"release_search": "Recherche de releases pour {{name}}",
 		"release_files": "Examen du contenu d'une release",

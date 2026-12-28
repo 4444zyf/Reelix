@@ -23,6 +23,7 @@ import { ModelSetup } from "../components/settings/ModelSetup";
 import { useProviderNames } from "../components/settings/modelFacts";
 import { Providers } from "../components/settings/Providers";
 import { Services } from "../components/settings/Services";
+import { BaomihuaSetup } from "../components/settings/BaomihuaSetup";
 import { type ConfigDraft, Disclosure, GO_TO, OrderedPicker, Row, SaveBar, Searchable, Section, type SettingsView, SettingsViewProvider, Technical, getPath, goTo, matchesQuery, useConfigDraft, useSettingsView } from "../components/settings/form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -363,6 +364,7 @@ function PlaybackSection({ config }: { config: Record<string, unknown> }) {
 					)}
 				</Row>
 			</DraftForm>
+			<BaomihuaSetup config={config} />
 		</Section>
 	);
 }

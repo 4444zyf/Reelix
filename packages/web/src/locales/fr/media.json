@@ -310,8 +310,10 @@
 		"play": "Lire",
 		"playIn": "Lire dans {{app}}",
 		"openIn": "Ouvrir dans {{app}}",
+		"startedIn": "Lecture lancée dans {{app}}",
+		"startFailed": "Impossible de lancer la lecture dans {{app}}",
 		"choose": "Lire avec…",
-		"none": "Aucun lecteur n'est disponible pour ce titre. Infuse a besoin d'une correspondance TMDB ; Swiftfin et Jellyfin demandent que le plugin Jellyfin soit configuré (Réglages → Plugins).",
+		"none": "Aucun lecteur n'est disponible pour ce titre. Infuse et NetEase Popcorn ont besoin d'une correspondance TMDB ; Swiftfin et Jellyfin demandent que le plugin Jellyfin soit configuré (Réglages → Plugins).",
 		"notInLibrary": "Ce titre n'est pas encore dans votre bibliothèque."
 	},
 	"discover": {

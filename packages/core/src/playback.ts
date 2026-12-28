@@ -1,9 +1,10 @@
-import type { Kind, PlayRequest } from "@reelix/plugin";
+import { type Kind, type PlayRequest, isOutcome } from "@reelix/plugin";
 import type { Reelix } from "./app.ts";
 import { libraryOverview } from "./library.ts";
 import { type MediaServerProvider, activeMediaServer, chooseWatchUsers, serverError } from "./media-server.ts";
 import type { Provider } from "./seams.ts";
 import { type Title, requireTitle } from "./titles.ts";
+import { ReelixError, errorMessage } from "./util.ts";
 
 /*
  * One tap from Reelix into the player (docs/web-app.md, "Playing"). Links only: no key or video address ever
@@ -14,10 +15,11 @@ import { type Title, requireTitle } from "./titles.ts";
 
 export const PLAYER = "reelix:player@1";
 
-/** `app`: the player's provider id, which the web app remembers; `label`: its name. */
-export type PlayLink = { app: string; label: string; url: string; autoplay: boolean };
+/** `app`: the player's provider id, which the web app remembers; `label`: its name; `mode`: omitted for plain URL links, `"action"` for direct-play players. */
+export type PlayLink = { app: string; label: string; url: string; autoplay: boolean; mode?: "link" | "action" };
 export type PlayEpisode = { season: number; episode: number; links: PlayLink[] };
 export type PlayTarget = { title_id: string; name: string; year?: number; kind: string; poster_path?: string | null; in_library: boolean; season?: number; episode?: number; links: PlayLink[]; episodes?: PlayEpisode[]; note?: string };
+export type PlayOnResult = { ok: true; app: string; label: string; title_id: string; name: string; season?: number; episode?: number; message?: string };
 
 /** Where the media server has each library title, and where the owner stopped in each show. */
 type ServerIndex = { server: MediaServerProvider; serverId: string; userId: string; publicUrl?: string; items: Map<string, string>; next: Map<string, { id: string; season: number; episode: number }> };
@@ -56,14 +58,14 @@ async function serverIndex(app: Reelix): Promise<{ index?: ServerIndex; error?: 
 
 const kindOf = (t: Pick<Title, "kind" | "media_class">): Kind => (t.media_class === "anime" ? "anime" : t.kind === "tv" ? "show" : "movie");
 
-function request(t: Title, ix: ServerIndex | undefined, itemId: string | undefined, ep?: { season: number; episode: number }): PlayRequest {
+function request(t: Title, ix: ServerIndex | undefined, itemId: string | undefined, ep?: { season: number; episode: number }, showItemId?: string): PlayRequest {
 	return {
 		ids: { tmdb: t.tmdb_id ?? undefined, imdb: t.imdb_id ?? undefined },
 		kind: kindOf(t),
 		series: t.kind === "tv",
 		season: ep?.season,
 		episode: ep?.episode,
-		server: ix && itemId ? { serverId: ix.serverId, userId: ix.userId, itemId, publicUrl: ix.publicUrl } : undefined,
+		server: ix && itemId ? { serverId: ix.serverId, userId: ix.userId, itemId, publicUrl: ix.publicUrl, ...(showItemId ? { showItemId } : {}) } : undefined,
 	};
 }
 
@@ -75,16 +77,19 @@ function players(app: Reelix): Provider<typeof PLAYER>[] {
 	return app.seams.providers(PLAYER).map((p, i) => ({ p, i })).sort((a, b) => place(a.p.id) - place(b.p.id) || a.i - b.i).map((x) => x.p);
 }
 
-/** Every player's links for many requests at once: one list per request. A player that fails is left out. */
+/** Every player's links (and action-capable players' entries) for many requests at once: one list per request. A player that fails is left out. */
 async function linksFor(app: Reelix, requests: PlayRequest[]): Promise<PlayLink[][]> {
 	const out = requests.map((): PlayLink[] => []);
 	if (!requests.length) return out;
 	for (const p of players(app)) {
 		const got = await p.call("links", [requests]).catch(() => undefined);
-		if (!got || got.length !== requests.length) continue;
-		got.forEach((l, i) => {
-			if (l) out[i]!.push({ app: p.id, label: p.label, url: l.url, autoplay: l.autoplay });
-		});
+		const hasPlay = p.has("play") && p.has("canPlay");
+		const playable = hasPlay ? await p.call("canPlay", [requests]).catch(() => undefined) : undefined;
+		for (let i = 0; i < requests.length; i++) {
+			const link = got && got.length === requests.length ? got[i] : null;
+			if (link) out[i]!.push({ app: p.id, label: p.label, url: link.url, autoplay: link.autoplay });
+			else if (playable && playable.length === requests.length && playable[i] === true) out[i]!.push({ app: p.id, label: p.label, url: "", autoplay: true, mode: "action" });
+		}
 	}
 	return out;
 }
@@ -124,7 +129,7 @@ function quickTarget(app: Reelix, t: Title, ix: ServerIndex | undefined, firstEp
 	const ep = next ?? (firstEps ? firstEps.get(t.id) : libraryEpisodes(app, t.id)[0]);
 	out.season = ep?.season;
 	out.episode = ep?.episode;
-	return { target: out, request: request(t, ix, next?.id ?? item, ep) };
+	return { target: out, request: request(t, ix, next?.id ?? item, ep, item) };
 }
 
 /** Every library title's play links at once, so a poster can open the player in a single tap. */
@@ -176,7 +181,7 @@ export async function playTarget(app: Reelix, id: string, want: { season?: numbe
 			have = all.slice(0, maxEpisodes);
 		}
 	}
-	const links = await linksFor(app, [chosen ? request(t, index, itemFor(chosen), chosen) : quick, ...have.map((e) => request(t, index, itemFor(e), e))]);
+	const links = await linksFor(app, [chosen ? request(t, index, itemFor(chosen), chosen, showItem) : quick, ...have.map((e) => request(t, index, itemFor(e), e, showItem))]);
 	if (chosen) {
 		out.season = chosen.season;
 		out.episode = chosen.episode;
@@ -186,7 +191,54 @@ export async function playTarget(app: Reelix, id: string, want: { season?: numbe
 	return out;
 }
 
+/** Start playback directly in an action-capable player (`reelix:player@1` with `play`, such as NetEase Popcorn's `bmh` CLI). */
+export async function playOnPlayer(app: Reelix, id: string, want: { app?: string; season?: number; episode?: number } = {}): Promise<PlayOnResult> {
+	const t = requireTitle(app, id);
+	const inLibrary = !!t.library_folder || !!app.db.prepare("SELECT 1 FROM files WHERE title_id = ? LIMIT 1").get(t.id);
+	if (!inLibrary) throw new ReelixError("not_found", "This title is not in the library.");
+
+	const candidates = players(app).filter((p) => p.has("play"));
+	const provider = want.app ? candidates.find((p) => p.id === want.app) : candidates[0];
+	if (!provider) throw new ReelixError("not_configured", want.app ? `Player "${want.app}" is not configured for direct playback.` : "No desktop CLI player is configured.");
+
+	const { index } = await serverIndex(app);
+	const { target: out, request: quick } = quickTarget(app, t, index);
+	let ep: { season: number; episode: number } | undefined;
+	let req: PlayRequest;
+	if (t.kind !== "tv") {
+		req = quick;
+	} else {
+		const showItem = index?.items.get(t.id);
+		const aired = index && showItem ? await index.server.call("episodes", [{ userId: index.userId, showId: showItem }]).catch(() => []) : [];
+		const itemFor = (e: { season: number; episode: number }) => aired.find((x) => x.season === e.season && x.episode === e.episode)?.id;
+		const all = libraryEpisodes(app, t.id);
+		if (want.episode !== undefined) {
+			const chosen = { season: want.season ?? out.season ?? all[0]?.season ?? 1, episode: want.episode };
+			if (!all.some((x) => x.season === chosen.season && x.episode === chosen.episode)) throw new ReelixError("not_found", `Season ${chosen.season} episode ${chosen.episode} is not in the library.`);
+			ep = chosen;
+		} else if (want.season !== undefined) {
+			const chosen = all.find((x) => x.season === want.season);
+			if (!chosen) throw new ReelixError("not_found", `Season ${want.season} is not in the library.`);
+			ep = chosen;
+		} else if (out.season !== undefined && out.episode !== undefined) {
+			ep = { season: out.season, episode: out.episode };
+		}
+		const itemId = (ep ? itemFor(ep) : undefined) ?? showItem;
+		req = request(t, index, itemId, ep, showItem);
+	}
+
+	let res;
+	try {
+		res = await provider.call("play", [req]);
+	} catch (e) {
+		throw new ReelixError("unavailable", errorMessage(e));
+	}
+	if (isOutcome(res)) throw new ReelixError("unavailable", "message" in res && typeof res.message === "string" ? res.message : `Player "${provider.id}" is unavailable (${res.outcome}).`);
+	if (!res.ok) throw new ReelixError("unavailable", res.message || `Player "${provider.id}" failed to start playback.`);
+	return { ok: true, app: provider.id, label: provider.label, title_id: t.id, name: t.name, ...(ep ? { season: ep.season, episode: ep.episode } : {}), ...(res.message ? { message: res.message } : {}) };
+}
+
 export function playTargetText(p: PlayTarget): string {
 	const what = `${p.name}${p.year ? ` (${p.year})` : ""}${p.episode !== undefined ? ` S${String(p.season).padStart(2, "0")}E${String(p.episode).padStart(2, "0")}` : ""}`;
-	return `${what}${p.note ? `\n${p.note}` : ""}\n${p.links.map((l) => `${l.label}: ${l.url}`).join("\n") || "No player link is available."}`;
+	return `${what}${p.note ? `\n${p.note}` : ""}\n${p.links.map((l) => (l.mode === "action" ? `${l.label}: direct play (${l.app})` : `${l.label}: ${l.url}`)).join("\n") || "No player link is available."}`;
 }

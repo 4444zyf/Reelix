@@ -5,7 +5,7 @@ import { requireCull } from "../curator.ts";
 import { checksToText, doctor, folderChecks, folderChecksToText, pluginChecks } from "../doctor.ts";
 import { DOWNLOADER, MARK, downloaderOf, ourPath } from "../downloader.ts";
 import { addDownload, downloadLine, fileDownload, getDownload, listDownloads, markFiled, planDownload, reconcileAdd, setDownloadState } from "../downloads.ts";
-import { MEDIA_SERVER, activeMediaServer, tellMediaServer } from "../media-server.ts";
+import { MEDIA_SERVER, activeMediaServer, chooseWatchUsers, tellMediaServer } from "../media-server.ts";
 import { type EnrichResult, enrichTitle } from "../metadata.ts";
 import { type Survey, decidedText, folderLabel, foldersOf, libraryFolderFor, setLibraryChoice, surveyLibraryFolders, whenText } from "../library-folders.ts";
 import { mediaClassOf } from "../naming.ts";
@@ -18,7 +18,7 @@ import { tr } from "../i18n.ts";
 import { defineOperation } from "../registry.ts";
 import { describeFiles, fetchRelease, getHandle, searchReleases, searchToText } from "../releases.ts";
 import { addTitleNote, createLocalTitle, fetchTitle, findTitle, linkBangumi, linkDouban, requireTitle, titleSummary, type Title } from "../titles.ts";
-import { PLAYER, libraryPlayLinks, playTarget, playTargetText } from "../playback.ts";
+import { PLAYER, libraryPlayLinks, playOnPlayer, playTarget, playTargetText } from "../playback.ts";
 import type { SeamId } from "@reelix/plugin";
 
 const SUBTITLE_SOURCE = "reelix:subtitle.source@1";
@@ -192,6 +192,22 @@ defineOperation({
 	positional: ["id"],
 	run: (ctx, i) => playTarget(ctx.app, i.id, { season: i.season, episode: i.episode }),
 	toText: (o: any) => playTargetText(o),
+});
+
+defineOperation({
+	name: "title.play_on",
+	summary: "Start playback directly in a configured desktop CLI player (such as NetEase Popcorn)",
+	description: "Only when the owner explicitly asks to start playing right now on their desktop player. Otherwise use show with kind=play.",
+	effect: "write",
+	tool: "title_play_on",
+	input: Type.Object({ id: Type.String(), app: Type.Optional(Type.String()), season: Type.Optional(Type.Integer({ minimum: 0 })), episode: Type.Optional(Type.Integer({ minimum: 0 })) }),
+	positional: ["id"],
+	run: (ctx, i) => playOnPlayer(ctx.app, i.id, { app: i.app, season: i.season, episode: i.episode }),
+	toText: (o: { name: string; label: string; season?: number; episode?: number; message?: string }) => {
+		const ep = o.episode !== undefined && o.season !== undefined ? ` S${String(o.season).padStart(2, "0")}E${String(o.episode).padStart(2, "0")}` : "";
+		return `Started playing ${o.name}${ep} in ${o.label}.${o.message ? ` ${o.message}` : ""}`;
+	},
+	titleOf: (i) => i.id,
 });
 
 defineOperation({
@@ -850,6 +866,58 @@ defineOperation({
 	toText: (o: ProviderChoice) => `Active: ${o.active}${o.running ? "" : " (not running or not set up)"}\n${o.providers.map((p) => `${p.id} | ${p.label} | plugin ${p.plugin}`).join("\n") || "No media server is running."}`,
 });
 
+function safePublicUrl(url: string | undefined): string | undefined {
+	if (!url) return undefined;
+	try {
+		const parsed = new URL(url);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+		const h = parsed.hostname;
+		return /^(localhost|127\.|\[?::1|0\.0\.0\.0|host\.docker\.internal)/i.test(h) || !h.includes(".") ? undefined : url.replace(/\/+$/, "");
+	} catch {
+		return undefined;
+	}
+}
+
+defineOperation({
+	name: "library.media_server_share",
+	summary: "Public connection details (never passwords or API keys) for importing the active media server into an external player app",
+	effect: "read",
+	input: Type.Object({}),
+	async run(ctx) {
+		const active = ctx.app.config.media_server;
+		const supported = active === "jellyfin" || active === "emby";
+		const saved = ((ctx.app.config.plugins as Record<string, Record<string, unknown>> | undefined)?.[active]) ?? {};
+		const savedPublic = typeof saved.public_url === "string" && saved.public_url.trim() ? saved.public_url.trim().replace(/\/+$/, "") : undefined;
+		const savedUrl = typeof saved.url === "string" && saved.url.trim() ? saved.url.trim() : undefined;
+		const savedWatch = Array.isArray(saved.watch_users) ? saved.watch_users.filter((u): u is string => typeof u === "string" && u.trim().length > 0) : [];
+		const server = activeMediaServer(ctx.app);
+		let info: { name?: string; publicUrl?: string } | undefined;
+		let serverUsers: { id: string; name: string; admin: boolean; active: boolean }[] | undefined;
+		if (server) {
+			const [infoRes, usersRes] = await Promise.allSettled([server.call("info", []), server.call("users", [])]);
+			if (infoRes.status === "fulfilled") info = infoRes.value;
+			if (usersRes.status === "fulfilled") serverUsers = usersRes.value;
+		}
+		const publicUrl = info?.publicUrl?.replace(/\/+$/, "") || savedPublic || safePublicUrl(savedUrl);
+		const users = serverUsers ? serverUsers.filter((u) => u.active && u.name.trim()).map((u) => u.name.trim()) : savedWatch;
+		let defaultUser: string | undefined;
+		if (server && serverUsers) {
+			const chosen = chooseWatchUsers(server, serverUsers);
+			if (typeof chosen !== "string" && chosen.length) defaultUser = chosen[0]!.name.trim() || undefined;
+		}
+		if (!defaultUser) defaultUser = users[0];
+		return {
+			active,
+			supported,
+			...(info?.name ? { name: info.name } : {}),
+			...(publicUrl ? { public_url: publicUrl } : {}),
+			users,
+			...(defaultUser ? { default_user: defaultUser } : {}),
+		};
+	},
+	toText: (o: { active: string; supported: boolean; public_url?: string; default_user?: string }) => (o.supported ? `${o.active}: ${o.public_url ?? "no public URL"}${o.default_user ? ` (${o.default_user})` : ""}` : `${o.active}: import link not supported`),
+});
+
 // ------------------------------------------------------------------ players and the proxy, for Settings
 
 defineOperation({
@@ -863,7 +931,7 @@ defineOperation({
 		const server = !!activeMediaServer(ctx.app);
 		return ctx.app.seams
 			.providers(PLAYER)
-			.map((p) => ({ id: p.id, label: p.label, plugin: p.plugin, needs_media_server: !!p.impl.needsMediaServer, works: server || !p.impl.needsMediaServer }))
+			.map((p) => ({ id: p.id, label: p.label, plugin: p.plugin, needs_media_server: !!p.impl.needsMediaServer, works: server || !p.impl.needsMediaServer, mode: p.has("play") ? "action" : "link" }))
 			.sort((a, b) => place(a.id) - place(b.id));
 	},
 	toText: (o: { id: string; label: string; needs_media_server: boolean; works: boolean }[]) => o.map((p) => `${p.id} | ${p.label}${p.needs_media_server ? ` | needs the media server${p.works ? "" : " (none connected)"}` : ""}`).join("\n") || "No player is running.",

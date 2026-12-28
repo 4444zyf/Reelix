@@ -295,8 +295,10 @@
 		"play": "Play",
 		"playIn": "Play in {{app}}",
 		"openIn": "Open in {{app}}",
+		"startedIn": "Started playing in {{app}}",
+		"startFailed": "Could not start playback in {{app}}",
 		"choose": "Play with…",
-		"none": "No player is available for this title yet. Infuse needs a TMDB match; Swiftfin and Jellyfin need the Jellyfin plugin set up (Settings → Plugins).",
+		"none": "No player is available for this title yet. Infuse and NetEase Popcorn need a TMDB match; Swiftfin and Jellyfin need the Jellyfin plugin set up (Settings → Plugins).",
 		"notInLibrary": "This title is not in your library yet."
 	},
 	"discover": {

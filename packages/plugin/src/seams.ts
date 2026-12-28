@@ -381,13 +381,16 @@ export type PlayRequest = {
 	series: boolean;
 	season?: number;
 	episode?: number;
-	server?: { serverId: string; userId: string; itemId: string; publicUrl?: string };
+	server?: { serverId: string; userId: string; itemId: string; showItemId?: string; publicUrl?: string };
 };
 
 /** `autoplay`: opening it starts playing, rather than showing the title's page. */
 export type PlayerLink = { url: string; autoplay: boolean };
 
-/** An app that plays. It builds links only: nothing is played or sent anywhere. */
+/** Result of triggering direct playback in a desktop player (`play`). */
+export type PlayerActionResult = { ok: boolean; message?: string };
+
+/** An app that plays. It builds links, and may optionally trigger direct playback on a desktop client. */
 export type Player = {
 	id: string;
 	label: string;
@@ -395,6 +398,10 @@ export type Player = {
 	needsMediaServer?: boolean;
 	/** One answer per request, in the same order; null where this player cannot open it. */
 	links(requests: PlayRequest[], call: Call): Promise<(PlayerLink | null)[]>;
+	/** One boolean per request, in the same order; true where `play` can launch this title directly. */
+	canPlay?(requests: PlayRequest[], call: Call): Promise<boolean[]>;
+	/** Start playback directly for one request (e.g. via an official desktop CLI). */
+	play?(request: PlayRequest, call: Call): Promise<PlayerActionResult | Outcome>;
 };
 
 // ---------------------------------------------------------------- reelix:metadata.source@1 (§7.6)

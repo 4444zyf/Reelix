@@ -785,7 +785,62 @@
 		"playersHelp": "Неотмеченные плееры идут после этих.",
 		"needsServer": "нужен медиасервер",
 		"needsServerMissing": "нужен медиасервер, но он не подключён",
-		"notRunning": "не запущен"
+		"notRunning": "не запущен",
+		"baomihua": {
+			"desktop": {
+				"title": "Прямое воспроизведение NetEase Popcorn (CLI bmh)",
+				"description": "Запускает фильм или серию на настольном клиенте с включённым CLI-доступом в настройках NetEase Popcorn. Использует TMDB ID или ID источника без паролей.",
+				"turnOn": "Включить плагин NetEase Popcorn",
+				"cliPath": "Путь к CLI bmh",
+				"cliPathHelp": "По умолчанию на macOS: /Applications/网易爆米花.app/Contents/MacOS/bmh. Windows: bmh-cli.exe.",
+				"cliPathPlaceholder": "/Applications/网易爆米花.app/Contents/MacOS/bmh",
+				"useMacos": "Путь macOS",
+				"useWindows": "Путь Windows",
+				"advanced": "Дополнительно (SSH / ID источника)",
+				"sshTarget": "SSH-хост (необязательно)",
+				"sshTargetHelp": "Если Reelix работает на NAS, укажите user@host или SSH-псевдоним компьютера (нужен SSH без пароля).",
+				"sshTargetPlaceholder": "user@my-mac.local",
+				"credentialsId": "ID источника (необязательно)",
+				"credentialsIdHelp": "Необязательный ID источника Jellyfin/Emby из bmh list-filter-sources. Оставьте пустым для поиска по TMDB ID.",
+				"readSources": "Прочитать источники",
+				"noSources": "bmh list-filter-sources не вернул источников.",
+				"sourcesFailed": "Не удалось прочитать источники",
+				"test": "Проверить подключение",
+				"saved": "Настройки NetEase Popcorn сохранены",
+				"saveFailed": "Не удалось сохранить настройки",
+				"state": {
+					"connected": "Подключено",
+					"unreachable": "Требует внимания",
+					"unused": "Не настроено",
+					"off": "Выключено",
+					"not_tested": "Не проверено"
+				}
+			},
+			"import": {
+				"title": "Импорт Jellyfin в NetEase Popcorn",
+				"description": "Отсканируйте QR-код или откройте официальную ссылку на iOS/Android, чтобы добавить сервер Jellyfin. Пароли и API-ключи никогда не передаются.",
+				"url": "Адрес сервера",
+				"urlPlaceholder": "https://jf.example.com:8443/jellyfin",
+				"urlHelp": "Публичный адрес, по которому телефон обращается к Jellyfin или Emby.",
+				"name": "Отображаемое имя",
+				"namePlaceholder": "Jellyfin",
+				"username": "Имя пользователя",
+				"usernamePlaceholder": "owner",
+				"verifyTls": "Проверять HTTPS-сертификат",
+				"verifyTlsHelp": "Отключайте только для самоподписанного сертификата.",
+				"openLink": "Открыть в NetEase Popcorn",
+				"copyLink": "Скопировать ссылку",
+				"copied": "Ссылка для импорта скопирована",
+				"copyFailed": "Не удалось скопировать ссылку",
+				"qrLabel": "QR-код для импорта медиасервера в NetEase Popcorn",
+				"noSecrets": "В целях безопасности пароль и API-ключ не включаются. Введите пароль в NetEase Popcorn после сканирования.",
+				"setupServer": "Настроить Jellyfin",
+				"missingUrl": "Введите доступный адрес Jellyfin или Emby, чтобы создать ссылку и QR-код.",
+				"invalidUrl": "Введите корректный адрес http:// или https://.",
+				"unsupportedScheme": "Поддерживаются только адреса http:// и https://.",
+				"missingUsername": "Введите имя пользователя Jellyfin, чтобы создать ссылку и QR-код."
+			}
+		}
 	},
 	"assistant": {
 		"title": "Ассистент",

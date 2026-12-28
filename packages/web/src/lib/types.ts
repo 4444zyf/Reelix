@@ -51,9 +51,10 @@ export type Candidate = {
 	poster_path?: string | null;
 };
 
-/** `app`: the player's id, remembered on this device; `label`: its name. */
-export type PlayLink = { app: string; label: string; url: string; autoplay: boolean };
+/** `app`: the player's id, remembered on this device; `label`: its name; `mode`: omitted for URL links, `"action"` for direct-play players. */
+export type PlayLink = { app: string; label: string; url: string; autoplay: boolean; mode?: "link" | "action" };
 export type PlayTarget = { title_id: string; name: string; year?: number; kind: string; poster_path?: string | null; in_library: boolean; season?: number; episode?: number; links: PlayLink[]; episodes?: { season: number; episode: number; links: PlayLink[] }[]; note?: string };
+export type MediaServerShare = { active: string; supported: boolean; name?: string; public_url?: string; users: string[]; default_user?: string };
 
 export type PushInfo = { public_key: string; devices: { id: string; label: string; service: string; endpoint_id: string; created_at: string; last_ok_at?: string; last_error?: string }[] };
 

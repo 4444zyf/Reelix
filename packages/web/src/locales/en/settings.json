@@ -765,7 +765,62 @@
 		"playersHelp": "Players not ticked come after these.",
 		"needsServer": "needs the media server",
 		"needsServerMissing": "needs the media server, which is not connected",
-		"notRunning": "not running"
+		"notRunning": "not running",
+		"baomihua": {
+			"desktop": {
+				"title": "NetEase Popcorn desktop playback (bmh CLI)",
+				"description": "Launch a specific film or episode on a desktop client where CLI access is enabled in NetEase Popcorn settings. Uses TMDB ID or source item IDs without embedding passwords.",
+				"turnOn": "Turn on NetEase Popcorn plugin",
+				"cliPath": "bmh CLI path",
+				"cliPathHelp": "macOS default: /Applications/网易爆米花.app/Contents/MacOS/bmh. Windows: bmh-cli.exe.",
+				"cliPathPlaceholder": "/Applications/网易爆米花.app/Contents/MacOS/bmh",
+				"useMacos": "Use macOS default",
+				"useWindows": "Use Windows default",
+				"advanced": "Advanced (remote SSH / source ID)",
+				"sshTarget": "SSH target (optional)",
+				"sshTargetHelp": "When Reelix runs on a NAS, enter user@host or an SSH alias pointing to your desktop (passwordless SSH required).",
+				"sshTargetPlaceholder": "user@my-mac.local",
+				"credentialsId": "Source credentials ID (optional)",
+				"credentialsIdHelp": "Optional Jellyfin/Emby source ID from bmh list-filter-sources. Leave blank to match by TMDB ID.",
+				"readSources": "Read sources",
+				"noSources": "No sources returned by bmh list-filter-sources.",
+				"sourcesFailed": "Could not read sources",
+				"test": "Test connection",
+				"saved": "NetEase Popcorn settings saved",
+				"saveFailed": "Could not save settings",
+				"state": {
+					"connected": "Connected",
+					"unreachable": "Needs attention",
+					"unused": "Not configured",
+					"off": "Off",
+					"not_tested": "Not tested"
+				}
+			},
+			"import": {
+				"title": "Import Jellyfin into NetEase Popcorn",
+				"description": "Scan the QR code or open the official deep link on iOS/Android to add your Jellyfin server. Passwords and API keys are never included.",
+				"url": "Server address",
+				"urlPlaceholder": "https://jf.example.com:8443/jellyfin",
+				"urlHelp": "The public URL your phone uses to reach Jellyfin or Emby.",
+				"name": "Display name",
+				"namePlaceholder": "Jellyfin",
+				"username": "Username",
+				"usernamePlaceholder": "owner",
+				"verifyTls": "Verify HTTPS certificate",
+				"verifyTlsHelp": "Turn off only if your server uses a self-signed certificate.",
+				"openLink": "Open in NetEase Popcorn",
+				"copyLink": "Copy link",
+				"copied": "Import link copied",
+				"copyFailed": "Could not copy link",
+				"qrLabel": "QR code to import this media server into NetEase Popcorn",
+				"noSecrets": "For security, no password or API key is included. Enter your password inside NetEase Popcorn after scanning.",
+				"setupServer": "Set up Jellyfin",
+				"missingUrl": "Enter your reachable Jellyfin or Emby URL to generate the import link and QR code.",
+				"invalidUrl": "Enter a valid http:// or https:// server address.",
+				"unsupportedScheme": "Only http:// and https:// addresses are supported.",
+				"missingUsername": "Enter a Jellyfin username to generate the import link and QR code."
+			}
+		}
 	},
 	"assistant": {
 		"title": "Assistant",

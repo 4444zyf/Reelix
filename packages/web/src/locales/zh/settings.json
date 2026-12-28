@@ -756,7 +756,62 @@
 		"playersHelp": "未勾选的播放器排在这些之后。",
 		"needsServer": "需要媒体服务器",
 		"needsServerMissing": "需要媒体服务器，但未连接",
-		"notRunning": "未运行"
+		"notRunning": "未运行",
+		"baomihua": {
+			"desktop": {
+				"title": "网易爆米花桌面端直连播放（bmh CLI）",
+				"description": "在已开启 CLI 访问的桌面端网易爆米花中直接播放指定影片或剧集。仅使用 TMDB ID 或片源条目 ID，不传递密码。",
+				"turnOn": "启用网易爆米花插件",
+				"cliPath": "bmh CLI 路径",
+				"cliPathHelp": "macOS 默认：/Applications/网易爆米花.app/Contents/MacOS/bmh；Windows：bmh-cli.exe。",
+				"cliPathPlaceholder": "/Applications/网易爆米花.app/Contents/MacOS/bmh",
+				"useMacos": "填入 macOS 默认路径",
+				"useWindows": "填入 Windows 默认路径",
+				"advanced": "高级（远程 SSH / 片源 ID）",
+				"sshTarget": "SSH 目标（可选）",
+				"sshTargetHelp": "当 Reelix 运行在 NAS 时，可填写桌面电脑的 user@host 或 SSH 别名（需配置免密 SSH）。",
+				"sshTargetPlaceholder": "user@my-mac.local",
+				"credentialsId": "片源 credentials ID（可选）",
+				"credentialsIdHelp": "可选的 Jellyfin/Emby 片源 ID（来自 bmh list-filter-sources）。留空时按 TMDB ID 匹配。",
+				"readSources": "读取片源",
+				"noSources": "bmh list-filter-sources 未返回任何片源。",
+				"sourcesFailed": "无法读取片源",
+				"test": "测试连接",
+				"saved": "网易爆米花设置已保存",
+				"saveFailed": "无法保存设置",
+				"state": {
+					"connected": "已连接",
+					"unreachable": "需要处理",
+					"unused": "未配置",
+					"off": "已关闭",
+					"not_tested": "未测试"
+				}
+			},
+			"import": {
+				"title": "导入 Jellyfin 到网易爆米花",
+				"description": "在 iOS / Android 上扫码或点击官方深度链接快捷添加媒体服务器。链接中绝不包含密码或 API 密钥。",
+				"url": "服务器地址",
+				"urlPlaceholder": "https://jf.example.com:8443/jellyfin",
+				"urlHelp": "手机访问 Jellyfin 或 Emby 时使用的地址。",
+				"name": "显示名称",
+				"namePlaceholder": "Jellyfin",
+				"username": "用户名",
+				"usernamePlaceholder": "owner",
+				"verifyTls": "校验 HTTPS 证书",
+				"verifyTlsHelp": "仅在服务器使用自签名证书时关闭。",
+				"openLink": "在网易爆米花中打开",
+				"copyLink": "复制链接",
+				"copied": "导入链接已复制",
+				"copyFailed": "无法复制链接",
+				"qrLabel": "用于将此媒体服务器导入网易爆米花的二维码",
+				"noSecrets": "出于安全考虑，链接不含密码或 API 密钥，扫码后请在网易爆米花内输入密码。",
+				"setupServer": "前往设置 Jellyfin",
+				"missingUrl": "请填写可访问的 Jellyfin 或 Emby 地址以生成导入链接与二维码。",
+				"invalidUrl": "请输入有效的 http:// 或 https:// 服务器地址。",
+				"unsupportedScheme": "仅支持 http:// 或 https:// 地址。",
+				"missingUsername": "请填写 Jellyfin 用户名以生成导入链接与二维码。"
+			}
+		}
 	},
 	"assistant": {
 		"title": "助手",

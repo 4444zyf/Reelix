@@ -1,0 +1,23 @@
+{
+	"name": "NetEase Popcorn",
+	"label": "NetEase Popcorn",
+	"description": "Triggers direct playback on a desktop NetEase Popcorn (Filmly) client via its official bmh CLI.",
+	"settings": {
+		"cli_path": "bmh CLI path",
+		"cli_path_help": "Path to NetEase Popcorn's official CLI (on macOS: /Applications/网易爆米花.app/Contents/MacOS/bmh; on Windows: bmh-cli.exe). Enable CLI access in NetEase Popcorn's settings.",
+		"ssh_target": "SSH target (optional)",
+		"ssh_target_help": "Optional user@host or SSH alias when Reelix runs on a NAS and NetEase Popcorn runs on your desktop (requires passwordless SSH).",
+		"credentials_id": "Source credentials ID (optional)",
+		"credentials_id_help": "Optional Jellyfin/Emby source ID from `bmh list-filter-sources`. When unset, playback matches by TMDB ID."
+	},
+	"checks": {
+		"not_set_up": "NetEase Popcorn CLI is not set up",
+		"set_up": "Set up NetEase Popcorn",
+		"bad_config": "Invalid NetEase Popcorn CLI configuration",
+		"not_found": "CLI executable not found at {{path}}",
+		"ssh_missing": "ssh command is not available on this host",
+		"unreachable": "Could not reach NetEase Popcorn via bmh CLI",
+		"off": "Direct desktop playback is off; Infuse, Swiftfin and Jellyfin web links still work.",
+		"ok": "NetEase Popcorn CLI responded"
+	}
+}

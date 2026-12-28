@@ -1,0 +1,27 @@
+{
+  "name": "reelix-plugin-baomihua",
+  "version": "0.1.0",
+  "description": "Triggers direct playback on a desktop NetEase Popcorn (网易爆米花 / Filmly) client via its official bmh CLI.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["reelix-plugin"],
+  "peerDependencies": { "@reelix/plugin": "*" },
+  "reelix": {
+    "api": 0,
+    "id": "baomihua",
+    "category": "library",
+    "optional": true,
+    "entry": "./src/index.ts",
+    "runtime": "in-process",
+    "settings": "./settings.schema.json",
+    "describe": "via {cli_path}",
+    "uses": {
+      "provides": ["reelix:player@1"],
+      "operations": {
+        "sources": "read",
+        "search": "read"
+      }
+    }
+  }
+}

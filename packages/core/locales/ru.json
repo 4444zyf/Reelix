@@ -637,6 +637,7 @@
 		"title_find": "Ищу «{{name}}»",
 		"title_trending": "Смотрю, что сейчас популярно",
 		"title_play": "Получаю ссылки для просмотра: {{name}}",
+		"title_play_on": "Запускаю воспроизведение: {{name}}",
 		"title_note": "Добавляю заметку: {{name}}",
 		"release_search": "Ищу релизы: {{name}}",
 		"release_files": "Смотрю файлы релиза",

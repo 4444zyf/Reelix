@@ -280,8 +280,10 @@
 		"play": "播放",
 		"playIn": "用 {{app}} 播放",
 		"openIn": "在 {{app}} 中打开",
+		"startedIn": "已在 {{app}} 中开始播放",
+		"startFailed": "无法在 {{app}} 中开始播放",
 		"choose": "选择播放器…",
-		"none": "此作品暂无可用播放器。Infuse 需要匹配 TMDB；Swiftfin 和 Jellyfin 需要设置好 Jellyfin 插件（设置 → 插件）。",
+		"none": "此作品暂无可用播放器。Infuse 与网易爆米花需要匹配 TMDB；Swiftfin 和 Jellyfin 需要设置好 Jellyfin 插件（设置 → 插件）。",
 		"notInLibrary": "此作品还不在你的媒体库中。"
 	},
 	"discover": {

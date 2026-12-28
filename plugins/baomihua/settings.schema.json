@@ -1,0 +1,17 @@
+{
+	"type": "object",
+	"properties": {
+		"cli_path": {
+			"type": "string",
+			"x-reelix-required": true
+		},
+		"ssh_target": {
+			"type": "string",
+			"x-reelix-advanced": true
+		},
+		"credentials_id": {
+			"type": "string",
+			"x-reelix-advanced": true
+		}
+	}
+}

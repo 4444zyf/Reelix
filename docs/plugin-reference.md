@@ -108,12 +108,14 @@ export type MediaServer = { id: string; label: string; watchUsers?: string[]; in
 Kind: many. Contract: `Player`
 
 ```ts
-export type Player = { id: string; label: string; needsMediaServer?: boolean; links(requests: PlayRequest[], call: Call): Promise<(PlayerLink | null)[]>; };
+export type Player = { id: string; label: string; needsMediaServer?: boolean; links(requests: PlayRequest[], call: Call): Promise<(PlayerLink | null)[]>; canPlay?(requests: PlayRequest[], call: Call): Promise<boolean[]>; play?(request: PlayRequest, call: Call): Promise<PlayerActionResult | Outcome>; };
 ```
 
 | Method | Limit | Outcome | Optional |
 | --- | --- | --- | --- |
 | `links` | 5 s | no | no |
+| `canPlay` | 5 s | no | yes |
+| `play` | 20 s | yes | yes |
 
 ### `reelix:metadata.source@1`
 
@@ -201,7 +203,7 @@ export type ServerLibrary = { id: string; name: string; paths: string[] };
 export type ServerItemsQuery = { userId: string; kinds: ("movie" | "show")[]; filter?: "played" | "favourite"; sort?: "lastPlayed"; limit?: number; whole?: boolean; };
 export type ServerItem = { id: string; kind: "movie" | "show"; name: string; year?: number; ids: Ids; plays?: number; episodesPlayed?: number; favourite?: boolean; lastPlayedAt?: string; path?: string; };
 export type ServerEpisode = { id: string; showId: string; season: number; episode: number };
-export type PlayRequest = { ids: Ids; kind: Kind; series: boolean; season?: number; episode?: number; server?: { serverId: string; userId: string; itemId: string; publicUrl?: string }; };
+export type PlayRequest = { ids: Ids; kind: Kind; series: boolean; season?: number; episode?: number; server?: { serverId: string; userId: string; itemId: string; showItemId?: string; publicUrl?: string }; };
 export type PlayerLink = { url: string; autoplay: boolean };
 export type Rating = { value: number; scale: number };
 export type MetaHit = { ids: Ids; kind: Kind; name: string; names?: string[]; year?: number; series?: boolean; episodes?: number; rating?: Rating; note?: string };

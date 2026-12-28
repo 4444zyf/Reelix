@@ -231,7 +231,11 @@ const SEAMS: { [S in SeamId]: SeamSpec } = {
 		kind: "many",
 		data: () => undefined,
 		// Links are built, not fetched: a player that needs long is broken.
-		methods: { links: { outcomes: false, limitMs: 5_000, check: (r) => bad(list(r, checkLink), "links must return one { url, autoplay } or null per request, with an app's link (never javascript:, data: or file:)") } },
+		methods: {
+			links: { outcomes: false, limitMs: 5_000, check: (r) => bad(list(r, checkLink), "links must return one { url, autoplay } or null per request, with an app's link (never javascript:, data: or file:)") },
+			canPlay: { outcomes: false, optional: true, limitMs: 5_000, check: (r, [reqs]: any[] = []) => bad(Array.isArray(r) && (!Array.isArray(reqs) || r.length === reqs.length) && r.every((x) => typeof x === "boolean"), "canPlay must return one boolean per request") },
+			play: { outcomes: true, optional: true, limitMs: 20_000, check: (r) => bad(typeof r?.ok === "boolean" && optional(r.message, "string"), "play must return { ok, message? }") },
+		},
 	},
 	"reelix:metadata.source@1": {
 		kind: "many",

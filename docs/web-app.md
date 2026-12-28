@@ -68,15 +68,18 @@ The app is used with a finger as much as a mouse, and on iOS from the Home Scree
 
 A plugin's screen ([plugin-pages.md](plugin-pages.md)) is listed under Plugins in the sidebar and under More on a phone, with the icon its manifest names and its count of things that need the owner (shown like the Inbox's; on a phone it lights the dot on More). A built-in plugin's native screen (`"place": "main"`, such as Tracker accounts) is listed instead in the main list after Downloads, looking like Reelix's own entries, and first in More on a phone; its breadcrumb starts at its own title, with no Plugins crumb. Its address is `/plugins/<id>/<path>`: the screen moves between its pages with `reelix.go`, which changes the address and the breadcrumb without loading the frame again, and Back or a swipe back tells the frame the new path. Reelix draws the header above the frame: the breadcrumb (Plugins › the screen › its pages, at most three; on a phone only the page's title with a Back arrow), up to two buttons the screen sets, and a gear to the plugin's card in Settings. Path, titles and labels from the frame are checked for kind and length and shown as text. The frame is told to read again when the plugin says its data changed and when the owner comes back after more than a minute away, at most once a second. With the page kit, each page of the screen keeps its own scroll position inside the frame. The frame cannot load the app's webfonts, so its text is in the device's fonts; its `<html lang>` and font stacks are set so that Chinese is drawn in a Simplified Chinese face there too ([plugin-pages.md](plugin-pages.md) §1.4).
 
-## Playing: one tap into Infuse, Swiftfin or Jellyfin
+## Playing: one tap into Infuse, Swiftfin, Jellyfin or NetEase Popcorn
 
-Asked for by the owner on 2026-11-18: jump to the specific video, in one click from the library or from chat ("I want to watch…"). The links come from the players (`reelix:player@1`, [plugins.md](plugins.md) §7.9); the built-in plugin `players` has the three below. They are offered in the order of the setting `players` (Settings → Connections → Media server), and a player not in that list comes after.
+Asked for by the owner on 2026-11-18: jump to the specific video, in one click from the library or from chat ("I want to watch…"). The entries come from the players (`reelix:player@1`, [plugins.md](plugins.md) §7.9); the built-in plugin `players` has the three URL-link players below, and the optional plugin `baomihua` triggers direct playback on a desktop NetEase Popcorn (网易爆米花 / Filmly) client via its official `bmh` CLI (since NetEase Popcorn's macOS/Android builds expose no playback URL scheme). They are offered in the order of the setting `players` (Settings → Library → Playback), and a player not in that list comes after.
 
-| App | Link | What it does |
+| App | Link / Action | What it does |
 | --- | --- | --- |
 | Infuse | `infuse://movie/{tmdb}?play`, `infuse://series/{tmdb}-{season}-{episode}?play` | Finds the title in the Infuse library by TMDB ID and starts playing |
 | Swiftfin | `swiftfin://{server}/{user}/item/{item}` | Opens that film or episode's page (Swiftfin has no link that starts playback) |
 | Jellyfin web | `{public address}/web/#/details?id={item}&serverId={server}` | Opens the page in the browser |
+| NetEase Popcorn (`baomihua`) | `title.play_on` (`bmh play …`) | Runs the desktop client's official `bmh` CLI (locally or over SSH) to start playback by TMDB ID or configured source item ID |
+
+- **Importing Jellyfin into NetEase Popcorn:** Settings → Library → Playback also generates the official `https://bmh.163.com/la/?import=jellyfin&…` deep link (RFC 3986 encoded, no password or API key) alongside an offline SVG QR code for iOS/Android.
 
 - **Where:** a play button on each library poster and on the title page, one on each episode, and a play card in chat. For "I want to watch…" the agent shows the card; the owner taps it.
 - **Which episode:** the one asked for, else the media server's Next Up for the history user (the `jellyfin` plugin's `watch_users`), else the first episode in the library. Swiftfin and Jellyfin web get the server's ids for the item from the active media server (`reelix:media.server@1`), never from the `jellyfin` plugin directly.

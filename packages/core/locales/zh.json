@@ -580,6 +580,7 @@
 		"title_find": "查找“{{name}}”",
 		"title_trending": "查看当前热门",
 		"title_play": "获取《{{name}}》的播放链接",
+		"title_play_on": "开始播放《{{name}}》",
 		"title_note": "为《{{name}}》记一条备注",
 		"release_search": "搜索《{{name}}》的资源",
 		"release_files": "查看资源里的文件",

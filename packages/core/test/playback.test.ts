@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { startPlugins } from "@reelix/plugin-testing";
 import { startFakeJellyfin } from "../../../plugins/jellyfin/test/fake-jellyfin.ts";
-import { forgetPlayIndex, libraryPlayLinks, playTarget } from "../src/playback.ts";
+import { forgetPlayIndex, libraryPlayLinks, playOnPlayer, playTarget } from "../src/playback.ts";
+import { runOperation } from "../src/registry.ts";
 import { fetchTitle } from "../src/titles.ts";
 import { startFakeTmdb } from "./fakes/tmdb.ts";
 import { PLUGINS, tempApp } from "./helpers.ts";
@@ -83,6 +84,96 @@ test("play links: the exact film or next episode in Infuse, Swiftfin and Jellyfi
 		assert.ok((await libraryPlayLinks(app)).media_server_error, "unreachable here");
 		assert.deepEqual(urls((await playTarget(app, movie.id)).links), { infuse: "infuse://movie/45745?play" }, "Infuse still works");
 		assert.match((await playTarget(app, movie.id)).note!, /^Jellyfin.*Could not reach jellyfin:8096/);
+	} finally {
+		await t.close();
+		app.close();
+		await tmdb.close();
+		await jf.close();
+	}
+});
+
+test("action-capable player seam, title.play_on error paths, and library.media_server_share", async () => {
+	const tmdb = await startFakeTmdb();
+	const jf = await startFakeJellyfin({
+		apiKey: "super-secret-jf-key",
+		users: [{ name: "owner", admin: true }, { name: "guest" }],
+		library: [{ type: "Movie", name: "Sintel", year: 2010, tmdb: 45745 }],
+	});
+	const { app } = tempApp();
+	app.setConfig("tmdb.base_url", tmdb.url);
+	app.setSecret("tmdb.api_key", tmdb.apiKey);
+	app.setConfig("language", "en");
+	app.setSecret("plugins.jellyfin.api_key", jf.apiKey);
+	const t = await startPlugins([join(PLUGINS, "players"), join(PLUGINS, "jellyfin")], { app });
+	try {
+		forgetPlayIndex();
+		const movie = await fetchTitle(app, "movie", 45745);
+		const oppie = await fetchTitle(app, "movie", 872585);
+		app.db.prepare("UPDATE titles SET library_folder = ? WHERE id = ?").run("/l/Sintel", movie.id);
+		await t.manager.configure("jellyfin", { url: jf.url, public_url: "https://jf.example.com:8443/jf" });
+
+		// No action-capable player yet
+		await assert.rejects(playOnPlayer(app, movie.id), /No desktop CLI player is configured/);
+		await assert.rejects(playOnPlayer(app, oppie.id), /not in the library/);
+
+		// Register an inline mock action-capable player via seams
+		const calls: unknown[] = [];
+		let failMode: "none" | "false" | "outcome" = "none";
+		app.seams.register(
+			"reelix:player@1",
+			{
+				id: "mock-desktop",
+				label: "Mock Desktop",
+				links: async (reqs) => reqs.map(() => null),
+				canPlay: async (reqs) => reqs.map((r) => Boolean(r.ids.tmdb)),
+				play: async (req) => {
+					calls.push(req);
+					if (failMode === "false") return { ok: false, message: "player closed" };
+					if (failMode === "outcome") return { outcome: "unavailable", message: "bridge offline" };
+					return { ok: true, message: "launched" };
+				},
+			},
+			{
+				plugin: "mock-desktop",
+				builtIn: true,
+				order: 99,
+				track: (fn) => fn(),
+				isOpen: () => true,
+				signal: new AbortController().signal,
+				onFailure: () => undefined,
+			},
+		);
+
+		const target = await playTarget(app, movie.id);
+		assert.deepEqual(target.links.find((l) => l.app === "mock-desktop"), { app: "mock-desktop", label: "Mock Desktop", url: "", autoplay: true, mode: "action" });
+
+		const playersList = (await runOperation(app, "library.players", {}, { actor: "owner:web" })).output as any[];
+		assert.equal(playersList.find((p) => p.id === "mock-desktop")?.mode, "action");
+		assert.equal(playersList.find((p) => p.id === "infuse")?.mode, "link");
+
+		const played = await playOnPlayer(app, movie.id, { app: "mock-desktop" });
+		assert.equal(played.ok, true);
+		assert.equal(played.message, "launched");
+		assert.equal(calls.length, 1);
+
+		failMode = "false";
+		await assert.rejects(playOnPlayer(app, movie.id, { app: "mock-desktop" }), /player closed/);
+		failMode = "outcome";
+		await assert.rejects(playOnPlayer(app, movie.id, { app: "mock-desktop" }), /bridge offline/);
+		await assert.rejects(playOnPlayer(app, movie.id, { app: "infuse" }), /not configured for direct playback/);
+
+		// library.media_server_share never leaks API key or internal Docker URLs
+		const share = (await runOperation(app, "library.media_server_share", {}, { actor: "owner:web" })).output as any;
+		assert.equal(share.supported, true);
+		assert.equal(share.public_url, "https://jf.example.com:8443/jf");
+		assert.deepEqual(share.users, ["owner", "guest"]);
+		assert.equal(share.default_user, "owner");
+		assert.doesNotMatch(JSON.stringify(share), /super-secret-jf-key/);
+
+		await t.manager.configure("jellyfin", { url: "http://jellyfin:8096" });
+		forgetPlayIndex();
+		const dockerShare = (await runOperation(app, "library.media_server_share", {}, { actor: "owner:web" })).output as any;
+		assert.equal(dockerShare.public_url, undefined, "Docker-internal hostname is not exposed as public_url");
 	} finally {
 		await t.close();
 		app.close();

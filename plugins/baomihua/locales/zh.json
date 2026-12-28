@@ -1,0 +1,23 @@
+{
+	"name": "网易爆米花",
+	"label": "网易爆米花",
+	"description": "通过官方 bmh 命令行直接唤起桌面端网易爆米花播放指定影片或剧集。",
+	"settings": {
+		"cli_path": "bmh CLI 路径",
+		"cli_path_help": "网易爆米花官方 CLI 的路径（macOS：/Applications/网易爆米花.app/Contents/MacOS/bmh；Windows：bmh-cli.exe）。需在网易爆米花设置中开启 CLI 访问。",
+		"ssh_target": "SSH 目标（可选）",
+		"ssh_target_help": "当 Reelix 运行在 NAS、网易爆米花运行在桌面电脑时可填 user@host 或 SSH 别名（需配置免密 SSH）。",
+		"credentials_id": "片源 credentials ID（可选）",
+		"credentials_id_help": "可选的 Jellyfin/Emby 片源 ID（可通过 `bmh list-filter-sources` 获取）。留空时按 TMDB ID 匹配播放。"
+	},
+	"checks": {
+		"not_set_up": "尚未配置网易爆米花 CLI",
+		"set_up": "配置网易爆米花",
+		"bad_config": "网易爆米花 CLI 配置无效",
+		"not_found": "在 {{path}} 未找到 CLI 可执行文件",
+		"ssh_missing": "当前主机未安装 ssh 命令",
+		"unreachable": "无法通过 bmh CLI 连接网易爆米花",
+		"off": "桌面端直连播放未开启；Infuse、Swiftfin 和 Jellyfin 网页链接不受影响。",
+		"ok": "网易爆米花 CLI 响应正常"
+	}
+}
