@@ -312,7 +312,7 @@
 		"reference": "Справочник по плагинам",
 		"project": "Проект",
 		"source": "Исходный код",
-		"licence": "Лицензия MIT",
+		"licence": "Лицензия MITNC-1.0",
 		"themes": [
 			"Marquee",
 			"Paper"

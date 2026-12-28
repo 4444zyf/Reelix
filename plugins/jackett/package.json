@@ -4,7 +4,7 @@
   "description": "Finds releases through one or more Jackett servers.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

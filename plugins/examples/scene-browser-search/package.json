@@ -4,7 +4,7 @@
   "description": "Experimental opt-in image search for Scene Finder with Baidu and Yandex.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

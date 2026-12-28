@@ -4,7 +4,7 @@
   "description": "Tells Jellyfin about new and removed files, and reads what you watched there for suggestions and play links.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

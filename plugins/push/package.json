@@ -4,7 +4,7 @@
   "description": "Native notifications for the installed web app, through the browser makers' push services.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["reelix-plugin"],
   "peerDependencies": { "@reelix/plugin": "*" },
   "reelix": {

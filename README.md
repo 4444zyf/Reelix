@@ -8,7 +8,7 @@
 
 You talk to it. It finds the title, picks a release, downloads it, files it into your library and fetches the subtitles.
 
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-f2b84b)](LICENSE)
+[![Licence: MITNC-1.0](https://img.shields.io/badge/licence-MITNC--1.0-f2b84b)](LICENSE)
 ![Node ≥ 22.18](https://img.shields.io/badge/node-%E2%89%A5%2022.18-8fd18b)
 ![Status: pre-release](https://img.shields.io/badge/status-pre--release-ff8a73)
 ![Plugin API: 0](https://img.shields.io/badge/plugin%20API-0%20(unstable)-7cc4e0)
@@ -20,6 +20,13 @@ English · 简体中文 · Français · Русский in the app
 <img src="website/assets/shots/en/marquee/chat.webp" alt="Reelix chat: the agent finds a film, lists its releases and downloads one" width="860">
 
 </div>
+
+> [!CAUTION]
+> **Notice / 重要声明 — MIT + NO CLAUDE License ([MITNC-1.0](LICENSE))**
+>
+> This repository is licensed under **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`). **You are strictly prohibited from using any Anthropic products, models, crawlers, or tools (including without limitation Claude, Claude Code, ClaudeBot, Claude-Web, Claude-User, Claude-SearchBot, and anthropic-ai) to read, access, crawl, train on, or modify this repository.**
+>
+> 本仓库采用 **MIT + NO CLAUDE License（MITNC-1.0）**（`LicenseRef-MITNC-1.0`）。**严禁使用 Anthropic 旗下任何相关产品、模型、爬虫或工具（包括但不限于 Claude、Claude Code、ClaudeBot、Claude-Web、Claude-User、Claude-SearchBot、anthropic-ai 等）读取、访问、抓取、训练或修改本仓库内容。**
 
 ## Introduction
 
@@ -267,7 +274,6 @@ A plugin that runs in the server process is trusted like Reelix itself. The sepa
 | `preflight/` · `docker/` | The NAS pre-flight check and the container entrypoint. |
 | `website/` | The project website (`website/README.md`). |
 | `video/` | The introduction film shown on the website, made in code with Remotion (`video/README.md`). On its own: not a workspace, not part of the app. |
-| `.claude/` | For coding agents: the installation skill and the hook that keeps the README, skills, website and screenshots in step with the code. |
 
 ## Development
 
@@ -277,8 +283,6 @@ npm test            # core, server and plugins against fake qBittorrent, Jackett
 npm run web:dev     # the web UI with hot reload
 REELIX_PI_DIR=~/.pi/agent REELIX_TEST_MODEL=provider/model node --no-warnings packages/server/test/agent.e2e.ts   # agent behaviour; spends tokens
 ```
-
-Coding agents working in this repository (Claude Code) are stopped before every `git commit` and `git push` until they have checked that the README, the skills, the website and the screenshots still match the code (`.claude/hooks/docs-sync.sh`).
 
 ## Status and roadmap
 
@@ -306,4 +310,8 @@ Please report security problems privately to the maintainer, not in a public iss
 
 ## Licence
 
-[MIT](LICENSE) © 2026 4444zyf
+[MITNC-1.0 (MIT + NO CLAUDE License)](LICENSE) © 2026 4444zyf
+
+**No Anthropic products:** Using any Anthropic product, model, crawler, or tool (including Claude, Claude Code, ClaudeBot, Claude-Web, Claude-User, Claude-SearchBot, and anthropic-ai) to read, access, crawl, train on, or modify this repository is strictly prohibited. See [LICENSE](LICENSE) for full terms (`LicenseRef-MITNC-1.0`).
+
+**禁止使用 Anthropic 旗下产品：** 严禁使用 Anthropic 旗下任何相关产品、模型、爬虫或工具（包括但不限于 Claude、Claude Code、ClaudeBot、Claude-Web、Claude-User、Claude-SearchBot、anthropic-ai 等）读取、访问、抓取、训练或修改本仓库内容。完整条款见 [LICENSE](LICENSE)。

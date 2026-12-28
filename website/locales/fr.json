@@ -312,7 +312,7 @@
 		"reference": "Référence des plugins",
 		"project": "Projet",
 		"source": "Code source",
-		"licence": "Licence MIT",
+		"licence": "Licence MITNC-1.0",
 		"themes": [
 			"Marquee",
 			"Paper"

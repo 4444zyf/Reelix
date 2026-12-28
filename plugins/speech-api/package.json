@@ -4,7 +4,7 @@
   "description": "Turns your voice into words with a speech service that speaks OpenAI's transcription API: a provider's, or a server at home.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

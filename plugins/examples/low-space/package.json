@@ -4,7 +4,7 @@
   "description": "Reference plugin: an hourly job that adds one notice when free space runs low.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["reelix-plugin"],
   "peerDependencies": { "@reelix/plugin": "*" },
   "reelix": {

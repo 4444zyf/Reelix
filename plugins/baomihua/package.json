@@ -4,7 +4,7 @@
   "description": "Triggers direct playback on a desktop NetEase Popcorn (网易爆米花 / Filmly) client via its official bmh CLI.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["reelix-plugin"],
   "peerDependencies": { "@reelix/plugin": "*" },
   "reelix": {

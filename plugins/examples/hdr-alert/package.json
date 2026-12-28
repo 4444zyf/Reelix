@@ -4,7 +4,7 @@
   "description": "Reference plugin: tells you once per title, in the Inbox, when a search finds an HDR or Dolby Vision release of it (needs release-tags and a tagger).",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

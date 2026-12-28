@@ -4,7 +4,7 @@
   "description": "Keeps your private-tracker accounts alive: visits, check-ins and the account's figures, with warnings before something goes wrong.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

@@ -4,7 +4,7 @@
   "description": "Reference plugin: asks tagger plugins what a release name says (HDR, Atmos, …) and shows the tags beside each release.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

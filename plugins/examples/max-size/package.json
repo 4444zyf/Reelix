@@ -4,7 +4,7 @@
   "description": "Reference plugin: refuses a download larger than a size you set.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

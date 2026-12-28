@@ -4,7 +4,7 @@
   "description": "Re-reads titles, overviews and posters from TMDB when the owner's language changes.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["reelix-plugin"],
   "peerDependencies": { "@reelix/plugin": "*" },
   "reelix": {

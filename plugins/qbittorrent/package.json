@@ -4,7 +4,7 @@
   "description": "Downloads through qBittorrent's Web API (4.x and 5.x).",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

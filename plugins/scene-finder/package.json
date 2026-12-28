@@ -4,7 +4,7 @@
 	"description": "Identifies movies, TV shows and anime from screenshots and photos of screens, using skills, atomic tools, memory and self-evolution.",
 	"private": true,
 	"type": "module",
-	"license": "MIT",
+	"license": "LicenseRef-MITNC-1.0",
 	"keywords": [
 		"reelix-plugin"
 	],

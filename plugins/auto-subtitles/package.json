@@ -4,7 +4,7 @@
   "description": "After a download is filed, asks the agent to find subtitles in the owner's first wanted language.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["reelix-plugin"],
   "peerDependencies": { "@reelix/plugin": "*" },
   "reelix": {

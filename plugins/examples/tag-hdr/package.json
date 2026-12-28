@@ -4,7 +4,7 @@
   "description": "Reference plugin: a tagger for release-tags that reads HDR10, HDR10+, Dolby Vision and HLG from release names.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],

@@ -4,7 +4,7 @@
   "description": "Reference plugin: from a subtitle archive, takes SRT over ASS in the same language.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "reelix-plugin"
   ],
