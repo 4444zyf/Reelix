@@ -7,7 +7,7 @@ Related: [api.md](api.md), [2026-11-17-reelix-design.md](2026-11-17-reelix-desig
 
 ## 1. What it is
 
-Other agents can ask Reelix to report, and later to find and fetch: Claude Code while the owner is coding, Claude Desktop, a home assistant ("is the new episode in?"). They speak the Model Context Protocol (MCP) to Reelix's own server and get a handful of tools.
+Other agents can ask Reelix to report, and later to find and fetch: a coding agent while the owner is coding, a desktop MCP client, or a home assistant ("is the new episode in?"). They speak the Model Context Protocol (MCP) to Reelix's own server and get a handful of tools.
 
 Why: Reelix already holds the library, the skills and the judgement for this work. Another agent should not have to learn release names or Reelix's many operations.
 
@@ -52,9 +52,9 @@ Read on modelcontextprotocol.io on 2026-12-07:
 - **The revision before, 2025-11-25,** uses the handshake; a session id is optional there.
 - **Authorization is optional.** A server that implements it over HTTP "SHOULD" follow the OAuth 2.1 flow. A fixed bearer token is not that flow; the specification neither offers nor forbids it. A token goes in the `Authorization` header, never in the address.
 - **Tasks** (durable requests with polling) are an optional extension, no longer core.
-- **Claude Code** (code.claude.com/docs/en/mcp): a remote server is `"type": "http"` with `url` and `headers`; `${VAR}` is expanded in headers; its newer runtime speaks 2026-07-28 and falls back to the handshake. An HTTP tool call left without an answer for five minutes times out; a call running two minutes may be moved to the background, with exceptions by session.
+- **Generic HTTP MCP clients**: a remote server is commonly configured with `"type": "http"`, `url` and `headers`, where `${VAR}` expands environment variables in headers. Clients implementing 2026-07-28 fall back to the 2025-11-25 handshake when needed.
 
-Not checked: the 2026-07-28 authorization page itself; how Claude Desktop reaches a server on a home network (§7.2); the official TypeScript SDK's current release (§10, step 1).
+Not checked: the 2026-07-28 authorization page itself; how desktop MCP clients reach a server on a home network (§7.3).
 
 ## 4. Stage 1: three exact reads
 
@@ -161,7 +161,7 @@ A caller's words can steer whatever the session can reach. That is why the list 
 The only destructive operation on the list is `download_remove`, because it has a preview today.
 
 - The registry refuses an `mcp:` actor's destructive call without an approval record: the plugin rule in `runRegistered`, extended. The record is bound to the preview's target as well as the input, as it is for the agent's calls to a plugin's destructive operation.
-- `ownerApproves` is extended to park an `mcp` run. The Inbox question says who asks: "Claude Code (another agent) asks to remove …", with the preview.
+- `ownerApproves` is extended to park an `mcp` run. The Inbox question says who asks: "Home Assistant (another agent) asks to remove …", with the preview.
 - The caller gets `waiting_for_owner`. Approved: the run resumes, calls again, the record is used up. Declined, or unanswered for 24 hours: the run ends.
 - **A client can never approve.** A record is made only from an answer by `owner:*`; no MCP tool answers the Inbox; `inbox.answer` and `proposal.decide` refuse `mcp:` actors; the session has no other door.
 - Standing approvals ([standing-approvals.md](standing-approvals.md)) do not cover MCP sessions: no rule there matches an `mcp:` actor.
@@ -198,9 +198,13 @@ A client is added **without** `ask`. "May ask the assistant" and "May start down
 
 ## 7. Connecting a client
 
-### 7.1 Claude Code
+### 7.1 Streamable HTTP endpoint and token
 
-The panel after Create shows a block for `.mcp.json`:
+The one-time panel after Add shows the `/mcp` endpoint address and the bearer token on its own. Every client connects over Streamable HTTP (revisions 2026-07-28 and 2025-11-25) and sends the token as `Authorization: Bearer …` on every request.
+
+### 7.2 Generic `mcpServers` JSON configuration
+
+Inside a collapsible section, the one-time panel also offers a generic JSON snippet:
 
 ```json
 {
@@ -214,19 +218,15 @@ The panel after Create shows a block for `.mcp.json`:
 }
 ```
 
-and the token on its own, to be stored as `REELIX_MCP_TOKEN` in the environment Claude Code runs with. **The token is never placed in a command.** The panel offers no `claude mcp add … --header` line: it would leave the token in the shell's history and the process list. Inject the variable into the environment that starts Claude Code. For a settings file, use the `env` block in your private user settings at `~/.claude/settings.json`. See [Claude Code's MCP configuration reference](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json).
+**The token is never placed in a command.** Do not put the token on a CLI command line (it leaks into shell history and the process list) or into shared project files. Set `REELIX_MCP_TOKEN` in the environment that starts your MCP client.
 
-### 7.2 Claude Desktop
+### 7.3 Desktop MCP clients (not yet built)
 
-Not verified, so a plan to check. Believed: its remote connectors expect OAuth and are reached from Anthropic's side, which cannot see a home NAS; and it installs local servers from a one-file bundle with a form for settings. If so, the panel offers a bundle holding a small stdio program that forwards to `/mcp`; Desktop asks for the address and the token and keeps the token in the system's keychain. Otherwise Desktop waits.
-
-### 7.3 Anything else
-
-The address, the token, and: "send it as `Authorization: Bearer …` on every request; Streamable HTTP; revisions 2026-07-28 and 2025-11-25".
+Some desktop MCP clients expect OAuth for remote connectors and cannot reach a home NAS directly, and instead install local stdio bundles with a form for settings. If needed after checking target clients, Reelix could offer a small stdio forwarding bundle that asks for the address and token and keeps the token in the system keychain. Until then, desktop clients that cannot use remote Streamable HTTP with bearer auth wait.
 
 ### 7.4 The card
 
-In words; mock-ups come later through Stitch. **Settings → Services → Other agents**: where agents may connect from (`mcp.allow_from`, with the sentence about encryption); the clients, one row each with name, what it may do, last used, today's use, and a menu (Change, Revoke); a row opens to its last 20 calls. **Add a client**: a name and a kind; one button. Then the one-time panel. One form, one Save; no command on the NAS.
+In words; mock-ups come later through Stitch. **Settings → Services → Other agents**: where agents may connect from (`mcp.allow_from`, with the sentence about encryption); the clients, one row each with name, what it may do, last used, today's use, and a menu (Change, Revoke); a row opens to its last 20 calls. **Add a client**: a name and one button. Then the one-time panel. One form, one Save; no command on the NAS.
 
 **Languages.** The card: `packages/web/src/locales/{en,zh,fr,ru}/settings.json`. The approval question, limit notices and the client's name in Activity: `packages/core/locales/*.json`. Tool descriptions stay English. The assistant answers a request in the request's language.
 
@@ -253,18 +253,18 @@ Agreed on 2026-12-08; each question was answered with its recommendation.
 | 5 | Follows through `ask` | **Not in this version** |
 | 6 | Fixed tokens instead of OAuth | **Yes**; hosted connectors cannot connect |
 | 7 | Keep each call's words for 30 days | **Yes** |
-| 8 | Claude Desktop | **After Claude Code**, once §7.2 is checked |
+| 8 | Desktop stdio bundle | **After Streamable HTTP**, once §7.3 is checked |
 | 9 | Approving a client's removal on Telegram | **As every approval:** only on a channel allowed to approve |
 
 ## 10. Build order
 
 **Stage 1**
 
-1. **The SDK check.** One pinned version of the official TypeScript SDK; a test that it serves 2026-07-28 and the 2025-11-25 handshake from a Hono route, with Claude Code as a client. Nothing else starts before this passes.
+1. **The SDK check.** One pinned version of the official TypeScript SDK; a test that it serves 2026-07-28 and the 2025-11-25 handshake from a Hono route, with a real MCP client. Nothing else starts before this passes.
 2. **Clients and tokens.** `mcp_clients`, the four operations, the hash, revocation.
 3. **The door.** `/mcp`: `mcp.allow_from`, the origin and token checks, the attempt limit, the rate limit, `mcp_calls`.
 4. **The list and the three tools.** The allowlist with its field lists, redaction through every string, tests that an unlisted field or operation cannot come out.
-5. **The card and the Claude Code panel**, after mock-ups in Stitch; four languages. api.md, README, website follow.
+5. **The card and the one-time panel**, after mock-ups in Stitch; four languages. api.md, README, website follow.
 
 **Stage 2**, after the owner's answer to question 1
 
@@ -273,13 +273,13 @@ Agreed on 2026-12-08; each question was answered with its recommendation.
 8. **Approval** (§5.3): parking for this kind, the target-bound record, the question naming the client; the test that no client path makes a record.
 9. **The session**: its tool list, its prompt, the skills question; tests that every tool not listed is absent.
 10. **`reelix_ask` requires the client's ask grant.** `reelix_status` checks handle ownership. Both grant switches are available in Settings.
-11. **Claude Desktop**, once §7.2 is checked.
+11. **Desktop stdio bundle**, once §7.3 is checked.
 
 ## Implementation status
 
-- **Stage 1.** Migration 20 in `packages/core/src/db.ts` adds clients, calls, and ask records. `packages/core/src/mcp.ts` manages hashed tokens, grants, field selection, and call history. `packages/server/src/mcp.ts` serves the three read tools and status through the pinned SDK. It checks the connecting address, origin, bearer token, and rate before dispatch.
+- **Stage 1.** Migration 20 in `packages/core/src/db.ts` adds clients, calls, and ask records; Migration 29 drops the obsolete `mcp_clients.kind` column and removes the legacy client preset selector. `packages/core/src/mcp.ts` manages hashed tokens, grants, field selection, and call history. `packages/server/src/mcp.ts` serves the three read tools and status through the pinned SDK. It checks the connecting address, origin, bearer token, and rate before dispatch.
 - **Stage 2.** `packages/server/src/mcp-ask.ts` and `packages/server/src/jobs.ts` handle idempotency, queueing and resumption, deadlines, spend, and revocation. The MCP session in `packages/server/src/agent/host.ts` and `agent/mcp-tools.ts` checks spend before each model request. The registry checks the grant and operation limits again. Removal requires a target-bound owner approval.
-- **Web.** The localized **Other agents** card in `packages/web/src/components/settings/OtherAgents.tsx` shows grants and recent calls, and issues the token and a separate copyable configuration once. The Inbox and Activity name the client. The browser check exercised client creation, copying, token dismissal, and revocation at 375 px in Marquee and Paper.
-- **Verification.** `packages/server/test/mcp.test.ts` exercises both SDK revisions and the Hono endpoint, grants, filtered answers, approval, and job limits. Claude Code 2.1.337 connected on loopback with `.mcp.json` and an environment variable. Its health check used `server/discover` and `tools/list` over revision 2026-07-28. A scripted Pi session over HTTP added a release through fake Jackett and qBittorrent, parked a removal, and completed it after approval through the owner API.
+- **Web.** The localized **Other agents** card in `packages/web/src/components/settings/OtherAgents.tsx` shows grants and recent calls, and issues the endpoint, token, and a collapsible generic `mcpServers` JSON snippet once. The Inbox and Activity name the client. The browser check exercised client creation, copying, token dismissal, and revocation at 375 px in Marquee and Paper.
+- **Verification.** `packages/server/test/mcp.test.ts` exercises both SDK revisions and the Hono endpoint, grants, filtered answers, approval, job limits, and Migration 29. A compatible MCP client connected on loopback with `mcpServers` JSON and an environment variable; its health check used `server/discover` and `tools/list` over revision 2026-07-28. A scripted Pi session over HTTP added a release through fake Jackett and qBittorrent, parked a removal, and completed it after approval through the owner API.
 - **After review (2026-12-08).** `packages/server/src/watcher.ts` leaves a download an ask started to the owner instead of starting an agent job (§5.2). `mcpDoor` in `packages/server/src/mcp.ts` also checks the `Host` header of a loopback connection, and `/mcp` counts wrong tokens apart from the web sign-in (`AttemptLimit` in `packages/server/src/auth.ts`; §4.3). `McpAsks` settles parked runs whose question was answered before a restart (§5.4). The revocation and deadline tests now check that the running turn receives the abort signal and that the work budget is kept across a real park and resume.
-- **Pending live checks.** Claude Desktop needs a device check before choosing a connection method. The removal-approval path uses the existing Telegram channel permission. Delivery to the owner's Telegram account and runs against their live downloader and model were outside the local verification.
+- **Pending live checks.** Desktop MCP clients need a device check before choosing a connection method. The removal-approval path uses the existing Telegram channel permission. Delivery to the owner's Telegram account and runs against their live downloader and model were outside the local verification.

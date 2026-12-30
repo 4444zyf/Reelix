@@ -70,7 +70,7 @@ Most tools in this space are rule systems with a chat box added. Reelix is the o
 | **A browser of its own** | The agent has a Chromium with a live view, for sites that need a person to sign in. It reads pages as text or works from screenshots, and plugins open pages of their own in it. |
 | **Tracker accounts** | Keeps your private-tracker accounts alive: a daily visit and check-in in each site's own browser profile, the account's figures, and a warning before a low ratio, an H&R or the inactivity limit costs you the account. 2FA codes and captchas are asked in the Inbox or Telegram. Search and download from these sites alongside Jackett. Add, edit and remove sites on the page itself or in chat; a login goes into the page's form or the secret field, never into the conversation. It can also work towards a goal you set, a ratio or an amount of upload, by seeding free torrents from a plan you approve in the web app. That part is off until you set its folder and space budget, is offered for one site only, and has not yet had its live check on that site. |
 | **Plugins** | Indexers, subtitle sources, downloaders, notifiers, chat channels and more. 15 built in, 13 examples, and the agent can write one for you. |
-| **Other agents** | Reelix is an MCP server: Claude Code or another MCP client can check the library and downloads. Per client, you can also let it ask Reelix's assistant or start downloads; a removal it asks for waits for your yes. |
+| **Other agents** | Reelix is an MCP server: compatible MCP clients can check the library and downloads. Per client, you can also let one ask Reelix's assistant or start downloads; a removal it asks for waits for your yes. |
 | **Themes and languages** | Two themes (Marquee, Paper) and your own as a folder. English, 简体中文, Français, Русский everywhere. |
 | **Any model** | Every model is reached through pi. Roles with fallback, and an optional [magpie](https://github.com/yetone/magpie) gateway. |
 
@@ -158,12 +158,12 @@ Something wrong? Settings → Overview → Doctor, or `docker compose exec -u <P
 
 ### For agents
 
-Give this to a coding agent (Claude Code, or any agent with a shell) that can reach the machine:
+Give this to a coding agent with a shell (excluding Anthropic products under [MITNC-1.0](LICENSE)) that can reach the machine:
 
 ```text
 Install Reelix on this machine: https://github.com/4444zyf/Reelix
 
-Clone the repository, then read .claude/skills/install-reelix/SKILL.md in it
+Clone the repository, then read docs/install-with-agent.md in it
 and follow it step by step.
 
 Before you start anything, find out what is already installed: Docker, Docker
@@ -242,7 +242,7 @@ A plugin that runs in the server process is trusted like Reelix itself. The sepa
 | Document | What it covers |
 | --- | --- |
 | [Design](docs/2026-11-17-reelix-design.md) | What Reelix is, its principles, architecture and safety rules. |
-| [Deployment](docs/deployment.md) | Docker Compose, services, users and files, pre-flight. |
+| [Deployment](docs/deployment.md) · [Agent install guide](docs/install-with-agent.md) | Docker Compose, services, users and files, pre-flight; step-by-step runbook for coding agents. |
 | [Plugins: design](docs/plugins.md) | Seams, hooks, effects, trust, distribution. |
 | [Plugins: guide](docs/plugin-guide.md) · [reference](docs/plugin-reference.md) | Writing a plugin, with recipes; everything a plugin can use. |
 | [Settings](docs/settings.md) | The Settings page: service cards, credentials, states, Doctor. |
@@ -287,12 +287,12 @@ REELIX_PI_DIR=~/.pi/agent REELIX_TEST_MODEL=provider/model node --no-warnings pa
 ## Status and roadmap
 
 - **Built:** the media loop (identify, search, download, organise, subtitles), follows, adoption of existing downloads, registering an existing library in place, the web UI and installable web app, Telegram, background jobs, trends, subtitle translation, the plugin system with its process runtime and separate system users in the container, several library folders per media type, and Settings with a card per service, a Doctor in your language and model sign-in in the page. Built most recently, and tested against fake services only: standing approvals (one operation, `download.remove`, for a named plugin), the collection curator, watch-along, voice, film night, the MCP server and the tracker strategy.
-- **Next:** a long run on a real NAS under Compose; the owner's review of the plugin API before it is declared `api: 1`; and the live checks the newest features still lack: watch-along against a real Jellyfin and its players, voice on an iPhone and with a real speech service, film night with guests over an HTTPS proxy, Claude Desktop as an MCP client, and the tracker strategy's first run on its one site and on a real qBittorrent.
+- **Next:** a long run on a real NAS under Compose; the owner's review of the plugin API before it is declared `api: 1`; and the live checks the newest features still lack: watch-along against a real Jellyfin and its players, voice on an iPhone and with a real speech service, film night with guests over an HTTPS proxy, desktop MCP clients, and the tracker strategy's first run on its one site and on a real qBittorrent.
 - **Reserved, not built:** a plugin index, published images and packages, an MCP plugin runtime (Reelix using an MCP server as a plugin), guest voting over Telegram.
 
 ## Contributing
 
-Contributions are welcome, and a plugin is the easiest way in: it needs no knowledge of Reelix's code. For changes to Reelix itself, the rules are short and in [CLAUDE.md](CLAUDE.md):
+Contributions are welcome, and a plugin is the easiest way in: it needs no knowledge of Reelix's code. For changes to Reelix itself, the rules are short and in [AGENTS.md](AGENTS.md):
 
 - **Docs first.** A design is written into `docs/` and agreed before it is coded.
 - **No dead code.** When a change makes code unused, it goes in the same change.

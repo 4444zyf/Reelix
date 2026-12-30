@@ -20,7 +20,6 @@ import { Disclosure, LIST_BUTTON, Row, SaveBar, useConfigDraft } from "./form";
 import { ServiceCard } from "./Services";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-type Kind = McpClientInfo["kind"];
 type AllowFrom = { address: string; via: "proxy" | "tunnel" }[];
 
 /** A block of text with a Copy button: the configuration and the token, each copied on its own. */
@@ -63,8 +62,8 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
 	);
 }
 
-/** Shown once, after Add: the configuration for the client, and the token alone, never on a command line (§7.1). */
-function OncePanel({ name, kind, token, onDone }: { name: string; kind: Kind; token: string; onDone: () => void }) {
+/** Shown once, after Add: the endpoint and token, plus a generic mcpServers JSON snippet (§7.1–§7.2). */
+function OncePanel({ name, token, onDone }: { name: string; token: string; onDone: () => void }) {
 	const { t } = useTranslation("settings");
 	const url = `${location.origin}/mcp`;
 	const config = JSON.stringify({ mcpServers: { reelix: { type: "http", url, headers: { Authorization: "Bearer ${REELIX_MCP_TOKEN}" } } } }, null, 2);
@@ -72,19 +71,15 @@ function OncePanel({ name, kind, token, onDone }: { name: string; kind: Kind; to
 		<div className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3" data-testid="mcp-once">
 			<p className="text-sm font-medium">{t("agents.onceTitle", { name })}</p>
 			<p className="text-sm text-warning">{t("agents.onceWarning")}</p>
-			{kind === "claude_code" ? (
-				<>
-					<CopyBlock label={t("agents.configLabel")} text={config} />
-					<CopyBlock label={t("agents.tokenLabel")} text={token} />
+			<CopyBlock label={t("agents.addressLabel")} text={url} />
+			<CopyBlock label={t("agents.tokenLabel")} text={token} />
+			<p className="text-sm text-muted-foreground">{t("agents.otherHow")}</p>
+			<Disclosure title={t("agents.configLabel")}>
+				<div className="space-y-2">
+					<CopyBlock label={t("agents.configSnippet")} text={config} />
 					<p className="text-sm text-muted-foreground">{t("agents.tokenWhere")}</p>
-				</>
-			) : (
-				<>
-					<CopyBlock label={t("agents.addressLabel")} text={url} />
-					<CopyBlock label={t("agents.tokenLabel")} text={token} />
-					<p className="text-sm text-muted-foreground">{t("agents.otherHow")}</p>
-				</>
-			)}
+				</div>
+			</Disclosure>
 			{location.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <p className="text-sm text-muted-foreground">{t("agents.addressNote")}</p>}
 			<Button type="button" onClick={onDone}>
 				{t("agents.done")}
@@ -93,20 +88,19 @@ function OncePanel({ name, kind, token, onDone }: { name: string; kind: Kind; to
 	);
 }
 
-/** Add a client: a name and a kind, one button; the token is then shown once. */
+/** Add a client: a name and one button; the token is then shown once. */
 function AddClient() {
 	const { t } = useTranslation("settings");
 	const qc = useQueryClient();
 	const [name, setName] = useState("");
-	const [kind, setKind] = useState<Kind>("claude_code");
 	const [busy, setBusy] = useState(false);
-	const [made, setMade] = useState<{ name: string; kind: Kind; token: string }>();
+	const [made, setMade] = useState<{ name: string; token: string }>();
 	if (made) return <OncePanel {...made} onDone={() => setMade(undefined)} />;
 	const add = async () => {
 		setBusy(true);
 		try {
-			const r = await op<{ client: McpClientInfo; token: string }>("mcp.client_add", { name: name.trim(), kind });
-			setMade({ name: r.client.name, kind, token: r.token });
+			const r = await op<{ client: McpClientInfo; token: string }>("mcp.client_add", { name: name.trim() });
+			setMade({ name: r.client.name, token: r.token });
 			setName("");
 			qc.invalidateQueries({ queryKey: ["mcp.clients"] });
 		} catch (e) {
@@ -121,18 +115,7 @@ function AddClient() {
 			<div className="flex flex-wrap items-end gap-2">
 				<label className="min-w-0 flex-1 space-y-1 text-sm">
 					<span className="block text-xs text-muted-foreground">{t("agents.name")}</span>
-					<Input value={name} maxLength={80} placeholder="Claude Code" onChange={(e) => setName(e.target.value)} />
-				</label>
-				<label className="w-full space-y-1 text-sm sm:w-48">
-					<span className="block text-xs text-muted-foreground">{t("agents.kind")}</span>
-					<Select
-						value={kind}
-						onValueChange={(v) => setKind(v as Kind)}
-						options={[
-							{ value: "claude_code", label: t("agents.kinds.claude_code") },
-							{ value: "other", label: t("agents.kinds.other") },
-						]}
-					/>
+					<Input value={name} maxLength={80} placeholder={t("agents.namePlaceholder")} onChange={(e) => setName(e.target.value)} />
 				</label>
 				<Button type="submit" disabled={busy || !name.trim()}>
 					{busy ? <Spinner /> : <Plus />} {t("agents.add")}
@@ -242,7 +225,6 @@ function ClientRow({ client }: { client: McpClientInfo }) {
 				)}
 			</div>
 			<p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-				<span>{t(`agents.kinds.${client.kind}`)}</span>
 				<span>{client.last_used_at ? t("agents.lastUsed", { when: timeAgo(client.last_used_at) }) : t("agents.neverUsed")}</span>
 				{live && <span>{t("agents.today", { calls: formatNumber(client.today.calls), asks: formatNumber(client.today.asks), downloads: formatNumber(client.today.downloads) })}</span>}
 				{client.revoked_at && <span>{t("agents.revokedAt", { date: formatDateTime(client.revoked_at) })}</span>}
@@ -331,7 +313,7 @@ export function OtherAgentsCard({ config }: { config: Record<string, unknown> })
 	const clients = useQuery({ queryKey: ["mcp.clients"], queryFn: () => op<McpClientInfo[]>("mcp.clients") });
 	const live = (clients.data ?? []).filter((c) => !c.revoked_at);
 	return (
-		<ServiceCard id="agents" title={t("agents.title")} state={live.length ? "connected" : "unused"} effect={live.length ? t("agents.what", { names: live.map((c) => c.name).join(", ") }) : t("agents.unused")} search={["mcp", "claude code", "agent", "token"]}>
+		<ServiceCard id="agents" title={t("agents.title")} state={live.length ? "connected" : "unused"} effect={live.length ? t("agents.what", { names: live.map((c) => c.name).join(", ") }) : t("agents.unused")} search={["mcp", "agent", "token"]}>
 			<p className="text-sm text-muted-foreground">{t("agents.intro")}</p>
 			<AllowFrom config={config} />
 			{clients.isLoading ? (

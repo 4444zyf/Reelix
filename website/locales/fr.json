@@ -150,7 +150,7 @@
 			},
 			{
 				"title": "Ouvert aux autres agents",
-				"text": "Claude Code ou un autre client MCP peut consulter votre bibliothèque et vos téléchargements. Vous choisissez quels clients peuvent interroger Reelix ou lancer un téléchargement."
+				"text": "Tout client MCP compatible peut consulter votre bibliothèque et vos téléchargements. Vous choisissez quels clients peuvent interroger Reelix ou lancer un téléchargement."
 			},
 			{
 				"title": "À votre image",

@@ -131,7 +131,7 @@ The listener is plain HTTP on the NAS, like the web app. That is the honest firs
 - **Guests on the home network or the owner's VPN** reach `http://<nas>:7879`. A token read off the home network lets someone change one film vote; that is the whole risk.
 - **Guests elsewhere:** the owner may publish **only this port** through a tunnel or reverse proxy they already run, which adds HTTPS. The web app, its sign-in page and its API stay unpublished. Reelix opens no port to the internet and no tunnel by itself.
 - The HTTP or HTTPS origin written into invitations is the setting `web.guest_url` (Settings → System, owner only like the rest of `web`). Empty: the host the owner's browser is using, with the guest port.
-- Under Docker the port must be published; `docker-compose.example.yml` and the `install-reelix` skill gain the line. Doctor checks the listener when a plan is live.
+- Under Docker the port must be published; `docker-compose.example.yml` and `docs/install-with-agent.md` gain the line. Doctor checks the listener when a plan is live.
 
 A dedicated HTTPS origin for guests, as the review asked for, cannot be required of every home NAS: it needs a host name and a certificate the guest's phone trusts. The separate port gives the same isolation of code and data, and lets an owner who has HTTPS put it in front. (Question 1.)
 

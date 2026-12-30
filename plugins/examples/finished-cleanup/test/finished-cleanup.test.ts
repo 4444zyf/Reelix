@@ -166,7 +166,7 @@ test(`finished-cleanup (${runtime}) under a standing approval: its own proposals
 			assert.ok(made!.steps.every((s) => !s.result), actor);
 			assert.equal(w.qb.torrents.size, 4, actor);
 		}
-		await assert.rejects(runOperation(w.app, "finished-cleanup.propose", {}, { actor: "mcp:claude-desktop" }), /not available to other agents/);
+		await assert.rejects(runOperation(w.app, "finished-cleanup.propose", {}, { actor: "mcp:desktop-agent" }), /not available to other agents/);
 		assert.equal(listProposals(w.app, "all").length, seen.size);
 		assert.equal(w.qb.torrents.size, 4);
 

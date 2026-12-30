@@ -256,7 +256,7 @@ test("the restatement shows exactly the thresholds that are enforced", async (t)
 test("only the owner approves; at most five are active; approval posts one notice", async (t) => {
 	const w = await world(t);
 	const d = await w.draft();
-	for (const actor of ["agent:t1", "job:r1", PLUGIN, "channel:telegram", "mcp:claude"]) await assert.rejects(runOperation(w.app, "standing.approve", { id: d.id }, { actor }), (e: ReelixError) => e.code === "owner_only", actor);
+	for (const actor of ["agent:t1", "job:r1", PLUGIN, "channel:telegram", "mcp:agent"]) await assert.rejects(runOperation(w.app, "standing.approve", { id: d.id }, { actor }), (e: ReelixError) => e.code === "owner_only", actor);
 	const a = await w.approve(d.id);
 	assert.equal(a.state, "active");
 	assert.ok(a.expires_at && Math.abs(Date.parse(a.expires_at) - Date.now() - 90 * DAY * 1000) < 60_000, "90 days by default");
@@ -464,7 +464,7 @@ test("a proposal: covered steps run at once under the plugin's name, the rest be
 		await uncovered(`a turn of ${actor}`, (x) => originatedBy(actor, () => propose(PLUGIN, [{ hash: x.hash, delete_data: true }])));
 	}
 	const x = w.add({ days: 20 });
-	await assert.rejects(propose("mcp:claude-desktop", [{ hash: x.hash, delete_data: true }]), /not available to other agents/);
+	await assert.rejects(propose("mcp:desktop-agent", [{ hash: x.hash, delete_data: true }]), /not available to other agents/);
 	assert.ok(w.transfers.has(x.hash));
 });
 

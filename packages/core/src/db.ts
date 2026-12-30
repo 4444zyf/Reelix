@@ -474,7 +474,7 @@ const MIGRATIONS: string[] = [
 	CREATE TABLE mcp_clients (
 		id TEXT PRIMARY KEY,                -- mc_…
 		name TEXT NOT NULL,
-		kind TEXT NOT NULL,                 -- claude_code | other
+		kind TEXT NOT NULL,                 -- retired in migration 29
 		token_hash TEXT NOT NULL UNIQUE,    -- SHA-256 of the token, which is shown once and kept nowhere
 		may_ask INTEGER NOT NULL DEFAULT 0,
 		may_download INTEGER NOT NULL DEFAULT 0,
@@ -744,6 +744,8 @@ const MIGRATIONS: string[] = [
 	CREATE INDEX IF NOT EXISTS downloads_state_added ON downloads(state, added_at DESC);
 	CREATE INDEX IF NOT EXISTS inbox_status_created_id ON inbox(status, created_at DESC, id DESC);
 	`,
+	// 29: remove the obsolete client kind column from mcp_clients (docs/mcp-server.md)
+	`ALTER TABLE mcp_clients DROP COLUMN kind;`,
 ];
 
 export function openDb(path: string): Db {

@@ -162,13 +162,14 @@ test("H9 db: Migration #28 schema, handles backfill, idempotency, and dropRecent
 				assert.ok(indexes.has(idx), `missing index ${idx}`);
 			}
 
-			// Re-opening is idempotent and keeps a single schema_version row at 28.
+			// Re-opening is idempotent and keeps a single schema_version row at 29.
 			const versions = db.prepare("SELECT v FROM schema_version").all() as { v: number }[];
-			assert.deepEqual(versions.map((r) => r.v), [28]);
+			assert.deepEqual(versions.map((r) => r.v), [29]);
 
-			// Rewind through dropRecentTables to v27 and verify handles backfill on migration #28.
+			// Rewind through dropRecentTables to v19 so migrations 20..29 (including mcp_clients and handles backfill) replay cleanly.
 			dropRecentTables(db);
-			db.prepare("UPDATE schema_version SET v = 27").run();
+			db.exec("ALTER TABLE job_runs DROP COLUMN due_at; DROP INDEX IF EXISTS inbox_programme;");
+			db.prepare("UPDATE schema_version SET v = 19").run();
 			db.prepare("INSERT INTO handles (id, payload_json, created_at) VALUES ('h1', ?, '2026-01-02T03:04:05.000Z')").run(
 				JSON.stringify({ provider: "jackett", ref: "ref-123" }),
 			);
@@ -181,7 +182,7 @@ test("H9 db: Migration #28 schema, handles backfill, idempotency, and dropRecent
 				last_used_at: string;
 			};
 			assert.deepEqual({ ...h1 }, { provider: "jackett", ref: "ref-123", last_used_at: "2026-01-02T03:04:05.000Z" });
-			assert.deepEqual((db.prepare("SELECT v FROM schema_version").all() as { v: number }[]).map((r) => r.v), [28]);
+			assert.deepEqual((db.prepare("SELECT v FROM schema_version").all() as { v: number }[]).map((r) => r.v), [29]);
 		} finally {
 			db.close();
 		}
@@ -206,7 +207,7 @@ test("H9 db: concurrent openDb calls initialize schema_version once without erro
 		const db = new DatabaseSync(dbPath);
 		try {
 			const versions = db.prepare("SELECT v FROM schema_version").all() as { v: number }[];
-			assert.deepEqual(versions.map((r) => r.v), [28]);
+			assert.deepEqual(versions.map((r) => r.v), [29]);
 		} finally {
 			db.close();
 		}

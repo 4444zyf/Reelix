@@ -837,7 +837,6 @@ export type FilmNight = {
 export type McpClientInfo = {
 	id: string;
 	name: string;
-	kind: "claude_code" | "other";
 	may_ask: boolean;
 	may_download: boolean;
 	limits: { asks_per_day: number; downloads_per_day: number; tokens_per_day: number; usd_per_day: number };

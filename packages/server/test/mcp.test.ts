@@ -4,7 +4,7 @@ import { createFauxCore, fauxAssistantMessage, fauxToolCall } from "@earendil-wo
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Hono } from "hono";
-import { MCP_RUN_LIMITS, addInbox, answerInbox, approvalRequest, createApproval, destructiveApproval, dismissInbox, hasApproval, listMcpClients, nowIso, runOperation, spendDay } from "@reelix/core";
+import { MCP_RUN_LIMITS, addInbox, answerInbox, approvalRequest, createApproval, destructiveApproval, dismissInbox, hasApproval, listMcpClients, nowIso, openDb, runOperation, spendDay } from "@reelix/core";
 import { insertTitle, tempApp } from "../../core/test/helpers.ts";
 import { startFakeTmdb } from "../../core/test/fakes/tmdb.ts";
 import { AgentHost, REPO_ROOT } from "../src/agent/host.ts";
@@ -24,7 +24,7 @@ import { Watcher } from "../src/watcher.ts";
 type App = ReturnType<typeof tempApp>["app"];
 
 async function addClient(app: App, o: { may_ask?: boolean; may_download?: boolean; name?: string } = {}) {
-	const r = await runOperation(app, "mcp.client_add", { name: o.name ?? "Claude Code" }, { actor: "owner:web" });
+	const r = await runOperation(app, "mcp.client_add", { name: o.name ?? "Home Assistant" }, { actor: "owner:web" });
 	const { client, token } = r.output as { client: { id: string }; token: string };
 	if (o.may_ask || o.may_download) await runOperation(app, "mcp.client_change", { id: client.id, may_ask: !!o.may_ask, may_download: !!o.may_download }, { actor: "owner:web" });
 	return { id: client.id, token, actionId: r.actionId! };
@@ -180,6 +180,37 @@ test("a token is shown once, kept only as a hash and never in the ledger; the cl
 	}
 	assert.equal(((await runOperation(app, "mcp.clients", {}, { actor: "agent:t1" })).output as unknown[]).length, 1, "the assistant can say which clients exist");
 	app.close();
+});
+
+test("mcp.client_add and mcp.clients omit kind, and Migration #29 drops mcp_clients.kind while keeping rows", async () => {
+	const { app, root } = tempApp();
+	const r = await runOperation(app, "mcp.client_add", { name: "Home Assistant" }, { actor: "owner:web" });
+	const added = (r.output as { client: Record<string, unknown> }).client;
+	assert.equal("kind" in added, false);
+	const listed = (await runOperation(app, "mcp.clients", {}, { actor: "owner:web" })).output as Record<string, unknown>[];
+	assert.equal(listed.length, 1);
+	assert.equal("kind" in listed[0]!, false);
+	assert.equal("kind" in listMcpClients(app)[0]!, false);
+
+	// Rewind to v28 with a legacy `kind` column and two rows, then re-open to replay Migration #29.
+	app.db.exec("DELETE FROM mcp_clients; ALTER TABLE mcp_clients ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'; UPDATE schema_version SET v = 28;");
+	app.db.prepare("INSERT INTO mcp_clients (id, name, kind, token_hash, limits_json, created_at) VALUES (?, ?, ?, ?, '{}', ?)").run("mc_1", "Legacy One", "legacy", "1".repeat(64), nowIso());
+	app.db.prepare("INSERT INTO mcp_clients (id, name, kind, token_hash, limits_json, created_at) VALUES (?, ?, ?, ?, '{}', ?)").run("mc_2", "Legacy Two", "other", "2".repeat(64), nowIso());
+	app.close();
+
+	const db = openDb(join(root, "data", "reelix.db"));
+	try {
+		assert.equal((db.prepare("SELECT v FROM schema_version").get() as { v: number }).v, 29);
+		const cols = (db.prepare("PRAGMA table_info('mcp_clients')").all() as { name: string }[]).map((c) => c.name);
+		assert.equal(cols.includes("kind"), false);
+		const rows = (db.prepare("SELECT id, name FROM mcp_clients ORDER BY id").all() as { id: string; name: string }[]).map((row) => ({ id: row.id, name: row.name }));
+		assert.deepEqual(rows, [
+			{ id: "mc_1", name: "Legacy One" },
+			{ id: "mc_2", name: "Legacy Two" },
+		]);
+	} finally {
+		db.close();
+	}
 });
 
 // ------------------------------------------------------------------ the list (§4.2, §5.2)
@@ -467,7 +498,7 @@ test("a removal waits for the owner: approved, the run goes back through the que
 	const { app, asks, host, jobs } = world(async (prompt, threadId) => {
 		if (prompt.startsWith("The owner approved")) return { state: "done", text: "Removed." };
 		const run = (app.db.prepare("SELECT job_run_id FROM threads WHERE id = ?").get(threadId) as any).job_run_id;
-		inbox = addInbox(app, { kind: "question", title: "Claude Code (another agent) asks to remove a download", body: "Remove the torrent X", options: ["Approve", "Decline"], source: `mcp:x:${run}`, job_run_id: run, payload: { approval: approvalRequest("download.remove", { hash: "a".repeat(40), delete_data: false }, `mcp:x:${run}`, new Date(Date.now() + 3600_000).toISOString(), { hash: "a".repeat(40) }) } }).id;
+		inbox = addInbox(app, { kind: "question", title: "Home Assistant (another agent) asks to remove a download", body: "Remove the torrent X", options: ["Approve", "Decline"], source: `mcp:x:${run}`, job_run_id: run, payload: { approval: approvalRequest("download.remove", { hash: "a".repeat(40), delete_data: false }, `mcp:x:${run}`, new Date(Date.now() + 3600_000).toISOString(), { hash: "a".repeat(40) }) } }).id;
 		return { state: "done", text: "Asked.", parkedOn: inbox };
 	});
 	const { id } = await addClient(app, { may_ask: true });
@@ -672,7 +703,7 @@ test("a download an ask started never starts an agent job: stalled or not filed 
 		assert.deepEqual(runs("stalled"), [owners], "only the owner's own download gets the stalled job");
 		assert.equal(host.prompts.length, 1);
 		assert.match(host.prompts[0]!, /Owners\.Own\.2019/);
-		assert.deepEqual(notices().map((n) => n.title), ["A download started by Claude Code has stalled"]);
+		assert.deepEqual(notices().map((n) => n.title), ["A download started by Home Assistant has stalled"]);
 		assert.match(notices()[0]!.body, /Asked\.For\.2019 has made no progress for 48 hours/);
 
 		qb.complete(theirs);
@@ -683,7 +714,7 @@ test("a download an ask started never starts an agent job: stalled or not filed 
 		assert.equal(host.prompts.length, 2, "the agent files only the owner's own");
 		assert.match(host.prompts[1]!, /Owners\.Own\.2019/);
 		assert.ok(!host.prompts.some((p) => p.includes("Asked.For") || p.includes(theirs)), "no agent turn ever saw the client's download");
-		assert.deepEqual(notices().map((n) => n.title), ["A download started by Claude Code has stalled", "A download started by Claude Code needs filing by hand"]);
+		assert.deepEqual(notices().map((n) => n.title), ["A download started by Home Assistant has stalled", "A download started by Home Assistant needs filing by hand"]);
 		assert.match(notices()[1]!.body, /Asked\.For\.2019 finished, but Reelix could not file it by code: The download has no title recorded/);
 		assert.equal((app.db.prepare("SELECT state FROM job_runs WHERE kind = 'file_download' AND json_extract(payload_json, '$.hash') = ?").get(theirs) as { state: string }).state, "succeeded");
 	} finally {

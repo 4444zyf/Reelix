@@ -489,7 +489,7 @@ export type SceneMatchJudgment = {
 
 ### 8.1 独立插件页（Phase 2，Plugins 下，先走 Google Stitch）
 
-- **视觉门禁**：编码 `screen/index.html` 前按 [CLAUDE.md](../CLAUDE.md) 告知主人并获同意，在 Google Stitch 项目 **Reelix (`16721641023135393096`)** 中以 *Marquee* 与 *Paper* 双主题生成多个变体并由主人选定。
+- **视觉门禁**：编码 `screen/index.html` 前按 [AGENTS.md](../AGENTS.md) 告知主人并获同意，在 Google Stitch 项目 **Reelix (`16721641023135393096`)** 中以 *Marquee* 与 *Paper* 双主题生成多个变体并由主人选定。
 - **3 个子路由**：`/plugins/scene-finder`（宿主上传 + 历史分页缩略图）｜`/plugins/scene-finder/record/<id>`（原图/预处理对比、Canvas 4 角点拖拽微调重跑、确认/纠错、`reelix.open` 闭环）｜`/plugins/scene-finder/memory`（L2 纠错簿/模板增删改、引擎胜率、清缓存/重置统计；L3 待审提案审批/编辑/20 版快照回滚经宿主原生 **`OWN_SETUP`** 面板执行）。
 
 ### 8.2 分阶段实施与必过验收矩阵

@@ -42,6 +42,7 @@ test("migration 27 upgrades filing metadata, retires Programme jobs, and preserv
 		CREATE TABLE programmes (id TEXT PRIMARY KEY);
 		CREATE UNIQUE INDEX inbox_programme ON inbox (json_extract(payload_json, '$.programme'))
 			WHERE json_extract(payload_json, '$.programme') IS NOT NULL;
+		ALTER TABLE mcp_clients ADD COLUMN kind TEXT NOT NULL DEFAULT 'other';
 		UPDATE schema_version SET v = 26;
 		INSERT INTO programmes VALUES ('old-issue');
 		INSERT INTO jobs (id, kind, created_at) VALUES ('programme', 'programme', '2025-01-01'), ('nightly', 'nightly', '2025-01-01');
@@ -61,7 +62,7 @@ test("migration 27 upgrades filing metadata, retires Programme jobs, and preserv
 
 	const upgraded = new Reelix(join(root, "data"));
 	try {
-		assert.equal(upgraded.db.prepare("SELECT v FROM schema_version").get()?.v, 28);
+		assert.equal(upgraded.db.prepare("SELECT v FROM schema_version").get()?.v, 29);
 		assert.deepEqual(upgraded.db.prepare("SELECT filed_at FROM files ORDER BY id").all().map((r) => r.filed_at), [filed, old, old, null]);
 		assert.deepEqual(upgraded.db.prepare("SELECT id FROM jobs").all().map((r) => r.id), ["nightly"]);
 		assert.equal(upgraded.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('programmes','inbox_programme')").get()?.n, 0);

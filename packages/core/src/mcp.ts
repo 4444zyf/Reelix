@@ -18,8 +18,7 @@ import { ReelixError, newId, nowIso } from "./util.ts";
  */
 
 export type McpLimits = { asks_per_day: number; downloads_per_day: number; tokens_per_day: number; usd_per_day: number };
-export type McpClient = { id: string; name: string; kind: McpClientKind; may_ask: boolean; may_download: boolean; limits: McpLimits; created_at: string; last_used_at: string | null; revoked_at: string | null };
-export type McpClientKind = "claude_code" | "other";
+export type McpClient = { id: string; name: string; may_ask: boolean; may_download: boolean; limits: McpLimits; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
 /** A new client's day (§5.4); a token count or cost of 0 is none. */
 const MCP_DAY_LIMITS: McpLimits = { asks_per_day: 50, downloads_per_day: 10, tokens_per_day: 0, usd_per_day: 0 };
@@ -47,9 +46,9 @@ function dayStart(at = new Date()): string {
 	return d.toISOString();
 }
 
-type ClientRow = { id: string; name: string; kind: McpClientKind; token_hash: string; may_ask: number; may_download: number; limits_json: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
+type ClientRow = { id: string; name: string; token_hash: string; may_ask: number; may_download: number; limits_json: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
-const toClient = (r: ClientRow): McpClient => ({ id: r.id, name: r.name, kind: r.kind, may_ask: !!r.may_ask, may_download: !!r.may_download, limits: { ...MCP_DAY_LIMITS, ...json<Partial<McpLimits>>(r.limits_json, {}) }, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at });
+const toClient = (r: ClientRow): McpClient => ({ id: r.id, name: r.name, may_ask: !!r.may_ask, may_download: !!r.may_download, limits: { ...MCP_DAY_LIMITS, ...json<Partial<McpLimits>>(r.limits_json, {}) }, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at });
 
 export function getMcpClient(app: Reelix, id: string): McpClient | undefined {
 	const r = app.db.prepare("SELECT * FROM mcp_clients WHERE id = ?").get(id) as ClientRow | undefined;
@@ -270,7 +269,6 @@ export function listMcpClients(app: Reelix) {
 
 // ------------------------------------------------------------------ operations (§4.4)
 
-const Kind = Type.Union([Type.Literal("claude_code"), Type.Literal("other")]);
 const ClientName = Type.String({ minLength: 1, maxLength: 80, pattern: "\\S" });
 const Limits = Type.Object({
 	asks_per_day: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -280,7 +278,7 @@ const Limits = Type.Object({
 });
 
 const clientLine = (c: ReturnType<typeof listMcpClients>[number]) =>
-	`${c.id} | ${c.name} (${c.kind}) | ${c.revoked_at ? `revoked ${c.revoked_at.slice(0, 16)}` : `reads${c.may_ask ? ", may ask" : ""}${c.may_download ? ", may download" : ""}`} | last used ${c.last_used_at?.slice(0, 16) ?? "never"} | today ${c.today.calls} calls, ${c.today.asks} asks, ${c.today.downloads} downloads${c.last_calls.length ? `\n  last: ${c.last_calls.slice(0, 5).map((x) => `${x.at.slice(0, 16)} ${x.tool} ${x.outcome} ${x.words.slice(0, 80)}`).join("\n  last: ")}` : ""}`;
+	`${c.id} | ${c.name} | ${c.revoked_at ? `revoked ${c.revoked_at.slice(0, 16)}` : `reads${c.may_ask ? ", may ask" : ""}${c.may_download ? ", may download" : ""}`} | last used ${c.last_used_at?.slice(0, 16) ?? "never"} | today ${c.today.calls} calls, ${c.today.asks} asks, ${c.today.downloads} downloads${c.last_calls.length ? `\n  last: ${c.last_calls.slice(0, 5).map((x) => `${x.at.slice(0, 16)} ${x.tool} ${x.outcome} ${x.words.slice(0, 80)}`).join("\n  last: ")}` : ""}`;
 
 defineOperation({
 	name: "mcp.clients",
@@ -295,14 +293,14 @@ defineOperation({
 	name: "mcp.client_add",
 	summary: "Connect another agent: a client with its own token, shown once (owner only)",
 	effect: "admin",
-	input: Type.Object({ name: ClientName, kind: Type.Optional(Kind) }),
+	input: Type.Object({ name: ClientName }),
 	positional: ["name"],
 	// The token is in the answer once and nowhere else: not in the ledger.
 	recordOutput: (o: { client: McpClient }) => ({ client: o.client }),
 	async run(ctx, i) {
 		const token = `rxm_${randomBytes(32).toString("base64url")}`;
 		const id = newId("mc_");
-		ctx.app.db.prepare("INSERT INTO mcp_clients (id, name, kind, token_hash, limits_json, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, ctx.app.redact(i.name.trim()), i.kind ?? "claude_code", hashToken(token), JSON.stringify(MCP_DAY_LIMITS), nowIso());
+		ctx.app.db.prepare("INSERT INTO mcp_clients (id, name, token_hash, limits_json, created_at) VALUES (?, ?, ?, ?, ?)").run(id, ctx.app.redact(i.name.trim()), hashToken(token), JSON.stringify(MCP_DAY_LIMITS), nowIso());
 		return { client: getMcpClient(ctx.app, id)!, token };
 	},
 	toText: (o: { client: McpClient }) => `Added ${o.client.name} (${o.client.id}). Its token is shown once, on the owner's screen.`,
